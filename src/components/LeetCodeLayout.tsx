@@ -515,6 +515,34 @@ export const LeetCodeLayout: React.FC = () => {
       const userSubs: SubmissionRecordDto[] = subResult.status === 'fulfilled' ? subResult.value : [];
       setSubmissions(userSubs);
 
+      // Reconstruct and restore the user's latest submission result into the console
+      if (userSubs.length > 0) {
+        const latestSub = userSubs[0];
+        setSubmissionResult({
+          submissionId: latestSub.id,
+          problemId: latestSub.problemId,
+          language: latestSub.language,
+          status: latestSub.status as any,
+          runtimeMs: latestSub.runtimeMs,
+          memoryMb: latestSub.memoryMb,
+          beatsRuntimePercentile: 0.0,
+          beatsMemoryPercentile: 0.0,
+          passedTestCases: latestSub.passedTestCases,
+          totalTestCases: latestSub.totalTestCases,
+          submittedAt: latestSub.submittedAt,
+          compileError: latestSub.compileError,
+          failedTestCaseInput: latestSub.failedTestCaseInput,
+          failedTestCaseOutput: latestSub.failedTestCaseOutput,
+          failedTestCaseExpected: latestSub.failedTestCaseExpected,
+          testCaseResults: [],
+        });
+        setHasRun(true);
+        setExecutionType('submit');
+      } else {
+        setSubmissionResult(null);
+        setHasRun(false);
+      }
+
       if (tcResult.status === 'fulfilled') {
         setTestCases(tcResult.value);
       } else {
@@ -566,10 +594,10 @@ export const LeetCodeLayout: React.FC = () => {
 
       if (validDraft && !isGenericDummyTemplate(validDraft)) {
         resolvedCode = validDraft;
-      } else if (latestSubForLang && latestSubForLang.code?.trim() && !isGenericDummyTemplate(latestSubForLang.code)) {
+      } else if (latestSubForLang && latestSubForLang.code?.trim()) {
         resolvedCode = latestSubForLang.code;
         localStorage.setItem(getDraftKey(problemId, resolvedLang), latestSubForLang.code);
-      } else if (!currentLang && !savedLastLang && latestAnySub && latestAnySub.code?.trim() && !isGenericDummyTemplate(latestAnySub.code)) {
+      } else if (!currentLang && !savedLastLang && latestAnySub && latestAnySub.code?.trim()) {
         resolvedLang = latestAnySub.language || resolvedLang;
         resolvedCode = latestAnySub.code;
         localStorage.setItem(getDraftKey(problemId, resolvedLang), latestAnySub.code);
@@ -801,7 +829,7 @@ export const LeetCodeLayout: React.FC = () => {
 
     // 2. Check previous submissions for this language
     const subForLang = submissions.find(
-      (s) => s.language?.toLowerCase() === newLang.toLowerCase() && s.code?.trim() && !isLegacyHardcodedTemplate(s.code, problem) && !isGenericDummyTemplate(s.code)
+      (s) => s.language?.toLowerCase() === newLang.toLowerCase() && s.code?.trim() && !isLegacyHardcodedTemplate(s.code, problem)
     );
     if (subForLang && subForLang.code?.trim()) {
       setCode(subForLang.code);
