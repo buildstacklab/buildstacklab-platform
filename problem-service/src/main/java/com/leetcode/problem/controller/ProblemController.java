@@ -1,0 +1,73 @@
+package com.leetcode.problem.controller;
+
+import com.leetcode.problem.dto.RunCodeRequest;
+import com.leetcode.problem.dto.RunCodeResponse;
+import com.leetcode.problem.model.Problem;
+import com.leetcode.problem.service.ProblemService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/problems")
+@CrossOrigin(origins = "*")
+public class ProblemController {
+    private final ProblemService problemService;
+
+    public ProblemController(ProblemService problemService) {
+        this.problemService = problemService;
+    }
+
+    @GetMapping
+    public ResponseEntity<List<Problem>> getAllProblems(
+            @RequestParam(required = false) String difficulty,
+            @RequestParam(required = false) String tag,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String track,
+            @RequestParam(required = false) String courseId) {
+        return ResponseEntity.ok(problemService.getAllProblems(difficulty, tag, search, track, courseId));
+    }
+
+    @GetMapping("/track/{track}")
+    public ResponseEntity<List<Problem>> getProblemsByTrack(@PathVariable String track) {
+        return ResponseEntity.ok(problemService.getProblemsByTrack(track));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<Problem> getProblemById(@PathVariable String id) {
+        return ResponseEntity.ok(problemService.getProblemById(id));
+    }
+
+    @PostMapping
+    public ResponseEntity<Problem> createProblem(@RequestBody Problem problem) {
+        Problem created = problemService.createProblem(problem);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<Problem> updateProblem(@PathVariable String id, @RequestBody Problem problem) {
+        return ResponseEntity.ok(problemService.updateProblem(id, problem));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteProblem(@PathVariable String id) {
+        problemService.deleteProblem(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Run Code Endpoint:
+     * Evaluates code ONLY against sample test cases.
+     * Does NOT write to the submissions table in SQL.
+     */
+    @PostMapping("/{id}/run")
+    public ResponseEntity<RunCodeResponse> runCode(
+            @PathVariable String id,
+            @Valid @RequestBody RunCodeRequest request) {
+        RunCodeResponse response = problemService.runCode(id, request);
+        return ResponseEntity.ok(response);
+    }
+}

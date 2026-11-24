@@ -1,0 +1,658 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  X,
+  Download,
+  ExternalLink,
+  FileText,
+  BookOpen,
+  Copy,
+  Check,
+  Search,
+  Loader2,
+  AlertCircle,
+  FileCode,
+} from 'lucide-react';
+import api, { CourseDocumentDto } from '../../services/api';
+
+interface PdfReaderModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  document: CourseDocumentDto | null;
+  courseTitle?: string;
+  coursePlatform?: string;
+}
+
+export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
+  isOpen,
+  onClose,
+  document,
+  courseTitle,
+  coursePlatform,
+}) => {
+  const [activeTab, setActiveTab] = useState<'pdf' | 'text'>('pdf');
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const fileUrl = useMemo(() => {
+    if (!document) return '';
+    return api.getDocumentFileUrl(document.courseId, document.id, false);
+  }, [document]);
+
+  const downloadUrl = useMemo(() => {
+    if (!document) return '';
+    return api.getDocumentFileUrl(document.courseId, document.id, true);
+  }, [document]);
+
+  // Fetch the PDF as a Blob to create a same-origin blob: URL
+  useEffect(() => {
+    if (!isOpen || !document || !fileUrl) {
+      if (blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+        setBlobUrl(null);
+      }
+      return;
+    }
+
+    let isMounted = true;
+    setIsLoading(true);
+    setFetchError(null);
+
+    fetch(fileUrl)
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Server returned HTTP ${res.status}: ${res.statusText}`);
+        }
+        return res.blob();
+      })
+      .then((blob) => {
+        if (!isMounted) return;
+        const objectUrl = URL.createObjectURL(blob);
+        setBlobUrl(objectUrl);
+        setIsLoading(false);
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        console.warn('Failed to fetch PDF blob, will offer fallback text mode:', err);
+        setFetchError(err.message || 'Failed to load PDF');
+        setIsLoading(false);
+        if (document.extractedText) {
+          setActiveTab('text');
+        }
+      });
+
+    return () => {
+      isMounted = false;
+      if (blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+      }
+    };
+  }, [isOpen, document?.id, fileUrl]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !document) return null;
+
+  const handleCopyText = async () => {
+    if (!document.extractedText) return;
+    try {
+      await navigator.clipboard.writeText(document.extractedText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (e) {
+      console.warn('Failed to copy to clipboard', e);
+    }
+  };
+
+  const formattedSize = document.fileSize
+    ? document.fileSize > 1024 * 1024
+      ? `${(document.fileSize / (1024 * 1024)).toFixed(1)} MB`
+      : `${(document.fileSize / 1024).toFixed(1)} KB`
+    : '';
+
+  const textLines = (document.extractedText || '').split('\n');
+  const filteredLines = searchQuery.trim()
+    ? textLines.filter((l) => l.toLowerCase().includes(searchQuery.toLowerCase()))
+    : textLines;
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        width: '100vw',
+        height: '100vh',
+        backgroundColor: 'rgba(15, 23, 42, 0.65)',
+        backdropFilter: 'blur(4px)',
+        zIndex: 9999,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px',
+        boxSizing: 'border-box',
+      }}
+      onClick={onClose}
+    >
+      <div
+        style={{
+          width: '92vw',
+          height: '92vh',
+          backgroundColor: '#FFFFFF',
+          borderRadius: '8px',
+          border: '1px solid #E2E8F0',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          boxShadow: '0 20px 45px rgba(0, 86, 210, 0.15)',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal Header (Coursera Style) */}
+        <div
+          style={{
+            padding: '14px 20px',
+            backgroundColor: '#FFFFFF',
+            borderBottom: '1px solid #E2E8F0',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexShrink: 0,
+            gap: '12px',
+          }}
+        >
+          {/* Left info: Icon, title, badges */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+            <div
+              style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '6px',
+                backgroundColor: '#FEF2F2',
+                border: '1px solid #FEE2E2',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <FileText size={18} color="#DC2626" />
+            </div>
+
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: '15px',
+                  fontWeight: 700,
+                  color: '#0F172A',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: '480px',
+                }}
+              >
+                {document.title}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
+                {courseTitle && (
+                  <span style={{ fontSize: '11px', color: '#64748B' }}>
+                    {courseTitle}
+                  </span>
+                )}
+                {coursePlatform && (
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      color: '#191919',
+                      backgroundColor: '#F7F6F5',
+                      border: '1px solid #E3E1DE',
+                      padding: '1px 6px',
+                      borderRadius: '3px',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {coursePlatform}
+                  </span>
+                )}
+                {formattedSize && (
+                  <span style={{ fontSize: '10px', color: '#6B6966' }}>
+                    • {formattedSize}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Center: Tab Switcher (PDF View vs Text / Study Notes) */}
+          <div
+            style={{
+              display: 'flex',
+              backgroundColor: '#F7F6F5',
+              padding: '3px',
+              borderRadius: '6px',
+              border: '1px solid #E3E1DE',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveTab('pdf')}
+              style={{
+                backgroundColor: activeTab === 'pdf' ? '#FFFFFF' : 'transparent',
+                color: activeTab === 'pdf' ? '#000000' : '#6B6966',
+                border: 'none',
+                borderRadius: '4px',
+                padding: '6px 14px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: activeTab === 'pdf' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <BookOpen size={13} color={activeTab === 'pdf' ? '#000000' : '#6B6966'} />
+              <span>PDF Viewer</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('text')}
+              style={{
+                backgroundColor: activeTab === 'text' ? '#FFFFFF' : 'transparent',
+                color: activeTab === 'text' ? '#000000' : '#6B6966',
+                border: 'none',
+                borderRadius: '4px',
+                padding: '6px 14px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: activeTab === 'text' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <FileCode size={13} color={activeTab === 'text' ? '#000000' : '#6B6966'} />
+              <span>Study Notes & Text</span>
+            </button>
+          </div>
+
+          {/* Right actions: Download, Open New Tab, Close */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <a
+              href={downloadUrl}
+              download={document.filename || `${document.title}.pdf`}
+              style={{
+                backgroundColor: '#000000',
+                color: '#FFFFFF',
+                border: '1px solid #000000',
+                borderRadius: '4px',
+                padding: '6px 14px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                textDecoration: 'none',
+                boxShadow: 'none',
+                transition: 'background-color 0.15s',
+              }}
+              title="Download original PDF file"
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#262626')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#000000')}
+            >
+              <Download size={14} />
+              <span>Download</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => window.open(blobUrl || fileUrl, '_blank')}
+              style={{
+                backgroundColor: '#FFFFFF',
+                color: '#1E293B',
+                border: '1px solid #CBD5E1',
+                borderRadius: '4px',
+                padding: '6px 12px',
+                fontSize: '12px',
+                fontWeight: 500,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+              }}
+              title="Open in new browser tab / window"
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F8FAFC')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FFFFFF')}
+            >
+              <ExternalLink size={14} />
+              <span>New Tab</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              style={{
+                backgroundColor: 'transparent',
+                color: '#64748B',
+                border: 'none',
+                borderRadius: '4px',
+                padding: '6px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginLeft: '4px',
+              }}
+              title="Close viewer (Esc)"
+              onMouseEnter={(e) => (e.currentTarget.style.color = '#0F172A')}
+              onMouseLeave={(e) => (e.currentTarget.style.color = '#64748B')}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Modal Body */}
+        <div
+          style={{
+            flex: 1,
+            width: '100%',
+            height: '100%',
+            backgroundColor: '#F8FAFC',
+            position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          }}
+        >
+          {/* TAB 1: PDF VIEWER */}
+          {activeTab === 'pdf' && (
+            <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative' }}>
+              {isLoading ? (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '12px',
+                    color: '#64748B',
+                    backgroundColor: '#FFFFFF',
+                  }}
+                >
+                  <Loader2 size={32} className="animate-spin" color="#000000" />
+                  <span style={{ fontSize: '13px', fontWeight: 500 }}>Loading course document...</span>
+                </div>
+              ) : fetchError ? (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '14px',
+                    color: '#191919',
+                    backgroundColor: '#FFFFFF',
+                    padding: '24px',
+                    textAlign: 'center',
+                  }}
+                >
+                  <AlertCircle size={40} color="#DC2626" />
+                  <div style={{ fontSize: '16px', fontWeight: 700 }}>Unable to load PDF directly</div>
+                  <div style={{ fontSize: '13px', color: '#6B6966', maxWidth: '440px' }}>
+                    {fetchError}. You can switch to the <strong>Study Notes & Text</strong> tab to read the complete contents, or download the file directly.
+                  </div>
+                  <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('text')}
+                      style={{
+                        backgroundColor: '#000000',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '4px',
+                        padding: '8px 16px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Read Study Notes Instead
+                    </button>
+                    <a
+                      href={downloadUrl}
+                      download={document.filename || `${document.title}.pdf`}
+                      style={{
+                        backgroundColor: '#F7F6F5',
+                        color: '#191919',
+                        border: '1px solid #E3E1DE',
+                        borderRadius: '4px',
+                        padding: '8px 16px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textDecoration: 'none',
+                      }}
+                    >
+                      Download PDF File
+                    </a>
+                  </div>
+                </div>
+              ) : blobUrl ? (
+                <object
+                  data={blobUrl}
+                  type="application/pdf"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    border: 'none',
+                    display: 'block',
+                    backgroundColor: '#F7F6F5',
+                  }}
+                >
+                  <iframe
+                    src={blobUrl}
+                    title={document.title}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      border: 'none',
+                      backgroundColor: '#F7F6F5',
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: '30px',
+                        textAlign: 'center',
+                        color: '#191919',
+                        backgroundColor: '#FFFFFF',
+                      }}
+                    >
+                      Your browser does not support embedding PDFs directly.
+                      <div style={{ marginTop: '10px' }}>
+                        <a
+                          href={downloadUrl}
+                          download={document.filename || `${document.title}.pdf`}
+                          style={{ color: '#000000', fontWeight: 600 }}
+                        >
+                          Click here to download the PDF
+                        </a>
+                      </div>
+                    </div>
+                  </iframe>
+                </object>
+              ) : null}
+            </div>
+          )}
+
+          {/* TAB 2: STUDY NOTES & EXTRACTED TEXT */}
+          {activeTab === 'text' && (
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                height: '100%',
+                backgroundColor: '#F8FAFC',
+              }}
+            >
+              {/* Text toolbar */}
+              <div
+                style={{
+                  padding: '10px 20px',
+                  backgroundColor: '#FFFFFF',
+                  borderBottom: '1px solid #E2E8F0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, maxWidth: '380px' }}>
+                  <Search size={14} color="#64748B" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search within document notes..."
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#F1F5F9',
+                      border: '1px solid #CBD5E1',
+                      borderRadius: '4px',
+                      padding: '5px 10px',
+                      fontSize: '12px',
+                      color: '#1E293B',
+                      outline: 'none',
+                    }}
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#64748B',
+                        cursor: 'pointer',
+                        padding: '2px',
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <span style={{ fontSize: '11px', color: '#64748B' }}>
+                    {document.extractedText ? `${document.extractedText.length.toLocaleString()} characters` : '0 characters'}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyText}
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid #CBD5E1',
+                      borderRadius: '4px',
+                      color: '#1E293B',
+                      padding: '5px 12px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                    title="Copy document text to clipboard"
+                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F8FAFC')}
+                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FFFFFF')}
+                  >
+                    {copied ? <Check size={13} color="#059669" /> : <Copy size={13} />}
+                    <span>{copied ? 'Copied!' : 'Copy Notes'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Text content view */}
+              <div
+                style={{
+                  flex: 1,
+                  overflowY: 'auto',
+                  padding: '28px 36px',
+                  lineHeight: '1.75',
+                  color: '#334155',
+                  fontSize: '14px',
+                  fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+                }}
+              >
+                {document.extractedText ? (
+                  <div
+                    style={{
+                      maxWidth: '920px',
+                      margin: '0 auto',
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '8px',
+                      padding: '32px 40px',
+                      whiteSpace: 'pre-wrap',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
+                    }}
+                  >
+                    {searchQuery.trim() ? (
+                      <div>
+                        <div style={{ fontSize: '12px', fontWeight: 600, color: '#191919', marginBottom: '14px' }}>
+                          Found {filteredLines.length} matching lines for "{searchQuery}":
+                        </div>
+                        {filteredLines.map((line, idx) => (
+                          <div
+                            key={idx}
+                            style={{
+                              padding: '4px 0',
+                              borderBottom: '1px solid #F1F5F9',
+                              fontFamily: 'ui-monospace, monospace',
+                              fontSize: '13px',
+                              color: '#0F172A',
+                            }}
+                          >
+                            {line}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      document.extractedText
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center', padding: '60px 20px', color: '#64748B' }}>
+                    No extracted text notes available for this document.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default PdfReaderModal;

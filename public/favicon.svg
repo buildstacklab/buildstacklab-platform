@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none">
+  <defs>
+    <!-- Cognition Premium Monochromatic / Obsidian Gradient -->
+    <linearGradient id="bslFavBg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#191919"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </linearGradient>
+
+    <!-- Top Plate (Luminous Core Platform) -->
+    <linearGradient id="bslFavTopFace" x1="12" y1="12" x2="36" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#ECEAE7"/>
+    </linearGradient>
+    <linearGradient id="bslFavTopDepth" x1="12" y1="17" x2="36" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D8D5D0"/>
+      <stop offset="100%" stop-color="#B3B0AB"/>
+    </linearGradient>
+
+    <!-- Mid Plate (Execution Layer) -->
+    <linearGradient id="bslFavMidFace" x1="12" y1="21" x2="36" y2="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C8C5BF"/>
+      <stop offset="100%" stop-color="#A8A59F"/>
+    </linearGradient>
+    <linearGradient id="bslFavMidDepth" x1="12" y1="26" x2="36" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8C8983"/>
+      <stop offset="100%" stop-color="#6B6964"/>
+    </linearGradient>
+
+    <!-- Bottom Plate (Foundation Base) -->
+    <linearGradient id="bslFavBotFace" x1="12" y1="30" x2="36" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7A7873"/>
+      <stop offset="100%" stop-color="#575551"/>
+    </linearGradient>
+    <linearGradient id="bslFavBotDepth" x1="12" y1="35" x2="36" y2="41" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B3A37"/>
+      <stop offset="100%" stop-color="#21201D"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Squircle Base with high-contrast tab border -->
+  <rect width="48" height="48" rx="10" fill="url(#bslFavBg)"/>
+  <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="9.25" stroke="#E3E1DE" stroke-width="1.5" stroke-opacity="0.3"/>
+
+  <!-- LAYER 3: Bottom Stack Plate (Foundation Base) -->
+  <path d="M 12 33 L 24 38 L 36 33 L 36 36 L 24 41 L 12 36 Z" fill="url(#bslFavBotDepth)"/>
+  <path d="M 24 28 L 36 33 L 24 38 L 12 33 Z" fill="url(#bslFavBotFace)" opacity="0.95"/>
+
+  <!-- LAYER 2: Middle Stack Plate (Execution Engine) -->
+  <path d="M 12 24 L 24 29 L 36 24 L 36 27 L 24 32 L 12 27 Z" fill="url(#bslFavMidDepth)"/>
+  <path d="M 24 19 L 36 24 L 24 29 L 12 24 Z" fill="url(#bslFavMidFace)"/>
+
+  <!-- LAYER 1: Top Platform (Illuminated Core) -->
+  <path d="M 12 15 L 24 20 L 36 15 L 36 18 L 24 23 L 12 18 Z" fill="url(#bslFavTopDepth)"/>
+  <path d="M 24 10 L 36 15 L 24 20 L 12 15 Z" fill="url(#bslFavTopFace)"/>
+
+  <!-- High-contrast Code Lab Symbol on Top Face -->
+  <g stroke="#191919" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 21 14 L 18.5 15 L 21 16"/>
+    <path d="M 27 14 L 29.5 15 L 27 16"/>
+    <path d="M 25 13.5 L 23 16.5"/>
+  </g>
+</svg>

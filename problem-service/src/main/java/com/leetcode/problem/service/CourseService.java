@@ -1,0 +1,467 @@
+package com.leetcode.problem.service;
+
+import com.leetcode.problem.model.Course;
+import com.leetcode.problem.model.CourseDocument;
+import com.leetcode.problem.model.Problem;
+import com.leetcode.problem.repository.CourseDocumentRepository;
+import com.leetcode.problem.repository.CourseRepository;
+import com.leetcode.problem.repository.ProblemRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.stream.Collectors;
+
+@Service
+@Transactional
+public class CourseService {
+
+    private static final Logger log = LoggerFactory.getLogger(CourseService.class);
+    private static final String STORAGE_DIR = "./data/documents/";
+
+    private final CourseRepository courseRepository;
+    private final CourseDocumentRepository courseDocumentRepository;
+    private final ProblemRepository problemRepository;
+    private final ProblemService problemService;
+    private final PdfTextExtractorService pdfTextExtractorService;
+    private final AiProblemGeneratorService aiProblemGeneratorService;
+
+    public CourseService(CourseRepository courseRepository,
+                         CourseDocumentRepository courseDocumentRepository,
+                         ProblemRepository problemRepository,
+                         ProblemService problemService,
+                         PdfTextExtractorService pdfTextExtractorService,
+                         AiProblemGeneratorService aiProblemGeneratorService) {
+        this.courseRepository = courseRepository;
+        this.courseDocumentRepository = courseDocumentRepository;
+        this.problemRepository = problemRepository;
+        this.problemService = problemService;
+        this.pdfTextExtractorService = pdfTextExtractorService;
+        this.aiProblemGeneratorService = aiProblemGeneratorService;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Course> getAllCourses() {
+        String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
+        List<Course> courses;
+        if (com.leetcode.problem.security.SecurityUtils.isAuthenticated()) {
+            courses = courseRepository.findByUserIdOrderByCreatedAtDesc(currentUserId);
+        } else {
+            courses = java.util.Collections.emptyList();
+        }
+        for (Course c : courses) {
+            List<CourseDocument> docs = courseDocumentRepository.findByCourseIdOrderByUploadedAtDesc(c.getId());
+            c.setDocumentCount(docs.size());
+            int docProblemCount = 0;
+            for (CourseDocument doc : docs) {
+                if (doc.getProblemIds() != null) {
+                    docProblemCount += doc.getProblemIds().size();
+                }
+            }
+            c.setProblemCount(Math.max(docProblemCount, problemRepository.findByCourseId(c.getId()).size()));
+        }
+        return courses;
+    }
+
+    @Transactional(readOnly = true)
+    public Course getCourseById(String id) {
+        Course course = courseRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Course not found with id: " + id));
+        List<CourseDocument> docs = courseDocumentRepository.findByCourseIdOrderByUploadedAtDesc(course.getId());
+        course.setDocumentCount(docs.size());
+        int docProblemCount = 0;
+        for (CourseDocument doc : docs) {
+            if (doc.getProblemIds() != null) {
+                docProblemCount += doc.getProblemIds().size();
+            }
+        }
+        course.setProblemCount(Math.max(docProblemCount, problemRepository.findByCourseId(course.getId()).size()));
+        return course;
+    }
+
+    public Course createCourse(Course course) {
+        if (course.getTitle() == null || course.getTitle().isBlank()) {
+            throw new IllegalArgumentException("Course title cannot be empty");
+        }
+        if (course.getId() == null || course.getId().isBlank()) {
+            String slug = course.getTitle().toLowerCase().trim()
+                    .replaceAll("[^a-z0-9]+", "-")
+                    .replaceAll("^-|-$", "");
+            course.setId(slug.isEmpty() ? "course_" + System.currentTimeMillis() : "course_" + slug);
+        }
+        if (course.getCreatedAt() == null) {
+            course.setCreatedAt(Instant.now());
+        }
+        if (course.getUserId() == null || course.getUserId().isBlank()) {
+            String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
+            if (!"guest_user".equals(currentUserId)) {
+                course.setUserId(currentUserId);
+            }
+        }
+        return courseRepository.save(course);
+    }
+
+    public void deleteCourse(String id) {
+        Course course = getCourseById(id);
+        List<CourseDocument> docs = courseDocumentRepository.findByCourseIdOrderByUploadedAtDesc(id);
+        for (CourseDocument doc : docs) {
+            List<Problem> probs = problemRepository.findByDocumentId(doc.getId());
+            for (Problem p : probs) {
+                problemService.deleteProblem(p.getId());
+            }
+        }
+        courseDocumentRepository.deleteByCourseId(id);
+        courseRepository.delete(course);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CourseDocument> getDocumentsByCourseId(String courseId) {
+        return getDocumentsByCourseId(courseId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CourseDocument> getDocumentsByCourseId(String courseId, String track) {
+        // verify course exists
+        getCourseById(courseId);
+        List<CourseDocument> docs = courseDocumentRepository.findByCourseIdOrderByUploadedAtDesc(courseId);
+        if (track != null && !track.isBlank()) {
+            final String targetTrack = track.trim().toUpperCase();
+            docs = docs.stream().filter(d -> {
+                String dt = d.getTrack() != null ? d.getTrack().toUpperCase() : "ALGORITHMS";
+                if ("ALGORITHMS".equals(targetTrack)) {
+                    return "ALGORITHMS".equals(dt);
+                }
+                return targetTrack.equals(dt);
+            }).collect(Collectors.toList());
+        }
+        for (CourseDocument doc : docs) {
+            List<Problem> probs = problemRepository.findByDocumentId(doc.getId());
+            if (probs.isEmpty() && doc.getProblemIds() != null && !doc.getProblemIds().isEmpty()) {
+                probs = problemRepository.findAllById(doc.getProblemIds());
+            }
+            probs.forEach(problemService::enrichProblemWithStats);
+            doc.setProblems(probs);
+        }
+        return docs;
+    }
+
+    public void deleteDocument(String courseId, String docId) {
+        CourseDocument doc = getDocumentById(docId);
+        // 1. Delete all problems generated by this document (cascades to testcases and submissions)
+        List<Problem> probs = problemRepository.findByDocumentId(doc.getId());
+        for (Problem p : probs) {
+            problemService.deleteProblem(p.getId());
+        }
+        // 2. Delete file on disk if exists
+        try {
+            Path dir = Paths.get(STORAGE_DIR, docId);
+            if (Files.exists(dir)) {
+                try (var s = Files.walk(dir)) {
+                    s.sorted(Comparator.reverseOrder())
+                     .map(Path::toFile)
+                     .forEach(File::delete);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Failed to delete disk storage for doc {}: {}", docId, e.getMessage());
+        }
+        // 3. Delete document record
+        courseDocumentRepository.delete(doc);
+        log.info("Deleted document {} and its {} associated problems from course {}", docId, probs.size(), courseId);
+    }
+
+    @Transactional(readOnly = true)
+    public CourseDocument getDocumentById(String docId) {
+        CourseDocument doc = courseDocumentRepository.findById(docId)
+                .orElseThrow(() -> new NoSuchElementException("Document not found with id: " + docId));
+        List<Problem> probs = problemRepository.findByDocumentId(doc.getId());
+        if (probs.isEmpty() && doc.getProblemIds() != null && !doc.getProblemIds().isEmpty()) {
+            probs = problemRepository.findAllById(doc.getProblemIds());
+        }
+        probs.forEach(problemService::enrichProblemWithStats);
+        doc.setProblems(probs);
+        return doc;
+    }
+
+    public CourseDocument uploadDocument(String courseId, MultipartFile file, String customTitle) throws IOException {
+        return uploadDocument(courseId, file, customTitle, "ALGORITHMS", 1, 1, 0);
+    }
+
+    public CourseDocument uploadDocument(String courseId, MultipartFile file, String customTitle, int easyCount, int mediumCount, int hardCount) throws IOException {
+        return uploadDocument(courseId, file, customTitle, "ALGORITHMS", easyCount, mediumCount, hardCount);
+    }
+
+    public CourseDocument uploadDocument(String courseId, MultipartFile file, String customTitle, String track, int easyCount, int mediumCount, int hardCount) throws IOException {
+        Course course = getCourseById(courseId);
+
+        String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf";
+        String title = (customTitle != null && !customTitle.isBlank())
+                ? customTitle.trim()
+                : filename.replaceAll("(?i)\\.pdf$", "").replace("_", " ").replace("-", " ");
+
+        String docId = "doc_" + System.currentTimeMillis() + "_" + (int)(Math.random() * 1000);
+
+        // 1. Extract text from uploaded PDF / document
+        String extractedText = pdfTextExtractorService.extractText(file);
+        byte[] fileBytes = file.getBytes();
+
+        // 2. Create CourseDocument record and store binary content in DB & disk
+        CourseDocument doc = new CourseDocument(docId, course.getId(), title, filename, file.getSize());
+        doc.setExtractedText(extractedText);
+        doc.setFileData(fileBytes);
+        doc.setContentType(file.getContentType() != null ? file.getContentType() : "application/pdf");
+        doc.setStatus("GENERATING");
+        doc.setTrack(track != null && !track.isBlank() ? track.toUpperCase() : "ALGORITHMS");
+        String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
+        if (!"guest_user".equals(currentUserId)) {
+            doc.setUserId(currentUserId);
+        }
+        saveFileToDisk(docId, filename, fileBytes);
+        CourseDocument savedDoc = courseDocumentRepository.save(doc);
+
+        // 3. AI Agent generates requested problems based on configured counts and track
+        try {
+            List<Problem> generatedProblems = aiProblemGeneratorService.generateProblemsForDocument(
+                    course.getId(),
+                    savedDoc.getId(),
+                    title,
+                    extractedText,
+                    savedDoc.getTrack(),
+                    easyCount,
+                    mediumCount,
+                    hardCount
+            );
+
+            List<String> problemIds = generatedProblems.stream().map(Problem::getId).collect(Collectors.toList());
+            savedDoc.setProblemIds(problemIds);
+            savedDoc.setProblems(generatedProblems);
+            savedDoc.setStatus("READY");
+        } catch (Exception e) {
+            log.error("Failed to generate AI problems for document {}: {}", savedDoc.getId(), e.getMessage(), e);
+            savedDoc.setStatus("FAILED");
+        }
+
+        return courseDocumentRepository.save(savedDoc);
+    }
+
+    public CourseDocument regenerateProblemsForDocument(String courseId, String docId) {
+        return regenerateProblemsForDocument(courseId, docId, "ALGORITHMS", 1, 1, 0);
+    }
+
+    public CourseDocument regenerateProblemsForDocument(String courseId, String docId, int easyCount, int mediumCount, int hardCount) {
+        return regenerateProblemsForDocument(courseId, docId, "ALGORITHMS", easyCount, mediumCount, hardCount);
+    }
+
+    public CourseDocument regenerateProblemsForDocument(String courseId, String docId, String track, int easyCount, int mediumCount, int hardCount) {
+        CourseDocument doc = getDocumentById(docId);
+        String targetTrack = track != null && !track.isBlank() ? track.toUpperCase() : (doc.getTrack() != null ? doc.getTrack() : "ALGORITHMS");
+        doc.setTrack(targetTrack);
+
+        // Remove old problems
+        List<Problem> existing = problemRepository.findByDocumentId(doc.getId());
+        for (Problem p : existing) {
+            problemService.deleteProblem(p.getId());
+        }
+
+        // Re-generate with configured counts and target track
+        List<Problem> generatedProblems = aiProblemGeneratorService.generateProblemsForDocument(
+                courseId,
+                doc.getId(),
+                doc.getTitle(),
+                doc.getExtractedText(),
+                targetTrack,
+                easyCount,
+                mediumCount,
+                hardCount
+        );
+
+        List<String> problemIds = generatedProblems.stream().map(Problem::getId).collect(Collectors.toList());
+        doc.setProblemIds(problemIds);
+        doc.setProblems(generatedProblems);
+        doc.setStatus("READY");
+
+        return courseDocumentRepository.save(doc);
+    }
+
+    private void saveFileToDisk(String docId, String filename, byte[] bytes) {
+        try {
+            Path dir = Paths.get(STORAGE_DIR, docId);
+            Files.createDirectories(dir);
+            Files.write(dir.resolve(filename), bytes);
+            log.info("Persisted document file to disk at: {}/{}", dir, filename);
+        } catch (Exception e) {
+            log.warn("Failed to save document file to disk for {}: {}", docId, e.getMessage());
+        }
+    }
+
+    @Transactional
+    public byte[] getDocumentFileBytes(String docId) {
+        CourseDocument doc = courseDocumentRepository.findById(docId)
+                .orElseThrow(() -> new NoSuchElementException("Document not found with id: " + docId));
+
+        if (doc.getFileData() != null && doc.getFileData().length > 0) {
+            return doc.getFileData();
+        }
+
+        // 1. Try reading from disk storage
+        try {
+            Path diskPath = Paths.get(STORAGE_DIR, docId, doc.getFilename());
+            if (Files.exists(diskPath)) {
+                byte[] bytes = Files.readAllBytes(diskPath);
+                doc.setFileData(bytes);
+                courseDocumentRepository.save(doc);
+                return bytes;
+            }
+        } catch (Exception ignored) {}
+
+        // 2. Fallback check for pre-existing uploaded documents
+        byte[] fallback = findFallbackDocumentBytes(doc);
+        if (fallback != null && fallback.length > 0) {
+            doc.setFileData(fallback);
+            courseDocumentRepository.save(doc);
+            return fallback;
+        }
+
+        // 3. Synthesize a clean, professional PDF document if original raw file is missing
+        byte[] synthesizedPdf = synthesizePdfForDocument(doc);
+        if (synthesizedPdf != null && synthesizedPdf.length > 0) {
+            doc.setFileData(synthesizedPdf);
+            if (doc.getContentType() == null) doc.setContentType("application/pdf");
+            if (doc.getFileSize() == null || doc.getFileSize() == 0) doc.setFileSize((long) synthesizedPdf.length);
+            courseDocumentRepository.save(doc);
+            String filename = doc.getFilename() != null ? doc.getFilename() : (doc.getTitle() + ".pdf");
+            saveFileToDisk(doc.getId(), filename, synthesizedPdf);
+            return synthesizedPdf;
+        }
+
+        return new byte[0];
+    }
+
+    private byte[] synthesizePdfForDocument(CourseDocument doc) {
+        try (PDDocument pdf = new PDDocument();
+             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            pdf.addPage(page);
+
+            PDType1Font fontBold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
+            PDType1Font fontNormal = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+
+            try (PDPageContentStream cs = new PDPageContentStream(pdf, page)) {
+                // Title
+                cs.beginText();
+                cs.setFont(fontBold, 16);
+                cs.newLineAtOffset(50, 780);
+                String title = doc.getTitle() != null ? doc.getTitle() : "Course Document Notes";
+                cs.showText(sanitizeTextForPdf(title));
+                cs.endText();
+
+                // Subtitle / Course info
+                cs.beginText();
+                cs.setFont(fontNormal, 10);
+                cs.newLineAtOffset(50, 758);
+                cs.showText("Course Note Reference: " + sanitizeTextForPdf(doc.getFilename() != null ? doc.getFilename() : title));
+                cs.endText();
+
+                // Separator line
+                cs.moveTo(50, 745);
+                cs.lineTo(545, 745);
+                cs.setStrokingColor(180 / 255f, 180 / 255f, 180 / 255f);
+                cs.stroke();
+
+                // Content lines
+                String textContent = doc.getExtractedText();
+                if (textContent == null || textContent.isBlank()) {
+                    textContent = "Study notes and algorithmic practice problems for " + title + ".\n\n"
+                            + "This document provides theoretical foundations, code implementation guidelines,\n"
+                            + "and algorithmic practice challenges for this module.\n\n"
+                            + "Review the practice problems in the sidebar to solve and run unit test cases.";
+                }
+
+                String[] lines = textContent.split("\\r?\\n");
+                float y = 720;
+                cs.beginText();
+                cs.setFont(fontNormal, 9);
+                cs.newLineAtOffset(50, y);
+
+                for (String rawLine : lines) {
+                    if (y < 60) break;
+                    String sanitized = sanitizeTextForPdf(rawLine);
+                    if (sanitized.isEmpty()) {
+                        cs.newLineAtOffset(0, -12);
+                        y -= 12;
+                        continue;
+                    }
+                    while (sanitized.length() > 80 && y > 60) {
+                        String chunk = sanitized.substring(0, 80);
+                        sanitized = sanitized.substring(80);
+                        cs.showText(chunk);
+                        cs.newLineAtOffset(0, -13);
+                        y -= 13;
+                    }
+                    if (!sanitized.isEmpty() && y > 60) {
+                        cs.showText(sanitized);
+                        cs.newLineAtOffset(0, -13);
+                        y -= 13;
+                    }
+                }
+                cs.endText();
+            }
+
+            pdf.save(baos);
+            log.info("Synthesized PDF document for doc {}: {} bytes", doc.getId(), baos.size());
+            return baos.toByteArray();
+        } catch (Exception e) {
+            log.error("Failed to synthesize fallback PDF for doc {}: {}", doc.getId(), e.getMessage(), e);
+            return new byte[0];
+        }
+    }
+
+    private String sanitizeTextForPdf(String input) {
+        if (input == null) return "";
+        return input.replaceAll("[^\\x20-\\x7E]", " ").trim();
+    }
+
+    private byte[] findFallbackDocumentBytes(CourseDocument doc) {
+        String filename = doc.getFilename();
+        if (filename == null) return null;
+
+        List<String> candidatePaths = List.of(
+                "/home/pavan/Documents/knowledgegraph/" + filename,
+                "/home/pavan/Downloads/knowledgegraph/" + filename,
+                "/home/pavan/knowledgegraph/" + filename,
+                "/home/pavan/Documents/" + filename,
+                "/tmp/" + filename
+        );
+
+        for (String p : candidatePaths) {
+            try {
+                Path path = Paths.get(p);
+                if (Files.exists(path)) {
+                    log.info("Found pre-existing fallback file for doc {}: {}", doc.getId(), p);
+                    byte[] bytes = Files.readAllBytes(path);
+                    saveFileToDisk(doc.getId(), filename, bytes);
+                    return bytes;
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+}

@@ -1,0 +1,286 @@
+package com.leetcode.problem.service;
+
+import com.leetcode.problem.dto.RunCodeRequest;
+import com.leetcode.problem.dto.RunCodeResponse;
+import com.leetcode.problem.model.Difficulty;
+import com.leetcode.problem.model.Problem;
+import com.leetcode.problem.model.Submission;
+import com.leetcode.problem.model.SubmissionStatus;
+import com.leetcode.problem.model.TestCase;
+import com.leetcode.problem.model.TrackType;
+import com.leetcode.problem.repository.ProblemRepository;
+import com.leetcode.problem.repository.SubmissionRepository;
+import com.leetcode.problem.repository.TestCaseRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+@Transactional
+public class ProblemService {
+    private final ProblemRepository problemRepository;
+    private final TestCaseRepository testCaseRepository;
+    private final SubmissionRepository submissionRepository;
+    private final CodeExecutionJudge codeExecutionJudge;
+
+    public ProblemService(ProblemRepository problemRepository,
+                          TestCaseRepository testCaseRepository,
+                          SubmissionRepository submissionRepository,
+                          CodeExecutionJudge codeExecutionJudge) {
+        this.problemRepository = problemRepository;
+        this.testCaseRepository = testCaseRepository;
+        this.submissionRepository = submissionRepository;
+        this.codeExecutionJudge = codeExecutionJudge;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Problem> getAllProblems() {
+        return getAllProblems(null, null, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Problem> getAllProblems(String difficulty, String tag, String search) {
+        return getAllProblems(difficulty, tag, search, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Problem> getAllProblems(String difficulty, String tag, String search, String track, String courseId) {
+        List<Problem> list;
+        if (courseId != null && !courseId.isBlank() && track != null && !track.isBlank()) {
+            TrackType trackType = parseTrack(track);
+            list = problemRepository.findByCourseIdAndTrack(courseId, trackType);
+        } else if (courseId != null && !courseId.isBlank()) {
+            list = problemRepository.findByCourseId(courseId);
+        } else if (track != null && !track.isBlank()) {
+            TrackType trackType = parseTrack(track);
+            list = problemRepository.findByTrack(trackType);
+        } else {
+            list = problemRepository.findAll();
+        }
+
+        List<Problem> result = list.stream()
+                .filter(p -> {
+                    if (track != null && !track.isBlank()) {
+                        TrackType trackType = parseTrack(track);
+                        if (trackType == TrackType.ALGORITHMS) {
+                            if (p.getTrack() != null && p.getTrack() != TrackType.ALGORITHMS) return false;
+                        } else {
+                            if (p.getTrack() != trackType) return false;
+                        }
+                    }
+                    if (courseId != null && !courseId.isBlank()) {
+                        if (p.getCourseId() == null || !p.getCourseId().equals(courseId)) return false;
+                    }
+                    if (difficulty != null && !difficulty.isBlank()) {
+                        if (p.getDifficulty() == null || !p.getDifficulty().name().equalsIgnoreCase(difficulty.trim())) {
+                            return false;
+                        }
+                    }
+                    if (tag != null && !tag.isBlank()) {
+                        String queryTag = tag.trim().toLowerCase();
+                        boolean hasTag = p.getTags() != null && p.getTags().stream().anyMatch(t -> t.toLowerCase().contains(queryTag));
+                        if (!hasTag) return false;
+                    }
+                    if (search != null && !search.isBlank()) {
+                        String q = search.trim().toLowerCase();
+                        boolean matchTitle = p.getTitle() != null && p.getTitle().toLowerCase().contains(q);
+                        boolean matchSlug = p.getSlug() != null && p.getSlug().toLowerCase().contains(q);
+                        boolean matchDesc = p.getDescription() != null && p.getDescription().toLowerCase().contains(q);
+                        if (!matchTitle && !matchSlug && !matchDesc) return false;
+                    }
+                    return true;
+                })
+                .sorted(Comparator.comparing(p -> {
+                    try {
+                        return Long.parseLong(p.getId());
+                    } catch (Exception e) {
+                        return Long.MAX_VALUE;
+                    }
+                }))
+                .collect(Collectors.toList());
+
+        result.forEach(this::enrichProblemWithStats);
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Problem> getProblemsByTrack(String track) {
+        TrackType trackType = parseTrack(track);
+        List<Problem> list = problemRepository.findByTrack(trackType);
+        list.forEach(this::enrichProblemWithStats);
+        return list;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Problem> getCourseProblems(String courseId, String track) {
+        List<Problem> list = problemRepository.findByCourseId(courseId);
+        if (track != null && !track.isBlank()) {
+            TrackType trackType = parseTrack(track);
+            list = list.stream().filter(p -> {
+                if (trackType == TrackType.ALGORITHMS) {
+                    return p.getTrack() == null || p.getTrack() == TrackType.ALGORITHMS;
+                }
+                return p.getTrack() == trackType;
+            }).collect(Collectors.toList());
+        }
+        list.forEach(this::enrichProblemWithStats);
+        return list;
+    }
+
+    public static TrackType parseTrack(String trackStr) {
+        if (trackStr == null || trackStr.isBlank()) {
+            return TrackType.ALGORITHMS;
+        }
+        String clean = trackStr.trim().toUpperCase();
+        if (clean.equals("SYSTEMS") || clean.equals("OS") || clean.equals("OS_AND_SYSTEMS")) {
+            return TrackType.SYSTEMS;
+        } else if (clean.equals("DATABASE") || clean.equals("DB") || clean.equals("STORAGE")) {
+            return TrackType.DATABASE;
+        } else if (clean.equals("SYSDESIGN") || clean.equals("SYS_DESIGN") || clean.equals("SYSTEM_DESIGN")) {
+            return TrackType.SYS_DESIGN;
+        }
+        return TrackType.ALGORITHMS;
+    }
+
+    @Transactional(readOnly = true)
+    public Problem getProblemById(String id) {
+        Problem problem = problemRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Problem not found with id: " + id));
+        enrichProblemWithStats(problem);
+        return problem;
+    }
+
+    public void enrichProblemWithStats(Problem problem) {
+        if (problem == null || problem.getId() == null) return;
+        List<Submission> submissions = submissionRepository.findByProblemIdOrderBySubmittedAtDesc(problem.getId());
+        int total = submissions.size();
+        long accepted = submissions.stream()
+                .filter(s -> s.getStatus() == SubmissionStatus.ACCEPTED)
+                .count();
+        problem.setTotalSubmissions(total);
+        problem.setAcceptedSubmissions((int) accepted);
+        if (total > 0) {
+            double rate = (accepted * 100.0) / total;
+            problem.setAcceptanceRate(Math.round(rate * 10.0) / 10.0);
+        } else {
+            problem.setAcceptanceRate(null);
+        }
+    }
+
+    public Problem createProblem(Problem problem) {
+        if (problem.getTitle() == null || problem.getTitle().isBlank()) {
+            throw new IllegalArgumentException("Problem title cannot be empty");
+        }
+        if (problem.getDifficulty() == null) {
+            problem.setDifficulty(Difficulty.EASY);
+        }
+        if (problem.getSlug() == null || problem.getSlug().isBlank()) {
+            String cleaned = problem.getTitle().replaceAll("^\\d+[.\\s-]+", "");
+            String slug = (cleaned.isBlank() ? problem.getTitle() : cleaned).toLowerCase().trim()
+                    .replaceAll("[^a-z0-9]+", "-")
+                    .replaceAll("^-|-$", "");
+            problem.setSlug(slug.isEmpty() ? "problem-" + System.currentTimeMillis() : slug);
+        }
+        if (problem.getId() == null || problem.getId().isBlank()) {
+            String uniqueId = "prob_" + System.currentTimeMillis() + "_" + (int)(Math.random() * 1000);
+            problem.setId(uniqueId);
+        }
+
+        if (problem.getTrack() == null) {
+            problem.setTrack(TrackType.ALGORITHMS);
+        }
+        if (problem.getStarterTemplates() == null || problem.getStarterTemplates().isEmpty()) {
+            Map<String, String> defaultTemplates = new HashMap<>();
+            defaultTemplates.put("Java", "class Solution {\n    public void solve() {\n        \n    }\n}");
+            defaultTemplates.put("Python3", "class Solution:\n    def solve(self):\n        pass");
+            defaultTemplates.put("JavaScript", "/**\n * @return {void}\n */\nvar solve = function() {\n    \n};");
+            defaultTemplates.put("C++", "class Solution {\npublic:\n    void solve() {\n        \n    }\n};");
+            problem.setStarterTemplates(defaultTemplates);
+        }
+
+        return problemRepository.save(problem);
+    }
+
+    public Problem updateProblem(String id, Problem updated) {
+        Problem existing = getProblemById(id);
+        if (updated.getTitle() != null && !updated.getTitle().isBlank()) {
+            existing.setTitle(updated.getTitle());
+        }
+        if (updated.getSlug() != null && !updated.getSlug().isBlank()) {
+            existing.setSlug(updated.getSlug());
+        }
+        if (updated.getDescription() != null) {
+            existing.setDescription(updated.getDescription());
+        }
+        if (updated.getDifficulty() != null) {
+            existing.setDifficulty(updated.getDifficulty());
+        }
+        if (updated.getConstraints() != null && !updated.getConstraints().isEmpty()) {
+            existing.setConstraints(updated.getConstraints());
+        }
+        if (updated.getTags() != null && !updated.getTags().isEmpty()) {
+            existing.setTags(updated.getTags());
+        }
+        if (updated.getStarterTemplates() != null && !updated.getStarterTemplates().isEmpty()) {
+            existing.setStarterTemplates(updated.getStarterTemplates());
+        }
+        if (updated.getTrack() != null) {
+            existing.setTrack(updated.getTrack());
+        }
+        if (updated.getCategory() != null) {
+            existing.setCategory(updated.getCategory());
+        }
+        if (updated.getInvariants() != null && !updated.getInvariants().isEmpty()) {
+            existing.setInvariants(updated.getInvariants());
+        }
+        if (updated.getTestHarnessCode() != null) {
+            existing.setTestHarnessCode(updated.getTestHarnessCode());
+        }
+        return problemRepository.save(existing);
+    }
+
+    public void deleteProblem(String id) {
+        Problem existing = getProblemById(id);
+        testCaseRepository.deleteByProblemId(id);
+        submissionRepository.deleteByProblemId(id);
+        problemRepository.delete(existing);
+    }
+
+    /**
+     * Run Code (Ephemeral execution for fast debugging)
+     * Evaluates ONLY sample test cases.
+     * Does NOT save a record to the submissions table in the database.
+     */
+    @Transactional(readOnly = true)
+    public RunCodeResponse runCode(String problemId, RunCodeRequest request) {
+        Problem problem = getProblemById(problemId);
+
+        // Fetch ONLY sample test cases (e.g. Case 1, 2, 3)
+        List<TestCase> sampleCases = testCaseRepository.findByProblemIdAndIsSampleTrue(problemId);
+        if (sampleCases.isEmpty()) {
+            sampleCases = testCaseRepository.findByProblemId(problemId);
+        }
+
+        // Evaluate using real code judge
+        CodeExecutionJudge.JudgeResult judgeResult = codeExecutionJudge.evaluate(
+                problem,
+                request.getLanguage(),
+                request.getCode(),
+                sampleCases
+        );
+
+        RunCodeResponse response = new RunCodeResponse(
+                problem.getId(),
+                request.getLanguage(),
+                judgeResult.getStatus(),
+                judgeResult.getRuntimeMs(),
+                judgeResult.getPassedTestCases(),
+                judgeResult.getTotalTestCases(),
+                judgeResult.getTestCaseResults()
+        );
+        response.setCompileError(judgeResult.getCompileError());
+        return response;
+    }
+}

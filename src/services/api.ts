@@ -1,0 +1,481 @@
+const getApiBase = () => {
+  if (typeof window !== 'undefined') {
+    // Relative path leverages Vite dev-server proxy and avoids CORS/hostname mismatches
+    return '/api';
+  }
+  return 'http://localhost:8080/api';
+};
+
+const API_BASE = getApiBase();
+
+export interface ProblemDto {
+  id: string;
+  title: string;
+  slug: string;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  description: string;
+  constraints: string[];
+  track?: 'ALGORITHMS' | 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN';
+  category?: string;
+  invariants?: string[];
+  testHarnessCode?: string;
+  tags?: string[];
+  starterTemplates: Record<string, string>;
+  testCaseIds: string[];
+  acceptanceRate?: number;
+  totalSubmissions?: number;
+  acceptedSubmissions?: number;
+  courseId?: string;
+  documentId?: string;
+}
+
+export interface CourseDto {
+  id: string;
+  title: string;
+  platform: string;
+  description?: string;
+  createdAt?: string;
+  documentCount?: number;
+  problemCount?: number;
+}
+
+export interface ProblemGenerationOptions {
+  easyCount?: number;
+  mediumCount?: number;
+  hardCount?: number;
+  track?: string;
+}
+
+export interface CourseDocumentDto {
+  id: string;
+  courseId: string;
+  title: string;
+  filename: string;
+  fileSize?: number;
+  extractedSummary?: string;
+  status: 'UPLOADED' | 'GENERATING' | 'READY' | 'FAILED';
+  uploadedAt: string;
+  problemIds: string[];
+  problems?: ProblemDto[];
+  track?: string;
+}
+
+export interface UserStatsDto {
+  userId: string;
+  totalProblems: number;
+  solvedCount: number;
+  easySolved: number;
+  totalEasy: number;
+  mediumSolved: number;
+  totalMedium: number;
+  hardSolved: number;
+  totalHard: number;
+  solvedProblemIds: string[];
+  attemptedProblemIds: string[];
+  totalSubmissions: number;
+  acceptedSubmissions: number;
+  overallAcceptanceRate: number;
+}
+
+export interface UserDto {
+  id: string;
+  email: string;
+  fullName: string;
+  role: 'LEARNER' | 'INSTRUCTOR' | 'ADMIN' | string;
+  avatarUrl?: string | null;
+}
+
+export interface AuthResponseDto {
+  token: string;
+  user: UserDto;
+  message?: string;
+}
+
+export interface TestCaseDto {
+  id: string;
+  problemId: string;
+  input: string;
+  expectedOutput: string;
+  explanation?: string;
+  sample?: boolean;
+  isSample?: boolean;
+}
+
+export interface RunCodeResponseDto {
+  problemId: string;
+  language: string;
+  status: 'ACCEPTED' | 'WRONG_ANSWER' | 'RUNTIME_ERROR' | 'TIME_LIMIT_EXCEEDED' | 'COMPILATION_ERROR';
+  runtimeMs: number;
+  passedTestCases: number;
+  totalTestCases: number;
+  compileError?: string;
+  testCaseResults: {
+    testCaseId: string;
+    input: string;
+    expectedOutput: string;
+    actualOutput: string;
+    passed: boolean;
+    runtimeMs: number;
+  }[];
+}
+
+export interface SubmissionResponseDto {
+  submissionId: string;
+  problemId: string;
+  language: string;
+  status: 'ACCEPTED' | 'WRONG_ANSWER' | 'RUNTIME_ERROR' | 'TIME_LIMIT_EXCEEDED' | 'COMPILATION_ERROR';
+  runtimeMs: number;
+  memoryMb: number;
+  beatsRuntimePercentile: number;
+  beatsMemoryPercentile: number;
+  passedTestCases: number;
+  totalTestCases: number;
+  submittedAt: string;
+  compileError?: string;
+  failedTestCaseInput?: string;
+  failedTestCaseOutput?: string;
+  failedTestCaseExpected?: string;
+  testCaseResults: {
+    testCaseId: string;
+    input: string;
+    expectedOutput: string;
+    actualOutput: string;
+    passed: boolean;
+    runtimeMs: number;
+  }[];
+}
+
+export interface SubmissionRecordDto {
+  id: string;
+  problemId: string;
+  language: string;
+  code: string;
+  status: string;
+  runtimeMs: number;
+  memoryMb: number;
+  passedTestCases: number;
+  totalTestCases: number;
+  submittedAt: string;
+  compileError?: string;
+  failedTestCaseInput?: string;
+  failedTestCaseOutput?: string;
+  failedTestCaseExpected?: string;
+}
+
+// Helper to attach JWT Bearer token if user is authenticated
+export const getAuthHeaders = (): Record<string, string> => {
+  try {
+    const token = localStorage.getItem('learning_auth_token');
+    if (token) {
+      return { Authorization: `Bearer ${token}` };
+    }
+  } catch (e) {
+    // LocalStorage unavailable
+  }
+  return {};
+};
+
+export const api = {
+  // Authentication APIs (AUTH-102 & AUTH-104)
+  signup: async (fullName: string, email: string, password: string): Promise<AuthResponseDto> => {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullName, email, password }),
+      });
+    } catch (netErr: any) {
+      throw new Error('Unable to connect to authentication server. Please check your network connection.');
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Signup failed. Please try again.');
+    }
+    return res.json();
+  },
+
+  login: async (email: string, password: string): Promise<AuthResponseDto> => {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+    } catch (netErr: any) {
+      throw new Error('Unable to connect to authentication server. Please check your network connection.');
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Invalid email or password.');
+    }
+    return res.json();
+  },
+
+  getCurrentUser: async (token?: string): Promise<UserDto> => {
+    const activeToken = token || (typeof window !== 'undefined' ? localStorage.getItem('learning_auth_token') : null);
+    if (!activeToken) throw new Error('No active session token');
+
+    const res = await fetch(`${API_BASE}/auth/me`, {
+      headers: { Authorization: `Bearer ${activeToken}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch authenticated user session');
+    return res.json();
+  },
+
+  // List all problems with optional difficulty, tag, search, track, or courseId filters (PROD-103 & SYS-101)
+  getProblems: async (params?: { difficulty?: string; tag?: string; search?: string; track?: string; courseId?: string }): Promise<ProblemDto[]> => {
+    const query = new URLSearchParams();
+    if (params?.difficulty) query.append('difficulty', params.difficulty);
+    if (params?.tag) query.append('tag', params.tag);
+    if (params?.search) query.append('search', params.search);
+    if (params?.track) query.append('track', params.track);
+    if (params?.courseId) query.append('courseId', params.courseId);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    const res = await fetch(`${API_BASE}/problems${qs}`, {
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error('Failed to fetch problem catalog');
+    return res.json();
+  },
+
+  // Fetch problems by Track (SYS-101: SYSTEMS, DATABASE, SYS_DESIGN, ALGORITHMS)
+  getTrackProblems: async (track: string = 'SYSTEMS'): Promise<ProblemDto[]> => {
+    const res = await fetch(`${API_BASE}/problems/track/${encodeURIComponent(track)}`, {
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error(`Failed to fetch problems for track ${track}`);
+    return res.json();
+  },
+
+  // Fetch problems by Course and Track (SYS-101)
+  getCourseTrackProblems: async (courseId: string, track: string = 'SYSTEMS'): Promise<ProblemDto[]> => {
+    const res = await fetch(`${API_BASE}/courses/${encodeURIComponent(courseId)}/problems?track=${encodeURIComponent(track)}`, {
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error(`Failed to fetch ${track} problems for course ${courseId}`);
+    return res.json();
+  },
+
+  // Fetch problem description and metadata by ID
+  getProblem: async (problemId: string = '1'): Promise<ProblemDto> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}`, {
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error(`Failed to fetch problem ${problemId}`);
+    return res.json();
+  },
+
+  // Create new problem (PROD-103)
+  createProblem: async (problemData: Partial<ProblemDto>): Promise<ProblemDto> => {
+    const res = await fetch(`${API_BASE}/problems`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(problemData),
+    });
+    if (!res.ok) throw new Error('Failed to create problem');
+    return res.json();
+  },
+
+  // Update existing problem (PROD-103)
+  updateProblem: async (problemId: string, problemData: Partial<ProblemDto>): Promise<ProblemDto> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(problemData),
+    });
+    if (!res.ok) throw new Error(`Failed to update problem ${problemId}`);
+    return res.json();
+  },
+
+  // Delete problem and cascade delete testcases/submissions (PROD-103)
+  deleteProblem: async (problemId: string): Promise<void> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error(`Failed to delete problem ${problemId}`);
+  },
+
+  // Add testcase to problem (PROD-103)
+  addTestCase: async (problemId: string, testCase: Partial<TestCaseDto>): Promise<TestCaseDto> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}/testcases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(testCase),
+    });
+    if (!res.ok) throw new Error(`Failed to add testcase to problem ${problemId}`);
+    return res.json();
+  },
+
+  // Update existing testcase (PROD-103)
+  updateTestCase: async (testCaseId: string, testCase: Partial<TestCaseDto>): Promise<TestCaseDto> => {
+    const res = await fetch(`${API_BASE}/testcases/${testCaseId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(testCase),
+    });
+    if (!res.ok) throw new Error(`Failed to update testcase ${testCaseId}`);
+    return res.json();
+  },
+
+  // Delete testcase by ID (PROD-103)
+  deleteTestCase: async (testCaseId: string): Promise<void> => {
+    const res = await fetch(`${API_BASE}/testcases/${testCaseId}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error(`Failed to delete testcase ${testCaseId}`);
+  },
+
+  // Fetch sample test cases attached to problem ID (Public for editor console)
+  getTestCases: async (problemId: string = '1'): Promise<TestCaseDto[]> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}/testcases/samples`);
+    if (!res.ok) throw new Error(`Failed to fetch test cases for problem ${problemId}`);
+    return res.json();
+  },
+
+  // Fetch all test cases including hidden grading cases (Admin / Judge inspection)
+  getAllTestCases: async (problemId: string = '1'): Promise<TestCaseDto[]> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}/testcases`);
+    if (!res.ok) throw new Error(`Failed to fetch all test cases for problem ${problemId}`);
+    return res.json();
+  },
+
+  // Run code against sample test cases (Fast debug, no database write)
+  runCode: async (problemId: string, language: string, code: string): Promise<RunCodeResponseDto> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language, code }),
+    });
+    if (!res.ok) throw new Error('Run code execution failed');
+    return res.json();
+  },
+
+  // Submit code for full evaluation and persistent database tracking
+  submitCode: async (problemId: string, language: string, code: string): Promise<SubmissionResponseDto> => {
+    const res = await fetch(`${API_BASE}/submissions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ problemId, language, code }),
+    });
+    if (!res.ok) throw new Error('Submission evaluation failed');
+    return res.json();
+  },
+
+  // Get submission history for a problem (scopes to authenticated user or passed userId)
+  getSubmissions: async (problemId: string = '1', userId?: string): Promise<SubmissionRecordDto[]> => {
+    const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+    const res = await fetch(`${API_BASE}/problems/${problemId}/submissions${qs}`, {
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error(`Failed to fetch submissions for problem ${problemId}`);
+    return res.json();
+  },
+
+  // Get aggregated user statistics (scopes to authenticated user or passed userId)
+  getUserStats: async (userId?: string): Promise<UserStatsDto> => {
+    const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+    const res = await fetch(`${API_BASE}/users/stats${qs}`, {
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error('Failed to fetch user statistics');
+    return res.json();
+  },
+
+  // Course & Document Management APIs
+  getCourses: async (): Promise<CourseDto[]> => {
+    const res = await fetch(`${API_BASE}/courses`, {
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error('Failed to fetch courses');
+    return res.json();
+  },
+
+  createCourse: async (course: Partial<CourseDto>): Promise<CourseDto> => {
+    const res = await fetch(`${API_BASE}/courses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(course),
+    });
+    if (!res.ok) throw new Error('Failed to create course');
+    return res.json();
+  },
+
+  deleteCourse: async (courseId: string): Promise<void> => {
+    const res = await fetch(`${API_BASE}/courses/${courseId}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error(`Failed to delete course ${courseId}`);
+  },
+
+  getCourseDocuments: async (courseId: string, track?: string): Promise<CourseDocumentDto[]> => {
+    const qs = track ? `?track=${encodeURIComponent(track)}` : '';
+    const res = await fetch(`${API_BASE}/courses/${courseId}/documents${qs}`, {
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error(`Failed to fetch documents for course ${courseId}`);
+    return res.json();
+  },
+
+  deleteCourseDocument: async (courseId: string, docId: string): Promise<void> => {
+    const res = await fetch(`${API_BASE}/courses/${courseId}/documents/${docId}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error(`Failed to delete document ${docId}`);
+  },
+
+  uploadCourseDocument: async (
+    courseId: string,
+    file: File,
+    title?: string,
+    options?: ProblemGenerationOptions
+  ): Promise<CourseDocumentDto> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (title) formData.append('title', title);
+    if (options?.track) formData.append('track', options.track);
+    if (options?.easyCount !== undefined) formData.append('easyCount', String(options.easyCount));
+    if (options?.mediumCount !== undefined) formData.append('mediumCount', String(options.mediumCount));
+    if (options?.hardCount !== undefined) formData.append('hardCount', String(options.hardCount));
+
+    const res = await fetch(`${API_BASE}/courses/${courseId}/documents`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders() },
+      body: formData,
+    });
+    if (!res.ok) throw new Error('Failed to upload document and generate AI problems');
+    return res.json();
+  },
+
+  regenerateDocumentProblems: async (
+    courseId: string,
+    docId: string,
+    options?: ProblemGenerationOptions
+  ): Promise<CourseDocumentDto> => {
+    const params = new URLSearchParams();
+    if (options?.track) params.append('track', options.track);
+    if (options?.easyCount !== undefined) params.append('easyCount', String(options.easyCount));
+    if (options?.mediumCount !== undefined) params.append('mediumCount', String(options.mediumCount));
+    if (options?.hardCount !== undefined) params.append('hardCount', String(options.hardCount));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+
+    const res = await fetch(`${API_BASE}/courses/${courseId}/documents/${docId}/regenerate${qs}`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error('Failed to regenerate problems');
+    return res.json();
+  },
+
+  getDocumentFileUrl: (courseId: string, docId: string, download: boolean = false): string => {
+    return `${API_BASE}/courses/${courseId}/documents/${docId}/file${download ? '?download=true' : ''}`;
+  },
+};
+
+export default api;

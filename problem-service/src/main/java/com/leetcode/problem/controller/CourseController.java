@@ -1,0 +1,126 @@
+package com.leetcode.problem.controller;
+
+import com.leetcode.problem.model.Course;
+import com.leetcode.problem.model.CourseDocument;
+import com.leetcode.problem.model.Problem;
+import com.leetcode.problem.service.CourseService;
+import com.leetcode.problem.service.ProblemService;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/courses")
+@CrossOrigin(origins = "*")
+public class CourseController {
+
+    private final CourseService courseService;
+    private final ProblemService problemService;
+
+    public CourseController(CourseService courseService, ProblemService problemService) {
+        this.courseService = courseService;
+        this.problemService = problemService;
+    }
+
+    @GetMapping
+    public ResponseEntity<List<Course>> getAllCourses() {
+        return ResponseEntity.ok(courseService.getAllCourses());
+    }
+
+    @PostMapping
+    public ResponseEntity<Course> createCourse(@RequestBody Course course) {
+        Course created = courseService.createCourse(course);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<Course> getCourseById(@PathVariable String id) {
+        return ResponseEntity.ok(courseService.getCourseById(id));
+    }
+
+    @GetMapping("/{id}/problems")
+    public ResponseEntity<List<Problem>> getCourseProblems(
+            @PathVariable String id,
+            @RequestParam(required = false) String track) {
+        return ResponseEntity.ok(problemService.getCourseProblems(id, track));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteCourse(@PathVariable String id) {
+        courseService.deleteCourse(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{id}/documents")
+    public ResponseEntity<List<CourseDocument>> getCourseDocuments(
+            @PathVariable String id,
+            @RequestParam(required = false) String track) {
+        return ResponseEntity.ok(courseService.getDocumentsByCourseId(id, track));
+    }
+
+    @DeleteMapping("/{id}/documents/{docId}")
+    public ResponseEntity<Void> deleteDocument(
+            @PathVariable String id,
+            @PathVariable String docId) {
+        courseService.deleteDocument(id, docId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(value = "/{id}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<CourseDocument> uploadDocument(
+            @PathVariable String id,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "title", required = false) String title,
+            @RequestParam(value = "track", defaultValue = "ALGORITHMS") String track,
+            @RequestParam(value = "easyCount", defaultValue = "1") int easyCount,
+            @RequestParam(value = "mediumCount", defaultValue = "1") int mediumCount,
+            @RequestParam(value = "hardCount", defaultValue = "0") int hardCount) throws IOException {
+        CourseDocument doc = courseService.uploadDocument(id, file, title, track, easyCount, mediumCount, hardCount);
+        return ResponseEntity.status(HttpStatus.CREATED).body(doc);
+    }
+
+    @GetMapping("/{id}/documents/{docId}")
+    public ResponseEntity<CourseDocument> getDocumentById(
+            @PathVariable String id,
+            @PathVariable String docId) {
+        return ResponseEntity.ok(courseService.getDocumentById(docId));
+    }
+
+    @PostMapping("/{id}/documents/{docId}/regenerate")
+    public ResponseEntity<CourseDocument> regenerateProblems(
+            @PathVariable String id,
+            @PathVariable String docId,
+            @RequestParam(value = "track", defaultValue = "ALGORITHMS") String track,
+            @RequestParam(value = "easyCount", defaultValue = "1") int easyCount,
+            @RequestParam(value = "mediumCount", defaultValue = "1") int mediumCount,
+            @RequestParam(value = "hardCount", defaultValue = "0") int hardCount) {
+        return ResponseEntity.ok(courseService.regenerateProblemsForDocument(id, docId, track, easyCount, mediumCount, hardCount));
+    }
+
+    @GetMapping("/{id}/documents/{docId}/file")
+    public ResponseEntity<byte[]> getDocumentFile(
+            @PathVariable String id,
+            @PathVariable String docId,
+            @RequestParam(value = "download", defaultValue = "false") boolean download) {
+        CourseDocument doc = courseService.getDocumentById(docId);
+        byte[] fileBytes = courseService.getDocumentFileBytes(docId);
+        if (fileBytes == null || fileBytes.length == 0) {
+            return ResponseEntity.notFound().build();
+        }
+
+        String disposition = download ? "attachment" : "inline";
+        String filename = doc.getFilename() != null ? doc.getFilename() : "document.pdf";
+        String contentType = doc.getContentType() != null ? doc.getContentType() : "application/pdf";
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition + "; filename=\"" + filename + "\"")
+                .header(HttpHeaders.CONTENT_TYPE, contentType)
+                .body(fileBytes);
+    }
+}
