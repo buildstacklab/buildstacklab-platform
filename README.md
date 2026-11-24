@@ -1,16 +1,81 @@
-# React + Vite
+# BuildStackLab Platform
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+An enterprise-grade, full-stack educational and problem-solving platform featuring AI-assisted curriculum synthesis, live code execution, multi-track learning (Algorithms, Systems Internals, Database Engines, System Design), and course document intelligence.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 🏛️ Architecture Overview
 
-## React Compiler
+* **Frontend**: React 19, TypeScript, Vite, Tailwind CSS, Lucide icons, PrismJS.
+* **Backend**: Spring Boot 3.3.5, Java 21, Spring Security, JWT authentication, Apache PDFBox.
+* **AI Engine**: Groq LPU (GPT-OSS 120B / 20B fallback) for dynamic question and test-case generation.
+* **Database**: Persistent H2 database with automatic file persistence (`/app/data/leetcode_db`).
+* **Reverse Proxy & Web Server**: Nginx with Gzip compression, SPA routing, and API proxying.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the Oxlint configuration
+## 🐳 Quick Start with Docker
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+The easiest way to run the entire platform (Frontend + Backend + Database) in an isolated containerized environment:
+
+### Prerequisites
+- Docker Engine 24+ & Docker Compose v2+
+
+### 1. Launch Platform
+```bash
+docker compose up --build -d
+```
+
+### 2. Access the Application
+* **Frontend**: [http://localhost](http://localhost) (or port configured via `PORT` variable)
+* **Backend API**: [http://localhost:8080/api](http://localhost:8080/api)
+* **H2 Console**: [http://localhost:8080/h2-console](http://localhost:8080/h2-console) (JDBC URL: `jdbc:h2:file:/app/data/leetcode_db`)
+
+### 3. Manage Containers
+```bash
+# View live logs
+docker compose logs -f
+
+# Stop containers without losing database data
+docker compose down
+
+# Stop and purge volumes (fresh reset)
+docker compose down -v
+```
+
+---
+
+## 💻 Local Development (Without Docker)
+
+### Backend (Spring Boot)
+Requires Java 21 & Maven 3.9+:
+```bash
+cd problem-service
+mvn clean package -DskipTests
+java -jar target/problem-service-0.0.1-SNAPSHOT.jar
+```
+Backend runs on `http://localhost:8080`.
+
+### Frontend (React + Vite)
+Requires Node.js 20+:
+```bash
+npm install
+npm run dev
+```
+Frontend runs on `http://localhost:5173` and automatically proxies `/api` requests to `http://localhost:8080`.
+
+---
+
+## 🔒 Environment Variables
+
+Key environment variables can be specified in a `.env` file or passed to Docker Compose:
+
+| Variable | Default Value | Description |
+|---|---|---|
+| `PORT` | `80` | Port on which the Nginx frontend is exposed |
+| `GROQ_API_KEY` | *(Configured default)* | Groq API Key for AI synthesis |
+| `GROQ_API_MODEL` | `openai/gpt-oss-120b` | Primary LLM for question & testcase generation |
+| `GROQ_API_BACKUP_MODEL` | `openai/gpt-oss-20b` | High-availability fallback model |
+| `SPRING_DATASOURCE_URL` | `jdbc:h2:file:/app/data/leetcode_db;AUTO_SERVER=TRUE` | Database connection string |
+| `SPRING_DATASOURCE_USERNAME` | `sa` | Database username |
+| `SPRING_DATASOURCE_PASSWORD` | *(empty)* | Database password |
