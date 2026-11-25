@@ -38,7 +38,7 @@ import api, {
 import { useAuth } from '../context/AuthContext';
 
 // Legacy hardcoded problem signatures that must NEVER leak into AI / course generated problems
-export const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: ProblemDto | null): boolean => {
+const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: ProblemDto | null): boolean => {
   if (!codeStr || !codeStr.trim()) return false;
   const legacySignatures = [
     { pattern: /\btwoSum\b/, slugMatch: 'two-sum' },
@@ -62,7 +62,7 @@ export const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, pr
   return false;
 };
 
-export const isGenericDummyTemplate = (codeStr: string | null | undefined): boolean => {
+const isGenericDummyTemplate = (codeStr: string | null | undefined): boolean => {
   if (!codeStr || !codeStr.trim()) return false;
   return (
     (/\bint\s+solve\s*\(\s*\)/.test(codeStr) || /\bfunction\s+solve\s*\(\s*\)/.test(codeStr)) &&
@@ -70,7 +70,7 @@ export const isGenericDummyTemplate = (codeStr: string | null | undefined): bool
   );
 };
 
-export const getAccurateStarterTemplate = (prob: ProblemDto | null, targetLang: string): string => {
+const getAccurateStarterTemplate = (prob: ProblemDto | null, targetLang: string): string => {
   if (!prob) return LEETCODE_LANGUAGES[targetLang as keyof typeof LEETCODE_LANGUAGES] || '';
 
   const templates = prob.starterTemplates || {};
@@ -749,18 +749,16 @@ export const LeetCodeLayout: React.FC = () => {
   // Ensure an algorithm problem is loaded if problemsList exists
   useEffect(() => {
     if (problemsList.length > 0) {
-      const isValid = problemsList.some((p) => p.id === currentProblemId);
-      if (!isValid) {
+      if (!currentProblemId) {
         handleSelectProblem(problemsList[0].id);
+      } else {
+        const isValid = problemsList.some((p) => p.id === currentProblemId);
+        if (!isValid) {
+          handleSelectProblem(problemsList[0].id);
+        }
       }
-    } else {
-      setCurrentProblemId('');
-      setProblem(null);
-      setTestCases([]);
-      setSubmissions([]);
-      setIsLoading(false);
     }
-  }, [problemsList]);
+  }, [problemsList, currentProblemId]);
 
   const handleStartAlgoIngestion = async () => {
     if (!algoIngestFile || isAlgoIngesting) return;
@@ -847,12 +845,9 @@ export const LeetCodeLayout: React.FC = () => {
 
   // Refresh submission records from database
   const refreshSubmissions = async () => {
+    if (!currentProblemId) return;
     try {
-      const [latest] = await Promise.all([
-        api.getSubmissions(currentProblemId),
-        fetchUserStats(),
-        fetchProblemsCatalog(),
-      ]);
+      const latest = await api.getSubmissions(currentProblemId);
       setSubmissions(latest);
     } catch (err) {
       console.warn('Failed to refresh submissions:', err);
@@ -992,7 +987,6 @@ export const LeetCodeLayout: React.FC = () => {
       await Promise.all([
         refreshSubmissions(),
         fetchUserStats(),
-        fetchProblemsCatalog(),
       ]);
       setLeftTab('submissions');
     } catch (err) {

@@ -103,7 +103,7 @@ const cleanLatexMath = (text: string): string => {
     .trim();
 };
 
-export const isGenericDummyTemplate = (codeStr: string | null | undefined, javaTmpl?: string): boolean => {
+const isGenericDummyTemplate = (codeStr: string | null | undefined, javaTmpl?: string): boolean => {
   if (!codeStr || !codeStr.trim()) return true;
   if (
     /\bint\s+solve\s*\(\s*\)/.test(codeStr) ||
@@ -119,7 +119,7 @@ export const isGenericDummyTemplate = (codeStr: string | null | undefined, javaT
   return false;
 };
 
-export const getAccurateDatabaseStarterTemplate = (challenge: DatabaseChallenge | null, targetLang: string): string => {
+const getAccurateDatabaseStarterTemplate = (challenge: DatabaseChallenge | null, targetLang: string): string => {
   if (!challenge) return '';
 
   const templates = challenge.starterTemplates || {};

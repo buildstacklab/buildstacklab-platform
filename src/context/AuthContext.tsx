@@ -21,7 +21,7 @@ export interface AuthContextType {
  * and track states to prevent cross-account contamination when logging out,
  * registering a new account, or switching accounts.
  */
-export const clearUserLocalCache = () => {
+const clearUserLocalCache = () => {
   try {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
