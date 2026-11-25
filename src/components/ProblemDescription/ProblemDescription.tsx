@@ -352,29 +352,16 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
             fontSize: '12px',
             fontWeight: activeTab === 'game' ? 600 : 500,
             letterSpacing: '-0.01em',
-            color: activeTab === 'game' ? '#4F46E5' : '#6B6966',
+            color: activeTab === 'game' ? '#000000' : '#6B6966',
             backgroundColor: 'transparent',
             border: 'none',
-            borderBottom: activeTab === 'game' ? '2px solid #4F46E5' : '2px solid transparent',
+            borderBottom: activeTab === 'game' ? '2px solid #000000' : '2px solid transparent',
             cursor: 'pointer',
             transition: 'color 0.15s ease',
           }}
         >
-          <Gamepad2 size={13} color={activeTab === 'game' ? '#4F46E5' : '#6B6966'} />
+          <Gamepad2 size={13} color={activeTab === 'game' ? '#000000' : '#6B6966'} />
           <span>Game Intuition</span>
-          <span
-            style={{
-              backgroundColor: '#EEF2FF',
-              color: '#4F46E5',
-              fontSize: '9.5px',
-              fontWeight: 700,
-              padding: '1px 5px',
-              borderRadius: '4px',
-              border: '1px solid #C7D2FE',
-            }}
-          >
-            NEW
-          </span>
         </button>
 
         <button
