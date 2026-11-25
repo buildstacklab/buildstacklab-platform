@@ -1256,14 +1256,25 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
                           >
                             {sub.status}
                           </span>
+                          {sub.passedTestCases != null && sub.totalTestCases != null && (
+                            <span style={{ fontSize: '11px', color: '#64748B' }}>
+                              ({sub.passedTestCases}/{sub.totalTestCases})
+                            </span>
+                          )}
                           <span style={{ fontSize: '11px', color: '#64748B' }}>
                             {sub.runtimeMs ? `${sub.runtimeMs} ms` : ''}
                           </span>
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontSize: '10.5px', color: '#94A3B8' }}>
-                            {new Date(sub.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          <span style={{ fontSize: '11px', color: '#64748B', whiteSpace: 'nowrap' }}>
+                            {new Date(sub.createdAt || sub.submittedAt || Date.now()).toLocaleString('en-US', {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
                           </span>
                           {isExpanded ? <ChevronUp size={14} color="#64748B" /> : <ChevronDown size={14} color="#64748B" />}
                         </div>

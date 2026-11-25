@@ -844,8 +844,14 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
                         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '12px', color: '#64748B' }}>
                           <span>{sub.runtimeMs} ms</span>
                           <span>{sub.memoryMb} MB</span>
-                          <span style={{ fontSize: '11px' }}>
-                            {new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                          <span style={{ fontSize: '11px', whiteSpace: 'nowrap' }}>
+                            {new Date(sub.submittedAt).toLocaleString('en-US', {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
                           </span>
                         </div>
                       </div>
@@ -860,58 +866,6 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
                           flexDirection: 'column',
                           gap: '12px',
                         }}>
-                          {/* Top Status & Metrics Card */}
-                          <div style={{
-                            backgroundColor: '#FFFFFF',
-                            border: `1px solid ${isAccepted ? '#BBF7D0' : '#FECACA'}`,
-                            borderRadius: '6px',
-                            padding: '12px 14px',
-                          }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                {isAccepted ? (
-                                  <CheckCircle2 size={18} color="#059669" />
-                                ) : (
-                                  <XCircle size={18} color={statusColor} />
-                                )}
-                                <div>
-                                  <div style={{ fontSize: '14px', fontWeight: 700, color: statusColor }}>
-                                    {statusLabel}
-                                  </div>
-                                  {sub.passedTestCases != null && sub.totalTestCases != null && (
-                                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
-                                      {sub.passedTestCases} / {sub.totalTestCases} Testcases Passed
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
-                                <div style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', padding: '3px 8px', borderRadius: '4px' }}>
-                                  <span style={{ color: '#64748B' }}>Runtime: </span>
-                                  <strong style={{ color: '#0F172A' }}>{sub.runtimeMs} ms</strong>
-                                </div>
-                                <div style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', padding: '3px 8px', borderRadius: '4px' }}>
-                                  <span style={{ color: '#64748B' }}>Memory: </span>
-                                  <strong style={{ color: '#0F172A' }}>{sub.memoryMb} MB</strong>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Pass rate bar */}
-                            {sub.passedTestCases != null && sub.totalTestCases != null && (
-                              <div style={{ marginTop: '10px' }}>
-                                <div style={{ height: '4px', backgroundColor: '#E2E8F0', borderRadius: '2px', overflow: 'hidden' }}>
-                                  <div style={{
-                                    height: '100%',
-                                    width: `${Math.round((sub.passedTestCases / Math.max(1, sub.totalTestCases)) * 100)}%`,
-                                    backgroundColor: isAccepted ? '#10B981' : '#EF4444',
-                                  }} />
-                                </div>
-                              </div>
-                            )}
-                          </div>
-
                           {/* Failing Testcase Details if Wrong Answer */}
                           {!isAccepted && sub.failedTestCaseInput && (
                             <div style={{
