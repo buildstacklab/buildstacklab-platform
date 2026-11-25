@@ -45,6 +45,7 @@ import TrackSidebar from '../Sidebar/TrackSidebar';
 import LeetCodeEditor from '../CodeEditor/LeetCodeEditor';
 import { PdfReaderModal } from '../PdfReader/PdfReaderModal';
 import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
+import { useAuth } from '../../context/AuthContext';
 import DeleteDocumentModal from '../Modal/DeleteDocumentModal';
 import api, {
   ProblemDto,
@@ -208,7 +209,13 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   userStats: propUserStats,
 }) => {
   const [blueprints, setBlueprints] = useState<DynamicSystemDesignBlueprint[]>([]);
-  const [selectedBlueprintId, setSelectedBlueprintId] = useState<string>('');
+  const [selectedBlueprintId, setSelectedBlueprintId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('learning_sysdesign_last_id') || '';
+    } catch {
+      return '';
+    }
+  });
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'blueprint' | 'capacity' | 'tradeoffs' | 'lld' | 'submissions'>('blueprint');
   const [specTab, setSpecTab] = useState<'spec' | 'submissions'>('spec');
@@ -233,6 +240,18 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // LLD Code Editor & Execution State
+  const { user } = useAuth();
+  const userPrefix = user?.id || 'guest';
+
+  const getDraftKey = useCallback(
+    (bpId: string, lang: string) => `learning_sysdesign_code_${userPrefix}_${bpId}_${lang}`,
+    [userPrefix]
+  );
+  const getLangKey = useCallback(
+    (bpId: string) => `learning_sysdesign_last_lang_${userPrefix}_${bpId}`,
+    [userPrefix]
+  );
+
   const [language, setLanguage] = useState<string>(() => {
     try {
       return localStorage.getItem('learning_sysdesign_lang') || 'Java';
@@ -315,54 +334,131 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
       setPayloadKb(selectedBlueprint.defaultPayloadKb);
       setRetentionYears(selectedBlueprint.retentionYears);
 
-      // Restore code draft or default starter template
+      // Restore code draft from memory or persistent localStorage
       const draftKey = `${selectedBlueprint.id}:${language}`;
-      const savedDraft = codeDrafts[draftKey];
+      const memDraft = codeDrafts[draftKey];
+      let localDraft: string | null = null;
+      try {
+        localDraft = localStorage.getItem(getDraftKey(selectedBlueprint.id, language))
+          || localStorage.getItem(`learning_sysdesign_code_${selectedBlueprint.id}_${language}`);
+      } catch (e) {
+        console.warn('LocalStorage read failed:', e);
+      }
+
+      const savedDraft = (memDraft && memDraft.trim()) ? memDraft : (localDraft && localDraft.trim() ? localDraft : undefined);
+
       if (savedDraft !== undefined) {
         setCode(savedDraft);
+        if (!memDraft) {
+          setCodeDrafts((prev) => ({ ...prev, [draftKey]: savedDraft }));
+        }
       } else {
-        const starter = selectedBlueprint.starterTemplates[language] ||
-          selectedBlueprint.starterTemplates['Java'] ||
-          selectedBlueprint.starterTemplates['Python3'] ||
-          '// Write your low-level design implementation here';
-        setCode(starter);
+        // If no draft exists, check past submissions for this blueprint
+        const subForLang = submissions.find(
+          (s) => s.language?.toLowerCase() === language.toLowerCase() && s.code?.trim()
+        );
+        if (subForLang && subForLang.code?.trim()) {
+          setCode(subForLang.code);
+          setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
+          try {
+            localStorage.setItem(getDraftKey(selectedBlueprint.id, language), subForLang.code);
+          } catch {}
+        } else {
+          const starter = selectedBlueprint.starterTemplates?.[language] ||
+            selectedBlueprint.starterTemplates?.['Java'] ||
+            selectedBlueprint.starterTemplates?.['Python3'] ||
+            '// Write your low-level design implementation here';
+          setCode(starter);
+          if (starter) {
+            setCodeDrafts((prev) => ({ ...prev, [draftKey]: starter }));
+          }
+        }
       }
     }
-  }, [selectedBlueprint, language, codeDrafts]);
+  }, [selectedBlueprint?.id, language, submissions]);
 
   const handleLanguageChange = (newLang: string) => {
-    if (selectedBlueprint) {
-      setCodeDrafts((prev) => ({
-        ...prev,
-        [`${selectedBlueprint.id}:${language}`]: code,
-      }));
+    // 1. Save current code in drafts & localStorage before changing language
+    if (selectedBlueprint && code) {
+      const currentDraftKey = `${selectedBlueprint.id}:${language}`;
+      setCodeDrafts((prev) => ({ ...prev, [currentDraftKey]: code }));
+      try {
+        localStorage.setItem(getDraftKey(selectedBlueprint.id, language), code);
+        localStorage.setItem(`learning_sysdesign_code_${selectedBlueprint.id}_${language}`, code);
+      } catch (e) {
+        console.warn('LocalStorage save failed:', e);
+      }
     }
+
     setLanguage(newLang);
     try {
       localStorage.setItem('learning_sysdesign_lang', newLang);
+      if (selectedBlueprint) {
+        localStorage.setItem(getLangKey(selectedBlueprint.id), newLang);
+      }
     } catch {
       // Ignore
+    }
+
+    // 2. Load draft or accurate template for target language immediately
+    if (selectedBlueprint) {
+      const targetDraftKey = `${selectedBlueprint.id}:${newLang}`;
+      const memDraft = codeDrafts[targetDraftKey];
+      let localDraft: string | null = null;
+      try {
+        localDraft = localStorage.getItem(getDraftKey(selectedBlueprint.id, newLang))
+          || localStorage.getItem(`learning_sysdesign_code_${selectedBlueprint.id}_${newLang}`);
+      } catch {}
+
+      const existing = (memDraft && memDraft.trim()) ? memDraft : (localDraft && localDraft.trim() ? localDraft : undefined);
+      if (existing !== undefined) {
+        setCode(existing);
+      } else {
+        const starter = selectedBlueprint.starterTemplates?.[newLang] ||
+          selectedBlueprint.starterTemplates?.['Java'] ||
+          selectedBlueprint.starterTemplates?.['Python3'] ||
+          '// Write your low-level design implementation here';
+        setCode(starter);
+        if (starter) {
+          setCodeDrafts((prev) => ({ ...prev, [targetDraftKey]: starter }));
+        }
+      }
     }
   };
 
   const handleCodeChange = (newCode: string) => {
     setCode(newCode);
     if (selectedBlueprint) {
+      const draftKey = `${selectedBlueprint.id}:${language}`;
       setCodeDrafts((prev) => ({
         ...prev,
-        [`${selectedBlueprint.id}:${language}`]: newCode,
+        [draftKey]: newCode,
       }));
+      try {
+        localStorage.setItem(getDraftKey(selectedBlueprint.id, language), newCode);
+        localStorage.setItem(getLangKey(selectedBlueprint.id), language);
+        localStorage.setItem(`learning_sysdesign_code_${selectedBlueprint.id}_${language}`, newCode);
+      } catch (e) {
+        console.warn('LocalStorage save failed:', e);
+      }
     }
   };
 
   const handleResetToStarter = () => {
     if (!selectedBlueprint) return;
-    const starter = selectedBlueprint.starterTemplates[language] || '// Write your LLD implementation here';
+    const starter = selectedBlueprint.starterTemplates?.[language] || '// Write your LLD implementation here';
     setCode(starter);
+    const draftKey = `${selectedBlueprint.id}:${language}`;
     setCodeDrafts((prev) => ({
       ...prev,
-      [`${selectedBlueprint.id}:${language}`]: starter,
+      [draftKey]: starter,
     }));
+    try {
+      localStorage.removeItem(getDraftKey(selectedBlueprint.id, language));
+      localStorage.removeItem(`learning_sysdesign_code_${selectedBlueprint.id}_${language}`);
+    } catch (e) {
+      console.warn('LocalStorage cleanup failed:', e);
+    }
   };
 
   // Run LLD Test Harness
@@ -432,6 +528,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   };
 
   const handleRestoreCode = (codeText: string, lang?: string) => {
+    const targetLang = lang || language;
     if (lang && lang !== language) {
       setLanguage(lang);
       try {
@@ -440,10 +537,17 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
     }
     setCode(codeText);
     if (selectedBlueprint) {
+      const draftKey = `${selectedBlueprint.id}:${targetLang}`;
       setCodeDrafts((prev) => ({
         ...prev,
-        [`${selectedBlueprint.id}_${lang || language}`]: codeText,
+        [draftKey]: codeText,
       }));
+      try {
+        localStorage.setItem(getDraftKey(selectedBlueprint.id, targetLang), codeText);
+        localStorage.setItem(`learning_sysdesign_code_${selectedBlueprint.id}_${targetLang}`, codeText);
+      } catch (e) {
+        console.warn('LocalStorage save failed:', e);
+      }
     }
     setActiveTab('lld');
     setSpecTab('spec');
@@ -896,7 +1000,12 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
           isSolved: propUserStats?.solvedProblems?.includes(b.id),
         }))}
         selectedItemId={selectedBlueprint?.id || ''}
-        onSelectItem={(id) => setSelectedBlueprintId(id)}
+        onSelectItem={(id) => {
+          setSelectedBlueprintId(id);
+          try {
+            localStorage.setItem('learning_sysdesign_last_id', id);
+          } catch {}
+        }}
         isLoading={isLoading}
         loadingMessage="Loading distributed blueprints..."
         emptyMessage="No blueprints match your filter."

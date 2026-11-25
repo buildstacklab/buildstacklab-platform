@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Database,
   Play,
@@ -49,6 +49,7 @@ import api, {
   CourseDocumentDto,
 } from '../../services/api';
 import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
+import { useAuth } from '../../context/AuthContext';
 
 export interface DatabaseChallenge {
   id: string;
@@ -389,7 +390,13 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   userStats: propUserStats,
 }) => {
   const [challenges, setChallenges] = useState<DatabaseChallenge[]>([]);
-  const [selectedId, setSelectedId] = useState<string>('');
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('learning_db_last_id') || '';
+    } catch {
+      return '';
+    }
+  });
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoadingProblems, setIsLoadingProblems] = useState<boolean>(true);
@@ -427,6 +434,18 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   const currentUserStats = propUserStats || internalUserStats;
 
   // Editor language & code
+  const { user } = useAuth();
+  const userPrefix = user?.id || 'guest';
+
+  const getDraftKey = useCallback(
+    (challengeId: string, lang: string) => `learning_db_code_${userPrefix}_${challengeId}_${lang}`,
+    [userPrefix]
+  );
+  const getLangKey = useCallback(
+    (challengeId: string) => `learning_db_last_lang_${userPrefix}_${challengeId}`,
+    [userPrefix]
+  );
+
   const [language, setLanguage] = useState<string>(() => {
     try {
       return localStorage.getItem('learning_db_lang') || 'Java';
@@ -609,13 +628,20 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
 
   // Restore code from previous submission into editor
   const handleRestoreCode = (restoredCode: string, restoredLang?: string) => {
+    const targetLang = restoredLang || language;
     setCode(restoredCode);
     if (restoredLang && restoredLang !== language) {
       handleLanguageChange(restoredLang);
     }
     if (currentChallenge) {
-      const draftKey = `${currentChallenge.id}:${restoredLang || language}`;
+      const draftKey = `${currentChallenge.id}:${targetLang}`;
       setCodeDrafts((prev) => ({ ...prev, [draftKey]: restoredCode }));
+      try {
+        localStorage.setItem(getDraftKey(currentChallenge.id, targetLang), restoredCode);
+        localStorage.setItem(`learning_db_code_${currentChallenge.id}_${targetLang}`, restoredCode);
+      } catch (e) {
+        console.warn('LocalStorage save failed:', e);
+      }
     }
   };
 
@@ -626,39 +652,79 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
       return;
     }
     const draftKey = `${currentChallenge.id}:${language}`;
-    const savedDraft = codeDrafts[draftKey];
+    const memDraft = codeDrafts[draftKey];
+    let localSavedCode: string | null = null;
+    try {
+      localSavedCode = localStorage.getItem(getDraftKey(currentChallenge.id, language))
+        || localStorage.getItem(`learning_db_code_${currentChallenge.id}_${language}`);
+    } catch (e) {
+      console.warn('LocalStorage read failed:', e);
+    }
+
+    const savedDraft = (memDraft && memDraft.trim()) ? memDraft : (localSavedCode && localSavedCode.trim() ? localSavedCode : undefined);
     const javaCode = currentChallenge.starterTemplates?.['Java'] || currentChallenge.starterTemplates?.['java'];
 
     if (savedDraft !== undefined && !isGenericDummyTemplate(savedDraft, javaCode)) {
       setCode(savedDraft);
+      if (!memDraft) {
+        setCodeDrafts((prev) => ({ ...prev, [draftKey]: savedDraft }));
+      }
     } else {
-      const template = getAccurateDatabaseStarterTemplate(currentChallenge, language);
-      setCode(template);
-      if (template) {
-        setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
+      // If no local draft exists, check previous submission for this lab & language
+      const subForLang = submissions.find(
+        (s) => s.language?.toLowerCase() === language.toLowerCase() && s.code?.trim()
+      );
+      if (subForLang && subForLang.code?.trim()) {
+        setCode(subForLang.code);
+        setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
+        try {
+          localStorage.setItem(getDraftKey(currentChallenge.id, language), subForLang.code);
+        } catch {}
+      } else {
+        const template = getAccurateDatabaseStarterTemplate(currentChallenge, language);
+        setCode(template);
+        if (template) {
+          setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
+        }
       }
     }
-  }, [currentChallenge?.id, language]);
+  }, [currentChallenge?.id, language, submissions]);
 
-  // Save drafts as user types
+  // Save drafts to memory and persistent localStorage on every keystroke
   const handleCodeChange = (newCode: string) => {
     setCode(newCode);
-    if (currentChallenge) {
+    if (currentChallenge?.id) {
       const draftKey = `${currentChallenge.id}:${language}`;
       setCodeDrafts((prev) => ({ ...prev, [draftKey]: newCode }));
+      try {
+        localStorage.setItem(getDraftKey(currentChallenge.id, language), newCode);
+        localStorage.setItem(getLangKey(currentChallenge.id), language);
+        localStorage.setItem(`learning_db_code_${currentChallenge.id}_${language}`, newCode);
+      } catch (e) {
+        console.warn('LocalStorage save failed:', e);
+      }
     }
   };
 
   const handleLanguageChange = (newLang: string) => {
-    // 1. Save current code in drafts before changing language
+    // 1. Save current code in drafts & localStorage before changing language
     if (currentChallenge && code && !isGenericDummyTemplate(code, currentChallenge.starterTemplates?.['Java'])) {
       const currentDraftKey = `${currentChallenge.id}:${language}`;
       setCodeDrafts((prev) => ({ ...prev, [currentDraftKey]: code }));
+      try {
+        localStorage.setItem(getDraftKey(currentChallenge.id, language), code);
+        localStorage.setItem(`learning_db_code_${currentChallenge.id}_${language}`, code);
+      } catch (e) {
+        console.warn('LocalStorage save failed:', e);
+      }
     }
 
     setLanguage(newLang);
     try {
       localStorage.setItem('learning_db_lang', newLang);
+      if (currentChallenge) {
+        localStorage.setItem(getLangKey(currentChallenge.id), newLang);
+      }
     } catch {
       // ignore
     }
@@ -666,7 +732,14 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
     // 2. Load draft or accurate template for target language immediately!
     if (currentChallenge) {
       const targetDraftKey = `${currentChallenge.id}:${newLang}`;
-      const existing = codeDrafts[targetDraftKey];
+      const memDraft = codeDrafts[targetDraftKey];
+      let localDraft: string | null = null;
+      try {
+        localDraft = localStorage.getItem(getDraftKey(currentChallenge.id, newLang))
+          || localStorage.getItem(`learning_db_code_${currentChallenge.id}_${newLang}`);
+      } catch {}
+
+      const existing = (memDraft && memDraft.trim()) ? memDraft : (localDraft && localDraft.trim() ? localDraft : undefined);
       const javaCode = currentChallenge.starterTemplates?.['Java'] || currentChallenge.starterTemplates?.['java'];
 
       if (existing !== undefined && !isGenericDummyTemplate(existing, javaCode)) {
@@ -689,6 +762,12 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
     setCode(template);
     const draftKey = `${currentChallenge.id}:${language}`;
     setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
+    try {
+      localStorage.removeItem(getDraftKey(currentChallenge.id, language));
+      localStorage.removeItem(`learning_db_code_${currentChallenge.id}_${language}`);
+    } catch (e) {
+      console.warn('LocalStorage cleanup failed:', e);
+    }
   };
 
   // Run engine sample tests
@@ -890,7 +969,12 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
           documentId: ch.documentId,
         }))}
         selectedItemId={selectedId}
-        onSelectItem={setSelectedId}
+        onSelectItem={(id) => {
+          setSelectedId(id);
+          try {
+            localStorage.setItem('learning_db_last_id', id);
+          } catch {}
+        }}
         isLoading={isLoadingProblems}
         loadingMessage="Loading Storage Engine track..."
         emptyMessage={

@@ -302,7 +302,7 @@ export const LeetCodeLayout: React.FC = () => {
   // Auto-save code edits to localStorage on every change
   const handleCodeChange = (newCode: string) => {
     setCode(newCode);
-    if (!isLegacyHardcodedTemplate(newCode, problem)) {
+    if (currentProblemId) {
       try {
         localStorage.setItem(getDraftKey(currentProblemId, language), newCode);
         localStorage.setItem(getLangKey(currentProblemId), language);
