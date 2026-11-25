@@ -30,19 +30,22 @@ public class ProblemService {
     private final CodeExecutionJudge codeExecutionJudge;
     private final CourseRepository courseRepository;
     private final CodeDraftRepository codeDraftRepository;
+    private final GameIntuitionService gameIntuitionService;
 
     public ProblemService(ProblemRepository problemRepository,
                           TestCaseRepository testCaseRepository,
                           SubmissionRepository submissionRepository,
                           CodeExecutionJudge codeExecutionJudge,
                           CourseRepository courseRepository,
-                          CodeDraftRepository codeDraftRepository) {
+                          CodeDraftRepository codeDraftRepository,
+                          GameIntuitionService gameIntuitionService) {
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
         this.submissionRepository = submissionRepository;
         this.codeExecutionJudge = codeExecutionJudge;
         this.courseRepository = courseRepository;
         this.codeDraftRepository = codeDraftRepository;
+        this.gameIntuitionService = gameIntuitionService;
     }
 
     @Transactional(readOnly = true)
@@ -236,6 +239,20 @@ public class ProblemService {
         } else {
             problem.setAcceptanceRate(null);
         }
+
+        if (problem.getGameIntuition() == null || problem.getGameIntuition().trim().isEmpty()) {
+            try {
+                String intuition = gameIntuitionService.getOrGenerateGameIntuition(problem);
+                problem.setGameIntuition(intuition);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    public String regenerateGameIntuition(String problemId) {
+        Problem problem = problemRepository.findById(problemId)
+                .orElseThrow(() -> new NoSuchElementException("Problem not found with id: " + problemId));
+        return gameIntuitionService.regenerateAndSave(problem);
     }
 
     public Problem createProblem(Problem problem) {
@@ -267,6 +284,14 @@ public class ProblemService {
             defaultTemplates.put("JavaScript", "/**\n * @return {void}\n */\nvar solve = function() {\n    \n};");
             defaultTemplates.put("C++", "class Solution {\npublic:\n    void solve() {\n        \n    }\n};");
             problem.setStarterTemplates(defaultTemplates);
+        }
+
+        if (problem.getGameIntuition() == null || problem.getGameIntuition().isBlank()) {
+            try {
+                String intuition = gameIntuitionService.getOrGenerateGameIntuition(problem);
+                problem.setGameIntuition(intuition);
+            } catch (Exception ignored) {
+            }
         }
 
         return problemRepository.save(problem);

@@ -27,6 +27,44 @@ export interface ProblemDto {
   acceptedSubmissions?: number;
   courseId?: string;
   documentId?: string;
+  gameIntuition?: string;
+}
+
+export interface GameIntuitionData {
+  gameTitle: string;
+  gameArchetype: 'PLATFORMER' | 'CHESS' | 'CATERPILLAR' | 'CINEMA_QUEUE' | 'KNAPSACK' | 'RACETRACK' | 'HIGHER_LOWER' | 'PUZZLE' | string;
+  tagline: string;
+  gamePiece: {
+    name?: string;
+    title?: string;
+    description: string;
+  };
+  legalMoves: {
+    name?: string;
+    title?: string;
+    description: string;
+  };
+  winCondition: {
+    name?: string;
+    title?: string;
+    description: string;
+  };
+  revelation: {
+    title: string;
+    forwardTrap: string;
+    backwardTrick: string;
+  };
+  codeBlueprint: Array<{
+    phase: string;
+    code: string;
+  }>;
+  simulationConfig?: {
+    type?: string;
+    defaultN?: number;
+    defaultK?: number;
+    nLabel?: string;
+    kLabel?: string;
+  };
 }
 
 export interface CourseDto {
@@ -520,6 +558,24 @@ export const api = {
     } catch {
       // ignore
     }
+  },
+
+  // Dynamic Game Intuition (Persistent DB backing)
+  getProblemGameIntuition: async (problemId: string): Promise<GameIntuitionData> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}/game-intuition`, {
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error('Failed to load game intuition');
+    return res.json();
+  },
+
+  regenerateGameIntuition: async (problemId: string): Promise<GameIntuitionData> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}/game-intuition/regenerate`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) throw new Error('Failed to regenerate game intuition');
+    return res.json();
   },
 };
 

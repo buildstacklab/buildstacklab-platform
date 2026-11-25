@@ -70,6 +70,9 @@ public class Problem {
     @Column(name = "test_case_id", length = 64)
     private List<String> testCaseIds = new ArrayList<>();
 
+    @Column(name = "game_intuition", columnDefinition = "TEXT")
+    private String gameIntuition;
+
     @Transient
     private Double acceptanceRate;
 
@@ -232,6 +235,14 @@ public class Problem {
 
     public void setTestHarnessCode(String testHarnessCode) {
         this.testHarnessCode = testHarnessCode;
+    }
+
+    public String getGameIntuition() {
+        return gameIntuition;
+    }
+
+    public void setGameIntuition(String gameIntuition) {
+        this.gameIntuition = gameIntuition;
     }
 
     @Override

@@ -46,6 +46,26 @@ public class ProblemController {
         return ResponseEntity.ok(problemService.getProblemById(id));
     }
 
+    @GetMapping("/{id}/game-intuition")
+    public ResponseEntity<String> getGameIntuition(@PathVariable String id) {
+        Problem problem = problemService.getProblemById(id);
+        String intuition = problem.getGameIntuition();
+        if (intuition == null || intuition.isBlank()) {
+            intuition = problemService.regenerateGameIntuition(id);
+        }
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
+                .body(intuition != null ? intuition : "{}");
+    }
+
+    @PostMapping("/{id}/game-intuition/regenerate")
+    public ResponseEntity<String> regenerateGameIntuition(@PathVariable String id) {
+        String intuition = problemService.regenerateGameIntuition(id);
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
+                .body(intuition != null ? intuition : "{}");
+    }
+
     @PostMapping
     public ResponseEntity<Problem> createProblem(@RequestBody Problem problem) {
         Problem created = problemService.createProblem(problem);

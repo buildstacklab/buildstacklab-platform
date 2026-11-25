@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Gamepad2,
   Sparkles,
@@ -10,8 +10,10 @@ import {
   Compass,
   Crown,
   Zap,
+  RotateCw,
+  Layers,
 } from 'lucide-react';
-import { ProblemDto, TestCaseDto } from '../../services/api';
+import api, { ProblemDto, TestCaseDto, GameIntuitionData } from '../../services/api';
 
 interface GameIntuitionViewProps {
   problem?: ProblemDto | null;
@@ -21,13 +23,68 @@ interface GameIntuitionViewProps {
 export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
   problem,
 }) => {
-  // Interactive Staircase Game Simulator State
-  const [simN, setSimN] = useState<number>(4);
-  const [simK, setSimK] = useState<number>(2);
+  const [intuition, setIntuition] = useState<GameIntuitionData | null>(() => {
+    if (problem?.gameIntuition) {
+      try {
+        return JSON.parse(problem.gameIntuition) as GameIntuitionData;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  });
+
+  const [isLoading, setIsLoading] = useState<boolean>(!intuition && Boolean(problem?.id));
+  const [isRegenerating, setIsRegenerating] = useState<boolean>(false);
+
+  // Sync / fetch game intuition whenever problem changes
+  useEffect(() => {
+    if (problem?.gameIntuition) {
+      try {
+        setIntuition(JSON.parse(problem.gameIntuition));
+        setIsLoading(false);
+        return;
+      } catch {
+        // fallback to api
+      }
+    }
+
+    if (problem?.id) {
+      setIsLoading(true);
+      api.getProblemGameIntuition(problem.id)
+        .then((data) => {
+          setIntuition(data);
+        })
+        .catch((err) => {
+          console.warn('Could not load game intuition from DB:', err);
+        })
+        .finally(() => {
+          setIsLoading(false);
+        });
+    } else {
+      setIntuition(null);
+      setIsLoading(false);
+    }
+  }, [problem?.id, problem?.gameIntuition]);
+
+  // Interactive Simulator Parameters
+  const simType = intuition?.simulationConfig?.type || (intuition?.gameArchetype === 'PLATFORMER' ? 'PLATFORMER_STAIRS' : 'PLATFORMER_STAIRS');
+  const defaultN = intuition?.simulationConfig?.defaultN ?? 4;
+  const defaultK = intuition?.simulationConfig?.defaultK ?? 2;
+
+  const [simN, setSimN] = useState<number>(defaultN);
+  const [simK, setSimK] = useState<number>(defaultK);
   const [currentStep, setCurrentStep] = useState<number>(0);
 
-  // Compute DP table for the interactive simulator
-  const dpTable: number[] = new Array(simN + 1).fill(0);
+  // Reset simulator when default parameters change
+  useEffect(() => {
+    setSimN(intuition?.simulationConfig?.defaultN ?? 4);
+    setSimK(intuition?.simulationConfig?.defaultK ?? 2);
+    setCurrentStep(0);
+  }, [intuition?.simulationConfig]);
+
+  // Compute DP table for platformer simulator
+  const dpTable: number[] = new Array(Math.max(simN + 1, 1)).fill(0);
   dpTable[0] = 1;
   for (let i = 1; i <= simN; i++) {
     for (let step = 1; step <= simK; step++) {
@@ -36,12 +93,6 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
       }
     }
   }
-
-  // Is this problem the Climbing Stairs / Variable Jump problem?
-  const isClimbingStairs =
-    problem?.title?.toLowerCase().includes('climbing') ||
-    problem?.title?.toLowerCase().includes('stair') ||
-    problem?.slug?.toLowerCase().includes('climbing');
 
   const handleNextStep = () => {
     if (currentStep < simN) {
@@ -59,12 +110,62 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
     setCurrentStep(0);
   };
 
-  // Explanation for the active simulation step
+  const handleRegenerate = async () => {
+    if (!problem?.id || isRegenerating) return;
+    setIsRegenerating(true);
+    try {
+      const refreshed = await api.regenerateGameIntuition(problem.id);
+      setIntuition(refreshed);
+      setCurrentStep(0);
+    } catch (err) {
+      console.warn('Regeneration failed:', err);
+    } finally {
+      setIsRegenerating(false);
+    }
+  };
+
+  const getArchetypeBadge = (arch?: string) => {
+    const a = (arch || 'PUZZLE').toUpperCase();
+    if (a.includes('PLATFORMER')) return { bg: '#10B981', label: 'Mario Platformer' };
+    if (a.includes('CHESS') || a.includes('GRID')) return { bg: '#8B5CF6', label: 'Chess & Grid Quest' };
+    if (a.includes('CATERPILLAR') || a.includes('WINDOW')) return { bg: '#F59E0B', label: 'Caterpillar Two-Pointer' };
+    if (a.includes('STACK') || a.includes('QUEUE')) return { bg: '#EC4899', label: 'Cinema Queue Stack' };
+    if (a.includes('KNAPSACK')) return { bg: '#3B82F6', label: 'RPG Backpack Knapsack' };
+    if (a.includes('RACETRACK') || a.includes('CYCLE')) return { bg: '#EF4444', label: 'Tortoise & Hare Track' };
+    return { bg: '#6366F1', label: 'Strategy Puzzle Quest' };
+  };
+
+  const badge = getArchetypeBadge(intuition?.gameArchetype);
+
+  if (isLoading) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '60px 20px',
+          color: '#64748B',
+        }}
+      >
+        <RotateCw size={28} className="animate-spin" style={{ marginBottom: '12px', color: '#4F46E5' }} />
+        <span style={{ fontSize: '13px', fontWeight: 600, color: '#1E293B' }}>
+          Synthesizing Dynamic Game Metaphor...
+        </span>
+        <span style={{ fontSize: '11.5px', color: '#64748B', marginTop: '4px' }}>
+          Loading game board, piece rules, and win conditions from database
+        </span>
+      </div>
+    );
+  }
+
+  // Explanation for active platform simulation step
   const getStepExplanation = (step: number) => {
     if (step === 0) {
       return {
         title: 'Platform 0: The Starting Ground',
-        desc: 'Mario spawns at the ground. There is exactly 1 way to be here (doing nothing: standing at the start). Base case dp[0] = 1.',
+        desc: `${intuition?.gamePiece?.name || 'Player'} spawns at the ground. There is exactly 1 way to be here (doing nothing / initial base case).`,
         contributors: [],
       };
     }
@@ -82,10 +183,10 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
       title: `Platform ${step}: Landing on Tile ${step}`,
       desc:
         fromTiles.length === 1
-          ? `Mario can ONLY reach tile ${step} by jumping from tile ${fromTiles[0]}. Total: ${dpTable[step]} way.`
-          : `Mario can reach tile ${step} by jumping from tiles [${fromTiles.join(
+          ? `Piece can ONLY reach tile ${step} by jumping from tile ${fromTiles[0]}. Total: ${dpTable[step]} way.`
+          : `Reachable from tiles [${fromTiles.join(
               ', '
-            )}]. Summing their ways: ${calculation} = ${dpTable[step]} ways!`,
+            )}]. Summing their ways: ${calculation} = ${dpTable[step]} distinct ways!`,
       contributors: fromTiles,
     };
   };
@@ -101,7 +202,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
           "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
       }}
     >
-      {/* 1. Header Banner */}
+      {/* 1. Dynamic Header Banner */}
       <div
         style={{
           background:
@@ -141,7 +242,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
             </span>
             <span
               style={{
-                backgroundColor: '#10B981',
+                backgroundColor: badge.bg,
                 color: '#FFFFFF',
                 fontSize: '11px',
                 fontWeight: 600,
@@ -149,24 +250,44 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                 borderRadius: '12px',
               }}
             >
-              {isClimbingStairs
-                ? 'Super Mario Platformer'
-                : 'Graph & State Search'}
+              {badge.label}
+            </span>
+            <span
+              style={{
+                backgroundColor: 'rgba(255,255,255,0.15)',
+                color: '#E0E7FF',
+                fontSize: '10px',
+                fontWeight: 600,
+                padding: '2px 6px',
+                borderRadius: '4px',
+              }}
+            >
+              💾 DB Synced
             </span>
           </div>
 
-          <span
+          <button
+            type="button"
+            onClick={handleRegenerate}
+            disabled={isRegenerating}
+            title="Re-synthesize Game Metaphor via Groq AI"
             style={{
-              fontSize: '11px',
-              color: '#C7D2FE',
               display: 'flex',
               alignItems: 'center',
               gap: '4px',
+              backgroundColor: 'rgba(255, 255, 255, 0.15)',
+              border: '1px solid rgba(255, 255, 255, 0.25)',
+              color: '#FFFFFF',
+              padding: '3px 8px',
+              borderRadius: '6px',
+              fontSize: '11px',
+              cursor: isRegenerating ? 'not-allowed' : 'pointer',
+              fontWeight: 500,
             }}
           >
-            <Sparkles size={12} color="#FBBF24" />
-            Intuition Engine
-          </span>
+            <RotateCw size={11} className={isRegenerating ? 'animate-spin' : ''} />
+            <span>{isRegenerating ? 'Synthesizing...' : 'Re-imagine Game'}</span>
+          </button>
         </div>
 
         <h1
@@ -177,9 +298,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
             letterSpacing: '-0.02em',
           }}
         >
-          {isClimbingStairs
-            ? 'The Mario Stair Climber Game'
-            : `${problem?.title || 'Problem'} as a Game`}
+          {intuition?.gameTitle || `${problem?.title || 'Problem'} - Game Arena`}
         </h1>
         <p
           style={{
@@ -189,13 +308,12 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
             lineHeight: '1.5',
           }}
         >
-          {isClimbingStairs
-            ? 'Transform abstract combinatorial recurrence into a physical 1D platformer where every platform collects the momentum of valid jumps.'
-            : 'Convert abstract algorithms into game boards, pieces, legal moves, and winning conditions.'}
+          {intuition?.tagline ||
+            'Transform abstract algorithmic data structures into concrete game pieces, legal moves, and winning objectives.'}
         </p>
       </div>
 
-      {/* 2. The 3 Game Pillars: Pieces, Moves, Win Condition */}
+      {/* 2. The 3 Game Pillars */}
       <div
         style={{
           display: 'grid',
@@ -241,14 +359,12 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
               marginBottom: '4px',
             }}
           >
-            {isClimbingStairs ? 'Mario / Runner' : 'State Pointer'}
+            {intuition?.gamePiece?.name || intuition?.gamePiece?.title || 'Player / Pointer'}
           </div>
           <div
             style={{ fontSize: '11.5px', color: '#64748B', lineHeight: '1.4' }}
           >
-            {isClimbingStairs
-              ? 'Starts at Tile 0 (Ground). Stands on one platform index i at a time.'
-              : 'The active entity navigating through the search space.'}
+            {intuition?.gamePiece?.description || 'The active entity navigating through the states.'}
           </div>
         </div>
 
@@ -289,14 +405,12 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
               marginBottom: '4px',
             }}
           >
-            {isClimbingStairs ? 'Jump: 1 to K Steps' : 'State Transitions'}
+            {intuition?.legalMoves?.title || intuition?.legalMoves?.name || 'Valid Moves'}
           </div>
           <div
             style={{ fontSize: '11.5px', color: '#64748B', lineHeight: '1.4' }}
           >
-            {isClimbingStairs
-              ? 'From tile i, jump forward +1, +2, ..., or +k platforms.'
-              : 'Allowed transitions from current state without breaking constraints.'}
+            {intuition?.legalMoves?.description || 'Allowed state transitions without violating problem bounds.'}
           </div>
         </div>
 
@@ -337,76 +451,69 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
               marginBottom: '4px',
             }}
           >
-            {isClimbingStairs ? 'Flagpole at Step N' : 'Goal State'}
+            {intuition?.winCondition?.title || intuition?.winCondition?.name || 'Victory State'}
           </div>
           <div
             style={{ fontSize: '11.5px', color: '#64748B', lineHeight: '1.4' }}
           >
-            {isClimbingStairs
-              ? 'Count all distinct jump trajectories that land exactly on platform N.'
-              : 'Reach target state while optimizing cost or combinations.'}
+            {intuition?.winCondition?.description || 'Optimal state reaching destination while satisfying constraints.'}
           </div>
         </div>
       </div>
 
-      {/* 3. The "Aha!" Intuition Revelation */}
-      <div
-        style={{
-          backgroundColor: '#FFFBEB',
-          border: '1px solid #FDE68A',
-          borderRadius: '8px',
-          padding: '14px 16px',
-          marginBottom: '20px',
-        }}
-      >
+      {/* 3. The "Aha!" Master Revelation */}
+      {intuition?.revelation && (
         <div
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            marginBottom: '6px',
+            backgroundColor: '#FFFBEB',
+            border: '1px solid #FDE68A',
+            borderRadius: '8px',
+            padding: '14px 16px',
+            marginBottom: '20px',
           }}
         >
-          <Zap size={16} color="#D97706" />
-          <span style={{ fontSize: '13px', fontWeight: 700, color: '#92400E' }}>
-            The Game Master Revelation: Look Behind Mario&apos;s Feet!
-          </span>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              marginBottom: '6px',
+            }}
+          >
+            <Zap size={16} color="#D97706" />
+            <span style={{ fontSize: '13px', fontWeight: 700, color: '#92400E' }}>
+              {intuition.revelation.title || 'The Game Master Revelation'}
+            </span>
+          </div>
+          {intuition.revelation.forwardTrap && (
+            <p
+              style={{
+                margin: '0 0 8px 0',
+                fontSize: '12.5px',
+                color: '#78350F',
+                lineHeight: '1.55',
+              }}
+            >
+              <strong>The Forward Trap (Rookie Mistake):</strong> {intuition.revelation.forwardTrap}
+            </p>
+          )}
+          {intuition.revelation.backwardTrick && (
+            <p
+              style={{
+                margin: 0,
+                fontSize: '12.5px',
+                color: '#78350F',
+                lineHeight: '1.55',
+              }}
+            >
+              <strong>The Game Master Trick (Pro Intuition):</strong> {intuition.revelation.backwardTrick}
+            </p>
+          )}
         </div>
-        <p
-          style={{
-            margin: '0 0 8px 0',
-            fontSize: '12.5px',
-            color: '#78350F',
-            lineHeight: '1.55',
-          }}
-        >
-          <strong>The Forward Trap (Rookie Mistake):</strong> If you stand at
-          Tile 0 and ask <em>&ldquo;Where can I jump next?&rdquo;</em>, you get
-          an explosive recursive tree with massive repeated duplicate work.
-        </p>
-        <p
-          style={{
-            margin: 0,
-            fontSize: '12.5px',
-            color: '#78350F',
-            lineHeight: '1.55',
-          }}
-        >
-          <strong>The Backward Trick (Pro Intuition):</strong> Stand at platform{' '}
-          <code>i</code> and look backward. Ask:{' '}
-          <em>
-            &ldquo;From which platforms could Mario have launched to land directly
-            on my platform?&rdquo;
-          </em>{' '}
-          Because maximum jump is <code>k</code>, Mario could ONLY have come from{' '}
-          <code>[i-1, i-2, ..., i-k]</code>. So the ways to reach platform{' '}
-          <code>i</code> is simply the <strong>sum of the ways</strong> to reach
-          those previous <code>k</code> platforms!
-        </p>
-      </div>
+      )}
 
-      {/* 4. Interactive Game Board Simulator */}
-      {isClimbingStairs && (
+      {/* 4. Interactive Simulator */}
+      {simType === 'PLATFORMER_STAIRS' ? (
         <div
           style={{
             backgroundColor: '#FFFFFF',
@@ -440,8 +547,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                 <span>Interactive Board Simulator</span>
               </div>
               <span style={{ fontSize: '11px', color: '#64748B' }}>
-                Step through the platform jumps to see how each tile accumulates
-                score
+                Step through the platform jumps to see how each tile accumulates score
               </span>
             </div>
 
@@ -456,7 +562,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                   color: '#475569',
                 }}
               >
-                <span>N (steps):</span>
+                <span>{intuition?.simulationConfig?.nLabel || 'N (steps)'}:</span>
                 <select
                   value={simN}
                   onChange={(e) => {
@@ -476,6 +582,8 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                   <option value={4}>4</option>
                   <option value={5}>5</option>
                   <option value={6}>6</option>
+                  <option value={8}>8</option>
+                  <option value={10}>10</option>
                 </select>
               </div>
 
@@ -488,7 +596,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                   color: '#475569',
                 }}
               >
-                <span>K (max jump):</span>
+                <span>{intuition?.simulationConfig?.kLabel || 'K (jump)'}:</span>
                 <select
                   value={simK}
                   onChange={(e) => {
@@ -507,6 +615,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                   <option value={1}>1</option>
                   <option value={2}>2</option>
                   <option value={3}>3</option>
+                  <option value={4}>4</option>
                 </select>
               </div>
             </div>
@@ -531,9 +640,8 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
             {Array.from({ length: simN + 1 }).map((_, index) => {
               const isCurrent = currentStep === index;
               const isEvaluated = currentStep >= index;
-              const isContributor =
-                activeExplanation.contributors.includes(index);
-              const height = 40 + index * 16;
+              const isContributor = activeExplanation.contributors.includes(index);
+              const height = Math.min(40 + index * 14, 150);
 
               return (
                 <div
@@ -548,7 +656,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                     position: 'relative',
                   }}
                 >
-                  {/* Mario Runner Icon on active step */}
+                  {/* Runner Icon on active step */}
                   {isCurrent && (
                     <div
                       style={{
@@ -557,7 +665,6 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'center',
-                        animation: 'bounce 0.6s infinite alternate',
                       }}
                     >
                       <span style={{ fontSize: '18px' }}>🏃</span>
@@ -572,7 +679,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                           marginTop: '-2px',
                         }}
                       >
-                        Mario
+                        {intuition?.gamePiece?.name || 'Piece'}
                       </span>
                     </div>
                   )}
@@ -606,7 +713,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                       fontFamily: "'JetBrains Mono', monospace",
                     }}
                   >
-                    {isEvaluated ? `${dpTable[index]} ways` : '?'}
+                    {isEvaluated ? `${dpTable[index]}` : '?'}
                   </div>
 
                   {/* Platform Block */}
@@ -642,15 +749,14 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                       style={{
                         fontSize: '10px',
                         fontWeight: 700,
-                        color:
-                          isCurrent || isContributor ? '#FFFFFF' : '#475569',
+                        color: isCurrent || isContributor ? '#FFFFFF' : '#475569',
                       }}
                     >
                       {index === 0
-                        ? 'Ground'
+                        ? 'Start'
                         : index === simN
-                        ? 'Top 🏁'
-                        : `Step ${index}`}
+                        ? 'Goal 🏁'
+                        : `Tile ${index}`}
                     </span>
 
                     <span
@@ -728,7 +834,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
               }}
             >
               <RotateCcw size={12} />
-              Reset Ground
+              Reset Start
             </button>
 
             <div style={{ display: 'flex', gap: '8px' }}>
@@ -747,7 +853,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                   fontWeight: 500,
                 }}
               >
-                ◀ Jump Back
+                ◀ Step Back
               </button>
 
               <button
@@ -768,149 +874,127 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                   fontWeight: 600,
                 }}
               >
-                <span>Jump Next</span>
+                <span>Step Next</span>
                 <ArrowRight size={12} />
               </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Alternative Archetype Interactive Strategy Card */
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #E3E1DE',
+            borderRadius: '8px',
+            padding: '16px',
+            marginBottom: '20px',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '13px',
+              fontWeight: 700,
+              color: '#0F172A',
+              marginBottom: '10px',
+            }}
+          >
+            <Layers size={15} color="#4F46E5" />
+            <span>Interactive State Mechanics</span>
+          </div>
+          <div
+            style={{
+              padding: '12px 14px',
+              backgroundColor: '#F8FAFC',
+              borderRadius: '6px',
+              border: '1px solid #E2E8F0',
+              fontSize: '12px',
+              color: '#334155',
+              lineHeight: '1.6',
+            }}
+          >
+            <strong style={{ color: '#0F172A' }}>Game Flow: </strong>
+            {intuition?.legalMoves?.description}
+            <div style={{ marginTop: '8px' }}>
+              <strong style={{ color: '#0F172A' }}>Victory Check: </strong>
+              {intuition?.winCondition?.description}
             </div>
           </div>
         </div>
       )}
 
       {/* 5. Game Rules to Clean Code Translation */}
-      <div
-        style={{
-          backgroundColor: '#0F172A',
-          borderRadius: '8px',
-          padding: '14px 16px',
-          color: '#E2E8F0',
-        }}
-      >
+      {intuition?.codeBlueprint && intuition.codeBlueprint.length > 0 && (
         <div
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: '10px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Target size={14} color="#38BDF8" />
-            <span
-              style={{
-                fontSize: '12px',
-                fontWeight: 700,
-                color: '#38BDF8',
-                textTransform: 'uppercase',
-                letterSpacing: '0.04em',
-              }}
-            >
-              Game Rule ➔ Code Blueprint
-            </span>
-          </div>
-          <span style={{ fontSize: '10.5px', color: '#64748B' }}>
-            Java / TypeScript / Python3
-          </span>
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-            fontSize: '11.5px',
-            fontFamily: "'JetBrains Mono', monospace",
+            backgroundColor: '#0F172A',
+            borderRadius: '8px',
+            padding: '14px 16px',
+            color: '#E2E8F0',
           }}
         >
           <div
             style={{
               display: 'flex',
-              alignItems: 'flex-start',
-              gap: '8px',
-              padding: '6px 8px',
-              backgroundColor: '#1E293B',
-              borderRadius: '4px',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: '10px',
             }}
           >
-            <span style={{ color: '#FBBF24', minWidth: '140px' }}>
-              1. Ground Spawn:
-            </span>
-            <span style={{ color: '#A5B4FC' }}>
-              dp[0] = 1; // Exactly 1 way to stand at ground
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Target size={14} color="#38BDF8" />
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  color: '#38BDF8',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                }}
+              >
+                Game Rule ➔ Code Blueprint
+              </span>
+            </div>
+            <span style={{ fontSize: '10.5px', color: '#64748B' }}>
+              Synchronized with Database
             </span>
           </div>
 
           <div
             style={{
               display: 'flex',
-              alignItems: 'flex-start',
+              flexDirection: 'column',
               gap: '8px',
-              padding: '6px 8px',
-              backgroundColor: '#1E293B',
-              borderRadius: '4px',
+              fontSize: '11.5px',
+              fontFamily: "'JetBrains Mono', monospace",
             }}
           >
-            <span style={{ color: '#FBBF24', minWidth: '140px' }}>
-              2. Advance Tile:
-            </span>
-            <span style={{ color: '#A5B4FC' }}>
-              for (int i = 1; i &lt;= n; i++) &#123;
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: '8px',
-              padding: '6px 8px',
-              backgroundColor: '#1E293B',
-              borderRadius: '4px',
-            }}
-          >
-            <span style={{ color: '#FBBF24', minWidth: '140px' }}>
-              3. Check Legal Jumps:
-            </span>
-            <span style={{ color: '#A5B4FC' }}>
-              &nbsp;&nbsp;for (int step = 1; step &lt;= k &amp;&amp; i - step
-              &gt;= 0; step++) &#123;
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: '8px',
-              padding: '6px 8px',
-              backgroundColor: '#1E293B',
-              borderRadius: '4px',
-            }}
-          >
-            <span style={{ color: '#FBBF24', minWidth: '140px' }}>
-              4. Collect Score:
-            </span>
-            <span style={{ color: '#A5B4FC' }}>
-              &nbsp;&nbsp;&nbsp;&nbsp;dp[i] = (dp[i] + dp[i - step]) % MOD;
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: '8px',
-              padding: '6px 8px',
-              backgroundColor: '#1E293B',
-              borderRadius: '4px',
-            }}
-          >
-            <span style={{ color: '#FBBF24', minWidth: '140px' }}>
-              5. Final Platform:
-            </span>
-            <span style={{ color: '#34D399' }}>return dp[n]; // Win!</span>
+            {intuition.codeBlueprint.map((step, idx) => (
+              <div
+                key={idx}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '8px',
+                  padding: '6px 8px',
+                  backgroundColor: '#1E293B',
+                  borderRadius: '4px',
+                }}
+              >
+                <span style={{ color: '#FBBF24', minWidth: '150px', flexShrink: 0 }}>
+                  {step.phase}:
+                </span>
+                <span style={{ color: '#A5B4FC', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                  {step.code}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
