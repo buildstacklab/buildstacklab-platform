@@ -307,7 +307,7 @@ export const LeetCodeLayout: React.FC = () => {
   const [hasRun, setHasRun] = useState<boolean>(false);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [executionType, setExecutionType] = useState<'run' | 'submit'>('run');
-  const [leftTab, setLeftTab] = useState<'description' | 'editorial' | 'solutions' | 'submissions'>('description');
+  const [leftTab, setLeftTab] = useState<'description' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
   const [submissionResult, setSubmissionResult] = useState<SubmissionResponseDto | RunCodeResponseDto | null>(null);
 
   // User-scoped localStorage keys to prevent cross-account code leakage (AUTH-105)

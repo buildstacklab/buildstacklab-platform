@@ -16,8 +16,10 @@ import {
   AlertTriangle,
   Copy,
   Check,
+  Gamepad2,
 } from 'lucide-react';
 import { ProblemDto, SubmissionRecordDto, TestCaseDto, UserStatsDto } from '../../services/api';
+import { GameIntuitionView } from './GameIntuitionView';
 
 interface ProblemDescriptionProps {
   problem?: ProblemDto | null;
@@ -26,8 +28,8 @@ interface ProblemDescriptionProps {
   testCases?: TestCaseDto[];
   userStats?: UserStatsDto | null;
   onRefreshSubmissions?: () => void;
-  activeTab?: 'description' | 'editorial' | 'solutions' | 'submissions';
-  onTabChange?: (tab: 'description' | 'editorial' | 'solutions' | 'submissions') => void;
+  activeTab?: 'description' | 'game' | 'editorial' | 'solutions' | 'submissions';
+  onTabChange?: (tab: 'description' | 'game' | 'editorial' | 'solutions' | 'submissions') => void;
   onRestoreCode?: (code: string, language: string) => void;
 }
 
@@ -42,9 +44,9 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
   onTabChange,
   onRestoreCode,
 }) => {
-  const [internalTab, setInternalTab] = useState<'description' | 'editorial' | 'solutions' | 'submissions'>('description');
+  const [internalTab, setInternalTab] = useState<'description' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
   const activeTab = controlledTab ?? internalTab;
-  const setActiveTab = (tab: 'description' | 'editorial' | 'solutions' | 'submissions') => {
+  const setActiveTab = (tab: 'description' | 'game' | 'editorial' | 'solutions' | 'submissions') => {
     setInternalTab(tab);
     onTabChange?.(tab);
   };
@@ -337,6 +339,42 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
         >
           <FileText size={13} color={activeTab === 'description' ? '#000000' : '#6B6966'} />
           <span>Instructions</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('game')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '8px 12px',
+            fontSize: '12px',
+            fontWeight: activeTab === 'game' ? 600 : 500,
+            letterSpacing: '-0.01em',
+            color: activeTab === 'game' ? '#4F46E5' : '#6B6966',
+            backgroundColor: 'transparent',
+            border: 'none',
+            borderBottom: activeTab === 'game' ? '2px solid #4F46E5' : '2px solid transparent',
+            cursor: 'pointer',
+            transition: 'color 0.15s ease',
+          }}
+        >
+          <Gamepad2 size={13} color={activeTab === 'game' ? '#4F46E5' : '#6B6966'} />
+          <span>Game Intuition</span>
+          <span
+            style={{
+              backgroundColor: '#EEF2FF',
+              color: '#4F46E5',
+              fontSize: '9.5px',
+              fontWeight: 700,
+              padding: '1px 5px',
+              borderRadius: '4px',
+              border: '1px solid #C7D2FE',
+            }}
+          >
+            NEW
+          </span>
         </button>
 
         <button
@@ -648,6 +686,10 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {activeTab === 'game' && (
+          <GameIntuitionView problem={problem} testCases={testCases} />
         )}
 
         {activeTab === 'editorial' && (
