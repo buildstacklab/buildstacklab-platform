@@ -21,6 +21,8 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.stream.Stream;
 
 /**
@@ -255,10 +257,42 @@ public class CloudStorageService {
             uploadFile(timestampedKey, dbBytes, "application/octet-stream");
 
             log.info("CloudStorageService: Database backup successfully uploaded to B2 ({} and {})", latestKey, timestampedKey);
+
+            // Prune snapshots older than 7 days (rolling weekly cleanup)
+            pruneOldDatabaseBackups(7);
+
             return true;
         } catch (Exception e) {
             log.error("CloudStorageService: Failed to backup database to B2: {}", e.getMessage(), e);
             return false;
+        }
+    }
+
+    /**
+     * Prune backups older than retentionDays (7 days) to keep cloud storage minimal
+     */
+    public void pruneOldDatabaseBackups(int retentionDays) {
+        if (!isConfigured()) {
+            return;
+        }
+
+        try {
+            ListObjectsV2Request listReq = ListObjectsV2Request.builder()
+                    .bucket(bucketName)
+                    .prefix("database_backups/leetcode_db_20")
+                    .build();
+
+            ListObjectsV2Response listResp = s3Client.listObjectsV2(listReq);
+            Instant cutoff = Instant.now().minus(retentionDays, ChronoUnit.DAYS);
+
+            for (S3Object obj : listResp.contents()) {
+                if (obj.lastModified() != null && obj.lastModified().isBefore(cutoff)) {
+                    deleteFile(obj.key());
+                    log.info("CloudStorageService: Pruned expired backup: {} (older than {} days)", obj.key(), retentionDays);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("CloudStorageService: Failed to prune old database backups: {}", e.getMessage());
         }
     }
 }
