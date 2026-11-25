@@ -44,19 +44,22 @@ public class CourseService {
     private final ProblemService problemService;
     private final PdfTextExtractorService pdfTextExtractorService;
     private final AiProblemGeneratorService aiProblemGeneratorService;
+    private final CloudStorageService cloudStorageService;
 
     public CourseService(CourseRepository courseRepository,
                          CourseDocumentRepository courseDocumentRepository,
                          ProblemRepository problemRepository,
                          ProblemService problemService,
                          PdfTextExtractorService pdfTextExtractorService,
-                         AiProblemGeneratorService aiProblemGeneratorService) {
+                         AiProblemGeneratorService aiProblemGeneratorService,
+                         CloudStorageService cloudStorageService) {
         this.courseRepository = courseRepository;
         this.courseDocumentRepository = courseDocumentRepository;
         this.problemRepository = problemRepository;
         this.problemService = problemService;
         this.pdfTextExtractorService = pdfTextExtractorService;
         this.aiProblemGeneratorService = aiProblemGeneratorService;
+        this.cloudStorageService = cloudStorageService;
     }
 
     @Transactional(readOnly = true)
@@ -151,6 +154,10 @@ public class CourseService {
             } catch (Exception e) {
                 log.warn("Failed to delete disk storage for doc {}: {}", doc.getId(), e.getMessage());
             }
+
+            if (doc.getFilename() != null) {
+                cloudStorageService.deleteFile("documents/" + doc.getId() + "/" + doc.getFilename());
+            }
         }
 
         courseDocumentRepository.deleteByCourseId(id);
@@ -209,7 +216,13 @@ public class CourseService {
         } catch (Exception e) {
             log.warn("Failed to delete disk storage for doc {}: {}", docId, e.getMessage());
         }
-        // 3. Delete document record
+
+        // 3. Delete file from Backblaze B2 cloud storage
+        if (doc.getFilename() != null) {
+            cloudStorageService.deleteFile("documents/" + docId + "/" + doc.getFilename());
+        }
+
+        // 4. Delete document record
         courseDocumentRepository.delete(doc);
         log.info("Deleted document {} and its {} associated problems from course {}", docId, probs.size(), courseId);
     }
@@ -261,6 +274,7 @@ public class CourseService {
             doc.setUserId(currentUserId);
         }
         saveFileToDisk(docId, filename, fileBytes);
+        cloudStorageService.uploadFile("documents/" + docId + "/" + filename, fileBytes, doc.getContentType());
         CourseDocument savedDoc = courseDocumentRepository.save(doc);
 
         // 3. AI Agent generates requested problems based on configured counts and track
@@ -347,7 +361,19 @@ public class CourseService {
             return doc.getFileData();
         }
 
-        // 1. Try reading from disk storage
+        // 1. Try reading from Backblaze B2 cloud storage
+        if (doc.getFilename() != null) {
+            String s3Key = "documents/" + docId + "/" + doc.getFilename();
+            byte[] cloudBytes = cloudStorageService.downloadFile(s3Key);
+            if (cloudBytes != null && cloudBytes.length > 0) {
+                doc.setFileData(cloudBytes);
+                courseDocumentRepository.save(doc);
+                saveFileToDisk(docId, doc.getFilename(), cloudBytes);
+                return cloudBytes;
+            }
+        }
+
+        // 2. Try reading from disk storage
         try {
             Path diskPath = Paths.get(STORAGE_DIR, docId, doc.getFilename());
             if (Files.exists(diskPath)) {

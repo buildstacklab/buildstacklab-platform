@@ -1,0 +1,226 @@
+package com.leetcode.problem.service;
+
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.*;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.stream.Stream;
+
+/**
+ * Cloud Storage Service for Backblaze B2 (and standard S3-compatible cloud storage).
+ * Provides offsite persistence for PDFs and critical assets with automatic local fallback.
+ */
+@Service
+public class CloudStorageService {
+
+    private static final Logger log = LoggerFactory.getLogger(CloudStorageService.class);
+
+    @Value("${storage.b2.enabled:true}")
+    private boolean enabled;
+
+    @Value("${storage.b2.key-id:}")
+    private String keyId;
+
+    @Value("${storage.b2.application-key:}")
+    private String applicationKey;
+
+    @Value("${storage.b2.bucket-name:buildstacklab}")
+    private String bucketName;
+
+    @Value("${storage.b2.endpoint:https://s3.us-east-005.backblazeb2.com}")
+    private String endpoint;
+
+    @Value("${storage.b2.region:us-east-005}")
+    private String region;
+
+    private S3Client s3Client;
+    private boolean initialized = false;
+
+    @PostConstruct
+    public void init() {
+        if (!enabled || keyId == null || keyId.isBlank() || applicationKey == null || applicationKey.isBlank()) {
+            log.info("CloudStorageService: Cloud storage is disabled or credentials not provided. Using local disk fallback.");
+            return;
+        }
+
+        try {
+            this.s3Client = S3Client.builder()
+                    .endpointOverride(URI.create(endpoint))
+                    .region(Region.of(region))
+                    .credentialsProvider(StaticCredentialsProvider.create(
+                            AwsBasicCredentials.create(keyId.trim(), applicationKey.trim())
+                    ))
+                    .serviceConfiguration(S3Configuration.builder()
+                            .pathStyleAccessEnabled(true) // Required for S3-compatible providers like Backblaze B2
+                            .build())
+                    .build();
+
+            this.initialized = true;
+            log.info("CloudStorageService: Connected successfully to Backblaze B2 bucket '{}' at {}", bucketName, endpoint);
+
+            // Background task to sync existing local documents to B2
+            new Thread(this::syncExistingLocalDocuments, "b2-sync-thread").start();
+
+        } catch (Exception e) {
+            log.error("CloudStorageService: Failed to initialize S3 client for Backblaze B2: {}", e.getMessage(), e);
+            this.initialized = false;
+        }
+    }
+
+    public boolean isConfigured() {
+        return initialized && s3Client != null;
+    }
+
+    /**
+     * Upload binary file to Backblaze B2
+     *
+     * @param key S3 object key (e.g. "documents/doc_123/file.pdf")
+     * @param content byte array
+     * @param contentType MIME type (e.g. "application/pdf")
+     * @return true if successful
+     */
+    public boolean uploadFile(String key, byte[] content, String contentType) {
+        if (!isConfigured()) {
+            return false;
+        }
+
+        try {
+            PutObjectRequest request = PutObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .contentType(contentType != null && !contentType.isBlank() ? contentType : "application/octet-stream")
+                    .contentLength((long) content.length)
+                    .build();
+
+            s3Client.putObject(request, RequestBody.fromBytes(content));
+            log.info("CloudStorageService: Uploaded {} ({} bytes) to B2 bucket '{}'", key, content.length, bucketName);
+            return true;
+        } catch (Exception e) {
+            log.error("CloudStorageService: Error uploading {} to B2: {}", key, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Download binary file from Backblaze B2
+     *
+     * @param key S3 object key
+     * @return byte array if found, null otherwise
+     */
+    public byte[] downloadFile(String key) {
+        if (!isConfigured()) {
+            return null;
+        }
+
+        try {
+            GetObjectRequest request = GetObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .build();
+
+            ResponseBytes<GetObjectResponse> response = s3Client.getObjectAsBytes(request);
+            log.info("CloudStorageService: Downloaded {} ({} bytes) from B2 bucket '{}'", key, response.asByteArray().length, bucketName);
+            return response.asByteArray();
+        } catch (NoSuchKeyException e) {
+            log.debug("CloudStorageService: Key {} not found in B2", key);
+            return null;
+        } catch (Exception e) {
+            log.warn("CloudStorageService: Error downloading {} from B2: {}", key, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Delete file from Backblaze B2
+     */
+    public boolean deleteFile(String key) {
+        if (!isConfigured()) {
+            return false;
+        }
+
+        try {
+            DeleteObjectRequest request = DeleteObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .build();
+
+            s3Client.deleteObject(request);
+            log.info("CloudStorageService: Deleted {} from B2 bucket '{}'", key, bucketName);
+            return true;
+        } catch (Exception e) {
+            log.warn("CloudStorageService: Error deleting {} from B2: {}", key, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Check if file exists in Backblaze B2
+     */
+    public boolean fileExists(String key) {
+        if (!isConfigured()) {
+            return false;
+        }
+
+        try {
+            HeadObjectRequest request = HeadObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .build();
+            s3Client.headObject(request);
+            return true;
+        } catch (NoSuchKeyException e) {
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Asynchronously sync existing files on local disk up to Backblaze B2 on startup
+     */
+    private void syncExistingLocalDocuments() {
+        try {
+            Path localBase = Paths.get("./data/documents");
+            if (!Files.exists(localBase)) {
+                return;
+            }
+
+            try (Stream<Path> stream = Files.walk(localBase)) {
+                stream.filter(Files::isRegularFile).forEach(path -> {
+                    try {
+                        Path relative = localBase.relativize(path);
+                        String s3Key = "documents/" + relative.toString().replace("\\", "/");
+                        if (!fileExists(s3Key)) {
+                            byte[] bytes = Files.readAllBytes(path);
+                            String contentType = path.toString().toLowerCase().endsWith(".pdf")
+                                    ? "application/pdf"
+                                    : "application/octet-stream";
+                            uploadFile(s3Key, bytes, contentType);
+                            log.info("CloudStorageService: Synced existing local file {} to B2 as {}", path, s3Key);
+                        }
+                    } catch (Exception e) {
+                        log.warn("CloudStorageService: Failed to sync local file {}: {}", path, e.getMessage());
+                    }
+                });
+            }
+        } catch (Exception e) {
+            log.warn("CloudStorageService: Sync process encountered an error: {}", e.getMessage());
+        }
+    }
+}
