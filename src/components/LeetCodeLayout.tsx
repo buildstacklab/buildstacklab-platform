@@ -222,12 +222,19 @@ export const LeetCodeLayout: React.FC = () => {
     }
   });
 
+  const [isLoadingProblems, setIsLoadingProblems] = useState<boolean>(true);
+
   const handleSelectTrack = (track: EngineeringTrack) => {
     setActiveTrack(track);
     try {
       localStorage.setItem('learning_active_track', track);
     } catch (e) {
       console.warn('LocalStorage save failed:', e);
+    }
+    if (track === 'algorithms') {
+      setIsLoadingProblems(true);
+      fetchProblemsCatalog();
+      fetchAlgoDocuments();
     }
   };
 
@@ -346,6 +353,7 @@ export const LeetCodeLayout: React.FC = () => {
 
   // Fetch full problem list for catalog navigation (scoped strictly to ALGORITHMS track)
   const fetchProblemsCatalog = useCallback(async () => {
+    setIsLoadingProblems(true);
     try {
       let list: ProblemDto[] = [];
       const targetCourse = selectedCourseId || activeCourse?.id;
@@ -363,6 +371,8 @@ export const LeetCodeLayout: React.FC = () => {
     } catch (err) {
       console.warn('Failed to fetch problems catalog:', err);
       setProblemsList([]);
+    } finally {
+      setIsLoadingProblems(false);
     }
   }, [selectedCourseId, activeCourse?.id]);
 
@@ -1080,7 +1090,7 @@ export const LeetCodeLayout: React.FC = () => {
               }))}
               selectedItemId={currentProblemId}
               onSelectItem={handleSelectProblem}
-              isLoading={isLoading && problemsList.length === 0}
+              isLoading={isLoadingProblems}
               loadingMessage="Loading Algorithm challenges..."
               emptyMessage={
                 problemsList.length === 0
@@ -1133,7 +1143,7 @@ export const LeetCodeLayout: React.FC = () => {
             />
 
             {/* Central Problem & Code Workspace */}
-            {!problem && isLoading ? (
+            {isLoadingProblems || (isLoading && !problem) ? (
               <div
                 style={{
                   flex: 1,
@@ -1147,7 +1157,7 @@ export const LeetCodeLayout: React.FC = () => {
                 }}
               >
                 <Loader2 size={24} className="animate-spin" color="#000000" />
-                <span style={{ fontSize: '13px', fontWeight: 600 }}>Loading Algorithm challenges...</span>
+                <span style={{ fontSize: '13px', fontWeight: 600 }}>Loading Algorithmic Foundations challenges...</span>
               </div>
             ) : !problem ? (
               <div
