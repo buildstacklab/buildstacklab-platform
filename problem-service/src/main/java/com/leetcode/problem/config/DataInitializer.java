@@ -56,14 +56,19 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private void purgeDemoAccounts() {
-        userRepository.findByEmail("pavan@buildstacklab.io").ifPresent(user -> {
-            userRepository.delete(user);
-            log.info("Purged demo user: pavan@buildstacklab.io");
-        });
-        userRepository.findByEmail("pavan@learning.io").ifPresent(user -> {
-            userRepository.delete(user);
-            log.info("Purged demo user: pavan@learning.io");
-        });
+        String[] demoEmails = {
+            "pavan@buildstacklab.io",
+            "pavan@learning.io",
+            "alice@example.com",
+            "bob@example.com",
+            "pavan.new@example.com"
+        };
+        for (String email : demoEmails) {
+            userRepository.findByEmail(email).ifPresent(user -> {
+                userRepository.delete(user);
+                log.info("Purged demo user: {}", email);
+            });
+        }
     }
 
     private void sanitizeAndBalanceExistingProblems() {
