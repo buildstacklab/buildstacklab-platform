@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -105,7 +106,9 @@ public class CourseService {
             String slug = course.getTitle().toLowerCase().trim()
                     .replaceAll("[^a-z0-9]+", "-")
                     .replaceAll("^-|-$", "");
-            course.setId(slug.isEmpty() ? "course_" + System.currentTimeMillis() : "course_" + slug);
+            String uniqueSuffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+            String baseSlug = slug.isEmpty() ? "course" : "course_" + slug;
+            course.setId(baseSlug + "_" + uniqueSuffix);
         }
         if (course.getCreatedAt() == null) {
             course.setCreatedAt(Instant.now());
