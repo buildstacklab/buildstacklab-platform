@@ -162,6 +162,13 @@ export interface SubmissionRecordDto {
   failedTestCaseExpected?: string;
 }
 
+export interface CodeDraftDto {
+  problemId: string;
+  language: string;
+  code: string;
+  updatedAt?: string;
+}
+
 // Helper to attach JWT Bearer token if user is authenticated
 export const getAuthHeaders = (): Record<string, string> => {
   try {
@@ -475,6 +482,44 @@ export const api = {
 
   getDocumentFileUrl: (courseId: string, docId: string, download: boolean = false): string => {
     return `${API_BASE}/courses/${courseId}/documents/${docId}/file${download ? '?download=true' : ''}`;
+  },
+
+  // Cloud Code Drafts (Multi-device & Incognito persistence)
+  saveCodeDraft: async (problemId: string, language: string, code: string): Promise<CodeDraftDto | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${problemId}/draft`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ language, code }),
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  getCodeDraft: async (problemId: string, language: string): Promise<CodeDraftDto | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${problemId}/draft?language=${encodeURIComponent(language)}`, {
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok || res.status === 204) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  deleteCodeDraft: async (problemId: string, language: string): Promise<void> => {
+    try {
+      await fetch(`${API_BASE}/problems/${problemId}/draft?language=${encodeURIComponent(language)}`, {
+        method: 'DELETE',
+        headers: { ...getAuthHeaders() },
+      });
+    } catch {
+      // ignore
+    }
   },
 };
 

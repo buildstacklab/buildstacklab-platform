@@ -627,6 +627,9 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   }, [challenges, currentUserStats]);
 
   // Restore code from previous submission into editor
+  // Debounced cloud draft timer
+  const debouncedDraftTimerRef = useRef<NodeJS.Timeout | null>(null);
+
   const handleRestoreCode = (restoredCode: string, restoredLang?: string) => {
     const targetLang = restoredLang || language;
     setCode(restoredCode);
@@ -642,6 +645,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
+      api.saveCodeDraft(currentChallenge.id, targetLang, restoredCode).catch(() => {});
     }
   };
 
@@ -670,27 +674,60 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         setCodeDrafts((prev) => ({ ...prev, [draftKey]: savedDraft }));
       }
     } else {
-      // If no local draft exists, check previous submission for this lab & language
-      const subForLang = submissions.find(
-        (s) => s.language?.toLowerCase() === language.toLowerCase() && s.code?.trim()
-      );
-      if (subForLang && subForLang.code?.trim()) {
-        setCode(subForLang.code);
-        setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
-        try {
-          localStorage.setItem(getDraftKey(currentChallenge.id, language), subForLang.code);
-        } catch {}
-      } else {
-        const template = getAccurateDatabaseStarterTemplate(currentChallenge, language);
-        setCode(template);
-        if (template) {
-          setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
+      // Check cloud draft asynchronously if no local draft exists (e.g. Incognito)
+      let isSubscribed = true;
+      const challengeId = currentChallenge.id;
+      const currentLang = language;
+
+      api.getCodeDraft(challengeId, currentLang).then((cloudDraft) => {
+        if (!isSubscribed) return;
+        if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
+          setCode(cloudDraft.code);
+          setCodeDrafts((prev) => ({ ...prev, [draftKey]: cloudDraft.code }));
+          try {
+            localStorage.setItem(getDraftKey(challengeId, currentLang), cloudDraft.code);
+          } catch {}
+          return;
         }
-      }
+
+        // If no cloud draft, check previous submission for this lab & language
+        const subForLang = submissions.find(
+          (s) => s.language?.toLowerCase() === currentLang.toLowerCase() && s.code?.trim()
+        );
+        if (subForLang && subForLang.code?.trim()) {
+          setCode(subForLang.code);
+          setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
+          try {
+            localStorage.setItem(getDraftKey(challengeId, currentLang), subForLang.code);
+          } catch {}
+        } else {
+          const template = getAccurateDatabaseStarterTemplate(currentChallenge, currentLang);
+          setCode(template);
+          if (template) {
+            setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
+          }
+        }
+      }).catch(() => {
+        if (!isSubscribed) return;
+        const subForLang = submissions.find(
+          (s) => s.language?.toLowerCase() === currentLang.toLowerCase() && s.code?.trim()
+        );
+        if (subForLang && subForLang.code?.trim()) {
+          setCode(subForLang.code);
+          setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
+        } else {
+          const template = getAccurateDatabaseStarterTemplate(currentChallenge, currentLang);
+          setCode(template);
+        }
+      });
+
+      return () => {
+        isSubscribed = false;
+      };
     }
   }, [currentChallenge?.id, language, submissions]);
 
-  // Save drafts to memory and persistent localStorage on every keystroke
+  // Save drafts to memory, persistent localStorage, and cloud (debounced)
   const handleCodeChange = (newCode: string) => {
     setCode(newCode);
     if (currentChallenge?.id) {
@@ -703,6 +740,13 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
+
+      if (debouncedDraftTimerRef.current) {
+        clearTimeout(debouncedDraftTimerRef.current);
+      }
+      debouncedDraftTimerRef.current = setTimeout(() => {
+        api.saveCodeDraft(currentChallenge.id, language, newCode).catch(() => {});
+      }, 800);
     }
   };
 
@@ -717,6 +761,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
+      api.saveCodeDraft(currentChallenge.id, language, code).catch(() => {});
     }
 
     setLanguage(newLang);
@@ -745,6 +790,17 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
       if (existing !== undefined && !isGenericDummyTemplate(existing, javaCode)) {
         setCode(existing);
       } else {
+        // Query cloud draft for new language
+        api.getCodeDraft(currentChallenge.id, newLang).then((cloudDraft) => {
+          if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
+            setCode(cloudDraft.code);
+            setCodeDrafts((prev) => ({ ...prev, [targetDraftKey]: cloudDraft.code }));
+            try {
+              localStorage.setItem(getDraftKey(currentChallenge.id, newLang), cloudDraft.code);
+            } catch {}
+          }
+        }).catch(() => {});
+
         const template = getAccurateDatabaseStarterTemplate(currentChallenge, newLang);
         setCode(template);
         if (template) {
@@ -768,6 +824,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
     } catch (e) {
       console.warn('LocalStorage cleanup failed:', e);
     }
+    api.deleteCodeDraft(currentChallenge.id, language).catch(() => {});
   };
 
   // Run engine sample tests

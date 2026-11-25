@@ -326,6 +326,9 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   }, [selectedBlueprint, sysDocuments]);
 
   // Synchronize capacity math and starter code when blueprint changes
+  // Debounced cloud draft timer
+  const debouncedDraftTimerRef = useRef<NodeJS.Timeout | null>(null);
+
   useEffect(() => {
     if (selectedBlueprint) {
       setDau(selectedBlueprint.defaultDau);
@@ -353,26 +356,61 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
           setCodeDrafts((prev) => ({ ...prev, [draftKey]: savedDraft }));
         }
       } else {
-        // If no draft exists, check past submissions for this blueprint
-        const subForLang = submissions.find(
-          (s) => s.language?.toLowerCase() === language.toLowerCase() && s.code?.trim()
-        );
-        if (subForLang && subForLang.code?.trim()) {
-          setCode(subForLang.code);
-          setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
-          try {
-            localStorage.setItem(getDraftKey(selectedBlueprint.id, language), subForLang.code);
-          } catch {}
-        } else {
-          const starter = selectedBlueprint.starterTemplates?.[language] ||
-            selectedBlueprint.starterTemplates?.['Java'] ||
-            selectedBlueprint.starterTemplates?.['Python3'] ||
-            '// Write your low-level design implementation here';
-          setCode(starter);
-          if (starter) {
-            setCodeDrafts((prev) => ({ ...prev, [draftKey]: starter }));
+        // Query cloud draft asynchronously if no local draft exists (e.g. Incognito)
+        let isSubscribed = true;
+        const bpId = selectedBlueprint.id;
+        const currentLang = language;
+
+        api.getCodeDraft(bpId, currentLang).then((cloudDraft) => {
+          if (!isSubscribed) return;
+          if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
+            setCode(cloudDraft.code);
+            setCodeDrafts((prev) => ({ ...prev, [draftKey]: cloudDraft.code }));
+            try {
+              localStorage.setItem(getDraftKey(bpId, currentLang), cloudDraft.code);
+            } catch {}
+            return;
           }
-        }
+
+          // If no cloud draft, check past submissions for this blueprint
+          const subForLang = submissions.find(
+            (s) => s.language?.toLowerCase() === currentLang.toLowerCase() && s.code?.trim()
+          );
+          if (subForLang && subForLang.code?.trim()) {
+            setCode(subForLang.code);
+            setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
+            try {
+              localStorage.setItem(getDraftKey(bpId, currentLang), subForLang.code);
+            } catch {}
+          } else {
+            const starter = selectedBlueprint.starterTemplates?.[currentLang] ||
+              selectedBlueprint.starterTemplates?.['Java'] ||
+              selectedBlueprint.starterTemplates?.['Python3'] ||
+              '// Write your low-level design implementation here';
+            setCode(starter);
+            if (starter) {
+              setCodeDrafts((prev) => ({ ...prev, [draftKey]: starter }));
+            }
+          }
+        }).catch(() => {
+          if (!isSubscribed) return;
+          const subForLang = submissions.find(
+            (s) => s.language?.toLowerCase() === currentLang.toLowerCase() && s.code?.trim()
+          );
+          if (subForLang && subForLang.code?.trim()) {
+            setCode(subForLang.code);
+            setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
+          } else {
+            const starter = selectedBlueprint.starterTemplates?.[currentLang] ||
+              selectedBlueprint.starterTemplates?.['Java'] ||
+              '// Write your low-level design implementation here';
+            setCode(starter);
+          }
+        });
+
+        return () => {
+          isSubscribed = false;
+        };
       }
     }
   }, [selectedBlueprint?.id, language, submissions]);
@@ -388,6 +426,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
+      api.saveCodeDraft(selectedBlueprint.id, language, code).catch(() => {});
     }
 
     setLanguage(newLang);
@@ -414,6 +453,17 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
       if (existing !== undefined) {
         setCode(existing);
       } else {
+        // Query cloud draft for new language
+        api.getCodeDraft(selectedBlueprint.id, newLang).then((cloudDraft) => {
+          if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
+            setCode(cloudDraft.code);
+            setCodeDrafts((prev) => ({ ...prev, [targetDraftKey]: cloudDraft.code }));
+            try {
+              localStorage.setItem(getDraftKey(selectedBlueprint.id, newLang), cloudDraft.code);
+            } catch {}
+          }
+        }).catch(() => {});
+
         const starter = selectedBlueprint.starterTemplates?.[newLang] ||
           selectedBlueprint.starterTemplates?.['Java'] ||
           selectedBlueprint.starterTemplates?.['Python3'] ||
@@ -441,6 +491,13 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
+
+      if (debouncedDraftTimerRef.current) {
+        clearTimeout(debouncedDraftTimerRef.current);
+      }
+      debouncedDraftTimerRef.current = setTimeout(() => {
+        api.saveCodeDraft(selectedBlueprint.id, language, newCode).catch(() => {});
+      }, 800);
     }
   };
 
@@ -459,6 +516,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
     } catch (e) {
       console.warn('LocalStorage cleanup failed:', e);
     }
+    api.deleteCodeDraft(selectedBlueprint.id, language).catch(() => {});
   };
 
   // Run LLD Test Harness
@@ -548,6 +606,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
+      api.saveCodeDraft(selectedBlueprint.id, targetLang, codeText).catch(() => {});
     }
     setActiveTab('lld');
     setSpecTab('spec');

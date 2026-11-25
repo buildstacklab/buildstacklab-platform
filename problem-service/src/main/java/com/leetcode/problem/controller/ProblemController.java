@@ -1,8 +1,11 @@
 package com.leetcode.problem.controller;
 
+import com.leetcode.problem.dto.CodeDraftDto;
+import com.leetcode.problem.dto.CodeDraftRequest;
 import com.leetcode.problem.dto.RunCodeRequest;
 import com.leetcode.problem.dto.RunCodeResponse;
 import com.leetcode.problem.model.Problem;
+import com.leetcode.problem.service.CodeDraftService;
 import com.leetcode.problem.service.ProblemService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -16,9 +19,11 @@ import java.util.List;
 @CrossOrigin(origins = "*")
 public class ProblemController {
     private final ProblemService problemService;
+    private final CodeDraftService codeDraftService;
 
-    public ProblemController(ProblemService problemService) {
+    public ProblemController(ProblemService problemService, CodeDraftService codeDraftService) {
         this.problemService = problemService;
+        this.codeDraftService = codeDraftService;
     }
 
     @GetMapping
@@ -69,5 +74,33 @@ public class ProblemController {
             @Valid @RequestBody RunCodeRequest request) {
         RunCodeResponse response = problemService.runCode(id, request);
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Cloud Code Draft Endpoints (Multi-device / Incognito persistence)
+     */
+    @PutMapping("/{id}/draft")
+    public ResponseEntity<CodeDraftDto> saveDraft(
+            @PathVariable String id,
+            @RequestBody CodeDraftRequest request) {
+        CodeDraftDto saved = codeDraftService.saveDraft(id, request);
+        return ResponseEntity.ok(saved);
+    }
+
+    @GetMapping("/{id}/draft")
+    public ResponseEntity<CodeDraftDto> getDraft(
+            @PathVariable String id,
+            @RequestParam(required = false, defaultValue = "Java") String language) {
+        return codeDraftService.getDraft(id, language)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.noContent().build());
+    }
+
+    @DeleteMapping("/{id}/draft")
+    public ResponseEntity<Void> deleteDraft(
+            @PathVariable String id,
+            @RequestParam(required = false, defaultValue = "Java") String language) {
+        codeDraftService.deleteDraft(id, language);
+        return ResponseEntity.noContent().build();
     }
 }

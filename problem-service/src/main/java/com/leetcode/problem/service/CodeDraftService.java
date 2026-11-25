@@ -1,0 +1,74 @@
+package com.leetcode.problem.service;
+
+import com.leetcode.problem.dto.CodeDraftDto;
+import com.leetcode.problem.dto.CodeDraftRequest;
+import com.leetcode.problem.model.CodeDraft;
+import com.leetcode.problem.repository.CodeDraftRepository;
+import com.leetcode.problem.security.SecurityUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+@Service
+@Transactional
+public class CodeDraftService {
+
+    private final CodeDraftRepository codeDraftRepository;
+
+    public CodeDraftService(CodeDraftRepository codeDraftRepository) {
+        this.codeDraftRepository = codeDraftRepository;
+    }
+
+    public CodeDraftDto saveDraft(String problemId, CodeDraftRequest request) {
+        if (!SecurityUtils.isAuthenticated()) {
+            return null;
+        }
+        String userId = SecurityUtils.getCurrentUserId();
+        String language = request.getLanguage() != null && !request.getLanguage().isBlank()
+                ? request.getLanguage().trim()
+                : "Java";
+        String code = request.getCode() != null ? request.getCode() : "";
+
+        Optional<CodeDraft> existingOpt = codeDraftRepository.findByUserIdAndProblemIdAndLanguage(userId, problemId, language);
+        CodeDraft draft;
+        if (existingOpt.isPresent()) {
+            draft = existingOpt.get();
+            draft.setCode(code);
+            draft.setUpdatedAt(Instant.now());
+        } else {
+            draft = new CodeDraft(
+                    "draft_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16),
+                    userId,
+                    problemId,
+                    language,
+                    code,
+                    Instant.now()
+            );
+        }
+        CodeDraft saved = codeDraftRepository.save(draft);
+        return new CodeDraftDto(saved.getProblemId(), saved.getLanguage(), saved.getCode(), saved.getUpdatedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<CodeDraftDto> getDraft(String problemId, String language) {
+        if (!SecurityUtils.isAuthenticated()) {
+            return Optional.empty();
+        }
+        String userId = SecurityUtils.getCurrentUserId();
+        String lang = language != null && !language.isBlank() ? language.trim() : "Java";
+        return codeDraftRepository.findByUserIdAndProblemIdAndLanguage(userId, problemId, lang)
+                .map(d -> new CodeDraftDto(d.getProblemId(), d.getLanguage(), d.getCode(), d.getUpdatedAt()));
+    }
+
+    public void deleteDraft(String problemId, String language) {
+        if (!SecurityUtils.isAuthenticated()) {
+            return;
+        }
+        String userId = SecurityUtils.getCurrentUserId();
+        String lang = language != null && !language.isBlank() ? language.trim() : "Java";
+        codeDraftRepository.deleteByUserIdAndProblemIdAndLanguage(userId, problemId, lang);
+    }
+}

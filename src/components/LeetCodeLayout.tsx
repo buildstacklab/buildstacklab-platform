@@ -320,7 +320,10 @@ export const LeetCodeLayout: React.FC = () => {
     [userPrefix]
   );
 
-  // Auto-save code edits to localStorage on every change
+  // Debounced cloud draft timer ref
+  const debouncedDraftTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Auto-save code edits to localStorage on every change and persist debounced to cloud
   const handleCodeChange = (newCode: string) => {
     setCode(newCode);
     if (currentProblemId) {
@@ -332,6 +335,15 @@ export const LeetCodeLayout: React.FC = () => {
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
+
+      if (debouncedDraftTimerRef.current) {
+        clearTimeout(debouncedDraftTimerRef.current);
+      }
+      debouncedDraftTimerRef.current = setTimeout(() => {
+        api.saveCodeDraft(currentProblemId, language, newCode).catch((err) => {
+          console.warn('Cloud draft auto-save failed:', err);
+        });
+      }, 800);
     }
   };
 
@@ -605,7 +617,22 @@ export const LeetCodeLayout: React.FC = () => {
         localSavedCode = null;
       }
 
-      const validDraft = (localSavedCode && localSavedCode.trim()) ? localSavedCode : null;
+      let validDraft = (localSavedCode && localSavedCode.trim()) ? localSavedCode : null;
+
+      // If no local draft exists (e.g. Incognito window or new device), query cloud draft
+      if (!validDraft) {
+        try {
+          const cloudDraft = await api.getCodeDraft(problemId, resolvedLang);
+          if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
+            validDraft = cloudDraft.code;
+            try {
+              localStorage.setItem(getDraftKey(problemId, resolvedLang), cloudDraft.code);
+            } catch {}
+          }
+        } catch (e) {
+          console.warn('Failed to fetch cloud draft:', e);
+        }
+      }
 
       // B) Latest submission for this problem in resolvedLang
       const latestSubForLang = userSubs.find(
@@ -833,6 +860,9 @@ export const LeetCodeLayout: React.FC = () => {
     // Persist code for current language first if not stale legacy template
     if (code && !isLegacyHardcodedTemplate(code, problem)) {
       localStorage.setItem(getDraftKey(currentProblemId, language), code);
+      if (currentProblemId) {
+        api.saveCodeDraft(currentProblemId, language, code).catch(() => {});
+      }
     }
 
     setLanguage(newLang);
@@ -854,7 +884,19 @@ export const LeetCodeLayout: React.FC = () => {
       return;
     }
 
-    // 2. Check previous submissions for this language
+    // 2. Query cloud draft if not in local storage (e.g. Incognito)
+    if (currentProblemId) {
+      api.getCodeDraft(currentProblemId, newLang).then((cloudDraft) => {
+        if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
+          setCode(cloudDraft.code);
+          try {
+            localStorage.setItem(getDraftKey(currentProblemId, newLang), cloudDraft.code);
+          } catch {}
+        }
+      }).catch(() => {});
+    }
+
+    // 3. Check previous submissions for this language
     const subForLang = submissions.find(
       (s) => s.language?.toLowerCase() === newLang.toLowerCase() && s.code?.trim() && !isLegacyHardcodedTemplate(s.code, problem)
     );
@@ -864,7 +906,7 @@ export const LeetCodeLayout: React.FC = () => {
       return;
     }
 
-    // 3. Fallback to accurate starter template
+    // 4. Fallback to accurate starter template
     const template = getAccurateStarterTemplate(problem, newLang);
     setCode(template);
   };
@@ -880,6 +922,9 @@ export const LeetCodeLayout: React.FC = () => {
       } catch (e) {
         console.warn('LocalStorage cleanup failed:', e);
       }
+      if (currentProblemId) {
+        api.deleteCodeDraft(currentProblemId, language).catch(() => {});
+      }
     }
   };
 
@@ -889,6 +934,9 @@ export const LeetCodeLayout: React.FC = () => {
     setCode(subCode);
     localStorage.setItem(getDraftKey(currentProblemId, subLang), subCode);
     localStorage.setItem(getLangKey(currentProblemId), subLang);
+    if (currentProblemId) {
+      api.saveCodeDraft(currentProblemId, subLang, subCode).catch(() => {});
+    }
   };
 
   // Trigger Run Code (PROD-102): Evaluates ONLY sample test cases. Zero database writes.

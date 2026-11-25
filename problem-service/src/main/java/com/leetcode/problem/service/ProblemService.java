@@ -9,6 +9,7 @@ import com.leetcode.problem.model.Submission;
 import com.leetcode.problem.model.SubmissionStatus;
 import com.leetcode.problem.model.TestCase;
 import com.leetcode.problem.model.TrackType;
+import com.leetcode.problem.repository.CodeDraftRepository;
 import com.leetcode.problem.repository.CourseRepository;
 import com.leetcode.problem.repository.ProblemRepository;
 import com.leetcode.problem.repository.SubmissionRepository;
@@ -28,17 +29,20 @@ public class ProblemService {
     private final SubmissionRepository submissionRepository;
     private final CodeExecutionJudge codeExecutionJudge;
     private final CourseRepository courseRepository;
+    private final CodeDraftRepository codeDraftRepository;
 
     public ProblemService(ProblemRepository problemRepository,
                           TestCaseRepository testCaseRepository,
                           SubmissionRepository submissionRepository,
                           CodeExecutionJudge codeExecutionJudge,
-                          CourseRepository courseRepository) {
+                          CourseRepository courseRepository,
+                          CodeDraftRepository codeDraftRepository) {
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
         this.submissionRepository = submissionRepository;
         this.codeExecutionJudge = codeExecutionJudge;
         this.courseRepository = courseRepository;
+        this.codeDraftRepository = codeDraftRepository;
     }
 
     @Transactional(readOnly = true)
@@ -309,6 +313,7 @@ public class ProblemService {
         Problem existing = getProblemById(id);
         testCaseRepository.deleteByProblemId(id);
         submissionRepository.deleteByProblemId(id);
+        codeDraftRepository.deleteByProblemId(id);
         problemRepository.delete(existing);
     }
 
