@@ -5,13 +5,11 @@ import {
   ArrowRight,
   RotateCcw,
   Footprints,
-  Target,
   Compass,
   Crown,
   Zap,
   RotateCw,
   Layers,
-  Sparkles,
 } from 'lucide-react';
 import api, { ProblemDto, TestCaseDto, GameIntuitionData } from '../../services/api';
 
@@ -1326,85 +1324,6 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
               <strong style={{ color: '#000000' }}>Victory Check: </strong>
               {intuition?.winCondition?.description}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* 5. Game Rules to Clean Code Blueprint (Cognition Code Card) */}
-      {intuition?.codeBlueprint && intuition.codeBlueprint.length > 0 && (
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            borderRadius: '8px',
-            border: '1px solid #E3E1DE',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '10px 14px',
-              backgroundColor: '#F7F6F5',
-              borderBottom: '1px solid #E3E1DE',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Target size={13} color="#000000" />
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: '#191919',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                }}
-              >
-                Game Blueprint ➔ Algorithm Code
-              </span>
-            </div>
-            <span style={{ fontSize: '11px', color: '#6B6966' }}>
-              Clean Implementation Mapping
-            </span>
-          </div>
-
-          <div style={{ padding: '8px 12px' }}>
-            {intuition.codeBlueprint.map((step, idx) => (
-              <div
-                key={idx}
-                style={{
-                  marginBottom: idx < intuition.codeBlueprint.length - 1 ? '8px' : '0',
-                  padding: '8px 10px',
-                  backgroundColor: '#FAFAF9',
-                  borderRadius: '5px',
-                  border: '1px solid #EAE7E3',
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: '#6B6966',
-                    marginBottom: '4px',
-                  }}
-                >
-                  {step.phase}
-                </div>
-                <pre
-                  style={{
-                    margin: 0,
-                    fontSize: '12px',
-                    fontFamily: "'JetBrains Mono', monospace",
-                    color: '#191919',
-                    whiteSpace: 'pre-wrap',
-                    lineHeight: '1.45',
-                  }}
-                >
-                  {step.code}
-                </pre>
-              </div>
-            ))}
           </div>
         </div>
       )}
