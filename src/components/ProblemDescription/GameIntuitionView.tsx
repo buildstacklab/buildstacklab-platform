@@ -291,20 +291,6 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
               <Gamepad2 size={12} />
               {getArchetypeLabel(intuition?.gameArchetype)}
             </span>
-
-            <span
-              style={{
-                backgroundColor: '#F0FDF4',
-                color: '#15803D',
-                border: '1px solid #BBF7D0',
-                padding: '2px 7px',
-                borderRadius: '4px',
-                fontSize: '11px',
-                fontWeight: 600,
-              }}
-            >
-              DB Synced
-            </span>
           </div>
 
           <button
