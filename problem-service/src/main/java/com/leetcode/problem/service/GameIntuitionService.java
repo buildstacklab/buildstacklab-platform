@@ -9,6 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -48,6 +50,7 @@ public class GameIntuitionService {
     /**
      * Retrieves existing Game Intuition from database or synthesizes and persists it dynamically.
      */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public String getOrGenerateGameIntuition(Problem problem) {
         if (problem == null) return null;
 
@@ -72,6 +75,7 @@ public class GameIntuitionService {
     /**
      * Force regenerate and persist new Game Intuition in database.
      */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public String regenerateAndSave(Problem problem) {
         if (problem == null) return null;
 
@@ -210,9 +214,9 @@ public class GameIntuitionService {
         List<String> tags = problem.getTags() != null ? problem.getTags() : List.of();
         String tagsJoined = String.join(" ", tags).toLowerCase();
 
-        // Archetype 1: Platformer Jumper (Climbing Stairs, DP, Jump Game)
-        if (title.contains("climbing") || title.contains("stair") || title.contains("jump") ||
-                tagsJoined.contains("dynamic programming") || desc.contains("staircase")) {
+        // Archetype 1: Platformer Jumper (Climbing Stairs, Staircase, Jump Game)
+        if (title.contains("climbing") || title.contains("stair") || desc.contains("staircase") ||
+                title.contains("jump game") || (title.contains("step") && !title.contains("two-step"))) {
             GameIntuitionDto dto = new GameIntuitionDto(
                     "The Super Mario Stair Climber",
                     "PLATFORMER",
@@ -243,6 +247,75 @@ public class GameIntuitionService {
                     new GameIntuitionDto.CodeBlueprintStep("5. Top Victory", "return dp[n]; // Reached Flagpole!")
             ));
             dto.setSimulationConfig(new GameIntuitionDto.SimulationConfig("PLATFORMER_STAIRS", 4, 2, "Steps (N)", "Max Jump (K)"));
+            return dto;
+        }
+
+        // Archetype 1b: Fibonacci & Recurrence Sequence (Relay Runners / Caterpillar Crawl)
+        if (title.contains("fibonacci") || title.contains("tribonacci") || title.contains("sequence") ||
+                title.contains("lucas") || desc.contains("fibonacci")) {
+            GameIntuitionDto dto = new GameIntuitionDto(
+                    "The Fibonacci Relay Runners",
+                    "CATERPILLAR",
+                    "A baton-passing relay on a sequence of leaves where the next runner's energy is the sum of the previous two."
+            );
+            dto.setGamePiece(new GameIntuitionDto.ComponentInfo(
+                    "Runner A & Runner B",
+                    "Runner A holds F(i-2) and Runner B holds F(i-1). They leap forward together across the sequence."
+            ));
+            dto.setLegalMoves(new GameIntuitionDto.ComponentInfo(
+                    "Pass the Baton & Slide",
+                    "Sum the energies of Runner A + Runner B to form the new leaf F(i), then slide: A takes B's spot, B takes the new sum."
+            ));
+            dto.setWinCondition(new GameIntuitionDto.ComponentInfo(
+                    "Reach Leaf N",
+                    "Arrive at generation N and report the final runner's accumulated value F(N)."
+            ));
+            dto.setRevelation(new GameIntuitionDto.RevelationInfo(
+                    "Only Keep 2 Batons!",
+                    "Calling fib(n-1) + fib(n-2) recursively creates an explosive O(2^N) redundant calculation tree.",
+                    "Slide 'a, b = b, a + b'. You only need the last two numbers at any time, reducing exponential work to O(N) time and O(1) space!"
+            ));
+            dto.setCodeBlueprint(List.of(
+                    new GameIntuitionDto.CodeBlueprintStep("1. Base Cases", "if (n <= 1) return n;"),
+                    new GameIntuitionDto.CodeBlueprintStep("2. Spawn Runners", "int a = 0, b = 1;"),
+                    new GameIntuitionDto.CodeBlueprintStep("3. Slide Relay Window", "for (int i = 2; i <= n; i++) {\n    int next = a + b;\n    a = b;\n    b = next;\n}"),
+                    new GameIntuitionDto.CodeBlueprintStep("4. Victory Hand-off", "return b; // F(n) reached!")
+            ));
+            dto.setSimulationConfig(new GameIntuitionDto.SimulationConfig("SEQUENCE_SLIDER", 6, 2, "Terms (N)", "Lookback (K)"));
+            return dto;
+        }
+
+        // Archetype 1c: Knapsack & Coin Vault (Backpack, Perfect Squares, Coin Change)
+        if (title.contains("square") || title.contains("coin") || title.contains("knapsack") ||
+                title.contains("backpack") || title.contains("change") || tagsJoined.contains("knapsack")) {
+            GameIntuitionDto dto = new GameIntuitionDto(
+                    "The Minimal Tile Backpack",
+                    "KNAPSACK",
+                    "Pack square tiles or coins into an exact target vault using the minimum number of items."
+            );
+            dto.setGamePiece(new GameIntuitionDto.ComponentInfo(
+                    "Adventurer Backpack",
+                    "A knapsack with remaining capacity matching target sum N."
+            ));
+            dto.setLegalMoves(new GameIntuitionDto.ComponentInfo(
+                    "Deposit Tile if Capacity Allows",
+                    "For each candidate item (1, 4, 9, ...), pack it if its weight fits within remaining capacity."
+            ));
+            dto.setWinCondition(new GameIntuitionDto.ComponentInfo(
+                    "Exact Capacity with Minimum Items",
+                    "Fill the vault to exactly N using the fewest items possible."
+            ));
+            dto.setRevelation(new GameIntuitionDto.RevelationInfo(
+                    "Subtract Item Weight from Current State!",
+                    "Greedily picking the largest item first doesn't always yield the global minimum.",
+                    "Look at dp[capacity - item_weight] + 1 to find the globally optimal sub-assembly!"
+            ));
+            dto.setCodeBlueprint(List.of(
+                    new GameIntuitionDto.CodeBlueprintStep("1. Initialize Vault", "int[] dp = new int[n + 1];\nArrays.fill(dp, Integer.MAX_VALUE);\ndp[0] = 0;"),
+                    new GameIntuitionDto.CodeBlueprintStep("2. Evaluate Items", "for (int i = 1; i <= n; i++) {\n    for (int s = 1; s * s <= i; s++) {\n        dp[i] = Math.min(dp[i], dp[i - s * s] + 1);\n    }\n}"),
+                    new GameIntuitionDto.CodeBlueprintStep("3. Victory Minimum", "return dp[n];")
+            ));
+            dto.setSimulationConfig(new GameIntuitionDto.SimulationConfig("KNAPSACK_CAPACITY", 12, 3, "Target (N)", "Options"));
             return dto;
         }
 

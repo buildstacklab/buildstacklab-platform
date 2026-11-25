@@ -676,7 +676,11 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
         )}
 
         {activeTab === 'game' && (
-          <GameIntuitionView problem={problem} testCases={testCases} />
+          <GameIntuitionView
+            key={problem?.id || 'empty'}
+            problem={problem}
+            testCases={testCases}
+          />
         )}
 
         {activeTab === 'editorial' && (

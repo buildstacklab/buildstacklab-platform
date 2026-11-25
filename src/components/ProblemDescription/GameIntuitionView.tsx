@@ -39,6 +39,8 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
 
   // Sync / fetch game intuition whenever problem changes
   useEffect(() => {
+    let isCancelled = false;
+
     if (problem?.gameIntuition) {
       try {
         setIntuition(JSON.parse(problem.gameIntuition));
@@ -53,35 +55,59 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
       setIsLoading(true);
       api.getProblemGameIntuition(problem.id)
         .then((data) => {
-          setIntuition(data);
+          if (!isCancelled) {
+            setIntuition(data);
+          }
         })
         .catch((err) => {
           console.warn('Could not load game intuition from DB:', err);
         })
         .finally(() => {
-          setIsLoading(false);
+          if (!isCancelled) {
+            setIsLoading(false);
+          }
         });
     } else {
       setIntuition(null);
       setIsLoading(false);
     }
+
+    return () => {
+      isCancelled = true;
+    };
   }, [problem?.id, problem?.gameIntuition]);
 
-  // Interactive Simulator Parameters
-  const simType = intuition?.simulationConfig?.type || (intuition?.gameArchetype === 'PLATFORMER' ? 'PLATFORMER_STAIRS' : 'PLATFORMER_STAIRS');
-  const defaultN = intuition?.simulationConfig?.defaultN ?? 4;
+  // Archetype & Simulation Category
+  const archetype = (intuition?.gameArchetype || '').toUpperCase();
+  const configType = intuition?.simulationConfig?.type?.toUpperCase();
+
+  const isPlatformer =
+    configType === 'PLATFORMER_STAIRS' ||
+    archetype.includes('PLATFORMER') ||
+    archetype.includes('JUMP');
+
+  const isSequenceOrCaterpillar =
+    configType === 'SEQUENCE_SLIDER' ||
+    configType === 'TWO_POINTER_ARRAY' ||
+    archetype.includes('CATERPILLAR') ||
+    archetype.includes('WINDOW') ||
+    archetype.includes('SEQUENCE') ||
+    archetype.includes('TWO_POINTER') ||
+    (problem?.title?.toLowerCase().includes('fibonacci') ?? false);
+
+  const defaultN = intuition?.simulationConfig?.defaultN ?? (isSequenceOrCaterpillar ? 6 : 4);
   const defaultK = intuition?.simulationConfig?.defaultK ?? 2;
 
   const [simN, setSimN] = useState<number>(defaultN);
   const [simK, setSimK] = useState<number>(defaultK);
   const [currentStep, setCurrentStep] = useState<number>(0);
 
-  // Reset simulator when default parameters change
+  // Reset simulator when default parameters change or problem changes
   useEffect(() => {
-    setSimN(intuition?.simulationConfig?.defaultN ?? 4);
+    setSimN(intuition?.simulationConfig?.defaultN ?? (isSequenceOrCaterpillar ? 6 : 4));
     setSimK(intuition?.simulationConfig?.defaultK ?? 2);
     setCurrentStep(0);
-  }, [intuition?.simulationConfig]);
+  }, [problem?.id, intuition?.simulationConfig, isSequenceOrCaterpillar]);
 
   // Compute DP table for platformer simulator
   const dpTable: number[] = new Array(Math.max(simN + 1, 1)).fill(0);
@@ -92,6 +118,12 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
         dpTable[i] = (dpTable[i] + dpTable[i - step]) % 1000000007;
       }
     }
+  }
+
+  // Compute Fibonacci / sequence array for sequence simulator
+  const seqValues: number[] = [0, 1];
+  for (let i = 2; i <= simN; i++) {
+    seqValues[i] = seqValues[i - 1] + seqValues[i - 2];
   }
 
   const handleNextStep = () => {
@@ -189,7 +221,31 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
     };
   };
 
+  // Explanation for active caterpillar/sequence simulation step
+  const getSequenceExplanation = (step: number) => {
+    if (step === 0) {
+      return {
+        title: `Leaf 0: The First Seed (Base Case)`,
+        desc: `${intuition?.gamePiece?.name || 'Caterpillar'} begins at generation 0. Base Case: F(0) = 0.`,
+      };
+    }
+    if (step === 1) {
+      return {
+        title: `Leaf 1: The Second Seed (Base Case)`,
+        desc: `Generation 1 initialized. Base Case: F(1) = 1.`,
+      };
+    }
+    const aVal = seqValues[step - 2];
+    const bVal = seqValues[step - 1];
+    const sumVal = seqValues[step];
+    return {
+      title: `Leaf ${step}: Crawling Forward to Generation ${step}`,
+      desc: `Runner A (F(${step - 2}) = ${aVal}) + Runner B (F(${step - 1}) = ${bVal}) = ${sumVal}. In code, sliding 'a, b = b, a + b' moves the runners forward without storing the whole array!`,
+    };
+  };
+
   const activeExplanation = getStepExplanation(currentStep);
+  const activeSeqExplanation = getSequenceExplanation(currentStep);
 
   return (
     <div
@@ -222,7 +278,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span
               style={{
-                backgroundColor: '#F0EEEB',
+                backgroundColor: '#F7F6F5',
                 color: '#191919',
                 border: '1px solid #E3E1DE',
                 padding: '2px 8px',
@@ -506,7 +562,8 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
       )}
 
       {/* 4. Interactive Simulator */}
-      {simType === 'PLATFORMER_STAIRS' ? (
+      {isPlatformer ? (
+        /* PLATFORMER STAIRS SIMULATOR */
         <div
           style={{
             backgroundColor: '#FFFFFF',
@@ -555,7 +612,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                   color: '#6B6966',
                 }}
               >
-                <span>{intuition?.simulationConfig?.nLabel || 'N'}:</span>
+                <span>{intuition?.simulationConfig?.nLabel || 'Steps (N)'}:</span>
                 <select
                   value={simN}
                   onChange={(e) => {
@@ -589,7 +646,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                   color: '#6B6966',
                 }}
               >
-                <span>{intuition?.simulationConfig?.kLabel || 'K'}:</span>
+                <span>{intuition?.simulationConfig?.kLabel || 'Max Jump (K)'}:</span>
                 <select
                   value={simK}
                   onChange={(e) => {
@@ -670,6 +727,7 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                           padding: '2px 5px',
                           borderRadius: '4px',
                           letterSpacing: '-0.01em',
+                          whiteSpace: 'nowrap',
                         }}
                       >
                         {intuition?.gamePiece?.name || 'Active'}
@@ -876,6 +934,356 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
             </div>
           </div>
         </div>
+      ) : isSequenceOrCaterpillar ? (
+        /* CATERPILLAR & SEQUENCE SLIDER SIMULATOR (Fibonacci & Sliding Windows) */
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #E3E1DE',
+            borderRadius: '8px',
+            padding: '16px',
+            marginBottom: '16px',
+            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.02)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: '12px',
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  color: '#000000',
+                }}
+              >
+                <Crown size={14} color="#000000" />
+                <span>Caterpillar & Sequence Tracker</span>
+              </div>
+              <span style={{ fontSize: '11.5px', color: '#6B6966' }}>
+                Follow the 2 sliding runners (a, b = b, a + b) crawling forward across the sequence
+              </span>
+            </div>
+
+            {/* Parameter Switcher */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '11px',
+                  color: '#6B6966',
+                }}
+              >
+                <span>Terms (N):</span>
+                <select
+                  value={simN}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setSimN(val);
+                    setCurrentStep(0);
+                  }}
+                  style={{
+                    padding: '2px 6px',
+                    borderRadius: '4px',
+                    border: '1px solid #E3E1DE',
+                    fontSize: '11px',
+                    backgroundColor: '#FFFFFF',
+                    color: '#191919',
+                  }}
+                >
+                  <option value={4}>4</option>
+                  <option value={5}>5</option>
+                  <option value={6}>6</option>
+                  <option value={7}>7</option>
+                  <option value={8}>8</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Horizontal Sequence Track */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'stretch',
+              justifyContent: 'space-between',
+              gap: '6px',
+              padding: '24px 10px 14px 10px',
+              backgroundColor: '#F7F6F5',
+              borderRadius: '6px',
+              border: '1px solid #E3E1DE',
+              marginBottom: '12px',
+              overflowX: 'auto',
+              minHeight: '110px',
+            }}
+          >
+            {Array.from({ length: simN + 1 }).map((_, index) => {
+              const isCurrent = currentStep === index;
+              const isEvaluated = currentStep >= index;
+              const isRunnerA = currentStep >= 2 && index === currentStep - 2;
+              const isRunnerB = currentStep >= 2 && index === currentStep - 1;
+
+              return (
+                <div
+                  key={index}
+                  onClick={() => setCurrentStep(index)}
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                    position: 'relative',
+                  }}
+                >
+                  {/* Runner Tags */}
+                  {isCurrent && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '-24px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 600,
+                          backgroundColor: '#000000',
+                          color: '#FFFFFF',
+                          padding: '1px 6px',
+                          borderRadius: '4px',
+                          letterSpacing: '-0.01em',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {index < 2 ? 'Base' : 'New Segment'}
+                      </span>
+                    </div>
+                  )}
+                  {isRunnerA && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '-24px',
+                        fontSize: '9.5px',
+                        fontWeight: 600,
+                        backgroundColor: '#15803D',
+                        color: '#FFFFFF',
+                        padding: '1px 5px',
+                        borderRadius: '4px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      Runner A
+                    </div>
+                  )}
+                  {isRunnerB && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '-24px',
+                        fontSize: '9.5px',
+                        fontWeight: 600,
+                        backgroundColor: '#2563EB',
+                        color: '#FFFFFF',
+                        padding: '1px 5px',
+                        borderRadius: '4px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      Runner B
+                    </div>
+                  )}
+
+                  {/* Tile Box */}
+                  <div
+                    style={{
+                      width: '100%',
+                      minHeight: '62px',
+                      backgroundColor: isCurrent
+                        ? '#000000'
+                        : isRunnerA
+                        ? '#F0FDF4'
+                        : isRunnerB
+                        ? '#EFF6FF'
+                        : isEvaluated
+                        ? '#FFFFFF'
+                        : '#F0EEEB',
+                      borderRadius: '6px',
+                      border: isCurrent
+                        ? '1px solid #000000'
+                        : isRunnerA
+                        ? '1px solid #86EFAC'
+                        : isRunnerB
+                        ? '1px solid #93C5FD'
+                        : '1px solid #E3E1DE',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '6px 4px',
+                      transition: 'all 0.15s ease',
+                      boxShadow: isCurrent ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '9.5px',
+                        fontWeight: 600,
+                        color: isCurrent
+                          ? 'rgba(255,255,255,0.7)'
+                          : isRunnerA
+                          ? '#15803D'
+                          : isRunnerB
+                          ? '#2563EB'
+                          : '#6B6966',
+                        fontFamily: "'JetBrains Mono', monospace",
+                        marginBottom: '2px',
+                      }}
+                    >
+                      F({index})
+                    </span>
+
+                    <span
+                      style={{
+                        fontSize: '14px',
+                        fontWeight: 700,
+                        color: isCurrent
+                          ? '#FFFFFF'
+                          : isRunnerA
+                          ? '#15803D'
+                          : isRunnerB
+                          ? '#2563EB'
+                          : isEvaluated
+                          ? '#191919'
+                          : '#94A3B8',
+                        fontFamily: "'JetBrains Mono', monospace",
+                      }}
+                    >
+                      {isEvaluated ? seqValues[index] : '—'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Active Step Narrative Card */}
+          <div
+            style={{
+              backgroundColor: '#F7F6F5',
+              borderRadius: '6px',
+              padding: '10px 12px',
+              marginBottom: '12px',
+              border: '1px solid #E3E1DE',
+            }}
+          >
+            <div
+              style={{
+                fontSize: '12px',
+                fontWeight: 600,
+                color: '#000000',
+                marginBottom: '3px',
+              }}
+            >
+              {activeSeqExplanation.title}
+            </div>
+            <div
+              style={{
+                fontSize: '11.5px',
+                color: '#4A4845',
+                lineHeight: '1.5',
+              }}
+            >
+              {activeSeqExplanation.desc}
+            </div>
+          </div>
+
+          {/* Stepper Controls */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <button
+              type="button"
+              onClick={handleReset}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                backgroundColor: '#FFFFFF',
+                border: '1px solid #E3E1DE',
+                padding: '5px 10px',
+                borderRadius: '5px',
+                fontSize: '11.5px',
+                color: '#191919',
+                cursor: 'pointer',
+                fontWeight: 500,
+              }}
+            >
+              <RotateCcw size={11} />
+              Reset Start
+            </button>
+
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                type="button"
+                onClick={handlePrevStep}
+                disabled={currentStep === 0}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: '5px',
+                  border: '1px solid #E3E1DE',
+                  backgroundColor: currentStep === 0 ? '#F7F6F5' : '#FFFFFF',
+                  color: currentStep === 0 ? '#94A3B8' : '#191919',
+                  fontSize: '11.5px',
+                  cursor: currentStep === 0 ? 'not-allowed' : 'pointer',
+                  fontWeight: 500,
+                }}
+              >
+                ◀ Step Back
+              </button>
+
+              <button
+                type="button"
+                onClick={handleNextStep}
+                disabled={currentStep === simN}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '5px 14px',
+                  borderRadius: '5px',
+                  border: '1px solid #000000',
+                  backgroundColor: currentStep === simN ? '#6B6966' : '#000000',
+                  color: '#FFFFFF',
+                  fontSize: '11.5px',
+                  cursor: currentStep === simN ? 'not-allowed' : 'pointer',
+                  fontWeight: 600,
+                }}
+              >
+                <span>Step Next</span>
+                <ArrowRight size={11} />
+              </button>
+            </div>
+          </div>
+        </div>
       ) : (
         /* Alternative Archetype Strategy Card */
         <div
@@ -948,67 +1356,53 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
                 style={{
                   fontSize: '11px',
                   fontWeight: 600,
-                  color: '#000000',
+                  color: '#191919',
                   textTransform: 'uppercase',
                   letterSpacing: '0.04em',
                 }}
               >
-                Game Rule ➔ Code Blueprint
+                Game Blueprint ➔ Algorithm Code
               </span>
             </div>
             <span style={{ fontSize: '11px', color: '#6B6966' }}>
-              Verified Solution Mapping
+              Clean Implementation Mapping
             </span>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              padding: '6px 0',
-            }}
-          >
+          <div style={{ padding: '8px 12px' }}>
             {intuition.codeBlueprint.map((step, idx) => (
               <div
                 key={idx}
                 style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '10px',
-                  padding: '8px 14px',
-                  borderBottom:
-                    idx < intuition.codeBlueprint.length - 1
-                      ? '1px solid #F0EEEB'
-                      : 'none',
-                  fontSize: '12px',
-                  fontFamily: "'JetBrains Mono', monospace",
+                  marginBottom: idx < intuition.codeBlueprint.length - 1 ? '8px' : '0',
+                  padding: '8px 10px',
+                  backgroundColor: '#FAFAF9',
+                  borderRadius: '5px',
+                  border: '1px solid #EAE7E3',
                 }}
               >
-                <span
+                <div
                   style={{
-                    color: '#000000',
-                    minWidth: '150px',
-                    flexShrink: 0,
+                    fontSize: '11px',
                     fontWeight: 600,
-                    fontSize: '11.5px',
+                    color: '#6B6966',
+                    marginBottom: '4px',
                   }}
                 >
-                  {step.phase}:
-                </span>
-                <span
+                  {step.phase}
+                </div>
+                <pre
                   style={{
-                    color: '#15803D',
+                    margin: 0,
+                    fontSize: '12px',
+                    fontFamily: "'JetBrains Mono', monospace",
+                    color: '#191919',
                     whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                    backgroundColor: '#F7F6F5',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    border: '1px solid #E3E1DE',
-                    width: '100%',
+                    lineHeight: '1.45',
                   }}
                 >
                   {step.code}
-                </span>
+                </pre>
               </div>
             ))}
           </div>
@@ -1017,3 +1411,5 @@ export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({
     </div>
   );
 };
+
+export default GameIntuitionView;
