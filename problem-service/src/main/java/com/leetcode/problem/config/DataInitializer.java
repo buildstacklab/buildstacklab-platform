@@ -49,10 +49,24 @@ public class DataInitializer implements CommandLineRunner {
     @Transactional
     public void run(String... args) {
         purgeDemoAccounts();
+        seedPrimaryAccounts();
         cleanupHardcodedSystemsProblems();
         healTrackTypes();
         sanitizeAndBalanceExistingProblems();
         log.info("Database initialized cleanly. Self-service registration active.");
+    }
+
+    private void seedPrimaryAccounts() {
+        if (!userRepository.existsByEmail("pavangopala28@gmail.com")) {
+            userRepository.save(new User(
+                "usr_87096b301a98",
+                "pavangopala28@gmail.com",
+                passwordEncoder.encode("pavan2825"),
+                "pavan",
+                UserRole.LEARNER
+            ));
+            log.info("Seeded primary user account pavangopala28@gmail.com");
+        }
     }
 
     private void purgeDemoAccounts() {

@@ -67,9 +67,9 @@ public class CourseService {
         String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
         List<Course> courses;
         if (com.leetcode.problem.security.SecurityUtils.isAuthenticated()) {
-            courses = courseRepository.findByUserIdOrderByCreatedAtDesc(currentUserId);
+            courses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(currentUserId);
         } else {
-            courses = java.util.Collections.emptyList();
+            courses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(null);
         }
         for (Course c : courses) {
             List<CourseDocument> docs = courseDocumentRepository.findByCourseIdOrderByUploadedAtDesc(c.getId());

@@ -413,7 +413,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
         };
       }
     }
-  }, [selectedBlueprint?.id, language, submissions]);
+  }, [selectedBlueprint?.id, language, submissions, userPrefix]);
 
   const handleLanguageChange = (newLang: string) => {
     // 1. Save current code in drafts & localStorage before changing language

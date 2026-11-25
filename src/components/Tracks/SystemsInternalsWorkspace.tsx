@@ -903,7 +903,7 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
         isSubscribed = false;
       };
     }
-  }, [currentChallenge?.id, language, submissions]);
+  }, [currentChallenge?.id, language, submissions, userPrefix]);
 
   // Save drafts to memory, persistent localStorage, and cloud (debounced)
   const handleCodeChange = (newCode: string) => {

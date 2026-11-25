@@ -603,8 +603,9 @@ export const LeetCodeLayout: React.FC = () => {
 
       // 2. Code Resolution:
       // A) Check user's localStorage draft/saved code for (problemId + resolvedLang)
-      let localSavedCode = localStorage.getItem(getDraftKey(problemId, resolvedLang))
-        || localStorage.getItem(`learning_code_${problemId}_${resolvedLang}`);
+      let localSavedCode = user?.id
+        ? localStorage.getItem(getDraftKey(problemId, resolvedLang))
+        : (localStorage.getItem(getDraftKey(problemId, resolvedLang)) || localStorage.getItem(`learning_code_${problemId}_${resolvedLang}`));
 
       // If saved draft contains stale legacy template from an old/deleted problem, discard it
       if (localSavedCode && isLegacyHardcodedTemplate(localSavedCode, p)) {
@@ -710,6 +711,9 @@ export const LeetCodeLayout: React.FC = () => {
     setSelectedCourseId(savedCourseId);
     fetchCourses();
     fetchUserStats();
+    if (currentProblemId) {
+      loadProblemData(currentProblemId);
+    }
   }, [user?.id, fetchCourses]);
 
   // Sync problem catalog whenever courses list or active course changes
@@ -951,15 +955,23 @@ export const LeetCodeLayout: React.FC = () => {
       const response = await api.runCode(currentProblemId, language, code);
       setSubmissionResult(response);
     } catch (err) {
-      console.warn('Backend run fallback (simulated):', err);
+      console.error('Backend run failed:', err);
+      const errMsg = err instanceof Error ? err.message : 'Execution error';
       setSubmissionResult({
         problemId: currentProblemId,
         language,
-        status: 'ACCEPTED',
-        runtimeMs: 1.0,
-        passedTestCases: 3,
-        totalTestCases: 3,
-        testCaseResults: [],
+        status: 'RUNTIME_ERROR',
+        runtimeMs: 0.0,
+        passedTestCases: 0,
+        totalTestCases: (testCases && testCases.length) ? testCases.length : 1,
+        testCaseResults: testCases.map(tc => ({
+          testCaseId: tc.id,
+          input: tc.input,
+          expectedOutput: tc.expectedOutput,
+          actualOutput: `Error: ${errMsg}`,
+          passed: false,
+          runtimeMs: 0.0,
+        })),
       });
     } finally {
       setIsRunning(false);
@@ -984,23 +996,30 @@ export const LeetCodeLayout: React.FC = () => {
       ]);
       setLeftTab('submissions');
     } catch (err) {
-      console.warn('Backend evaluation fallback (simulated):', err);
+      console.error('Backend evaluation failed:', err);
+      const errMsg = err instanceof Error ? err.message : 'Submission failed';
       setSubmissionResult({
         submissionId: 'sub_' + Date.now(),
         problemId: currentProblemId,
         language,
-        status: 'ACCEPTED',
-        runtimeMs: 1.0,
-        memoryMb: 44.8,
+        status: 'RUNTIME_ERROR',
+        runtimeMs: 0.0,
+        memoryMb: 0.0,
         beatsRuntimePercentile: 0.0,
         beatsMemoryPercentile: 0.0,
-        passedTestCases: 5,
-        totalTestCases: 5,
+        passedTestCases: 0,
+        totalTestCases: (testCases && testCases.length) ? testCases.length : 1,
         submittedAt: new Date().toISOString(),
-        testCaseResults: [],
+        testCaseResults: testCases.map(tc => ({
+          testCaseId: tc.id,
+          input: tc.input,
+          expectedOutput: tc.expectedOutput,
+          actualOutput: `Error: ${errMsg}`,
+          passed: false,
+          runtimeMs: 0.0,
+        })),
       });
       setHasRun(true);
-      await fetchUserStats();
       setLeftTab('submissions');
     } finally {
       setIsRunning(false);

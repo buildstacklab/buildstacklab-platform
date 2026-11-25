@@ -94,10 +94,11 @@ public class ProblemService {
         if (courseId != null && !courseId.isBlank()) {
             allowedCourseIds = Collections.singleton(courseId);
         } else if (isAuth) {
-            List<Course> userCourses = courseRepository.findByUserIdOrderByCreatedAtDesc(currentUserId);
+            List<Course> userCourses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(currentUserId);
             allowedCourseIds = userCourses.stream().map(Course::getId).collect(Collectors.toSet());
         } else {
-            allowedCourseIds = Collections.emptySet();
+            List<Course> publicCourses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(null);
+            allowedCourseIds = publicCourses.stream().map(Course::getId).collect(Collectors.toSet());
         }
 
         List<Problem> result = list.stream()
