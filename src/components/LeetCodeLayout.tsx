@@ -196,7 +196,10 @@ export const LeetCodeLayout: React.FC = () => {
   });
   const [selectedCourseId, setSelectedCourseId] = useState<string>(() => {
     try {
-      return localStorage.getItem('learning_selected_course_id') || '';
+      const uPrefix = user?.id ? user.id : 'guest';
+      return localStorage.getItem(`learning_selected_course_id_${uPrefix}`)
+        || localStorage.getItem('learning_selected_course_id')
+        || '';
     } catch {
       return '';
     }
@@ -231,6 +234,7 @@ export const LeetCodeLayout: React.FC = () => {
   const handleSelectCourse = (courseId: string) => {
     setSelectedCourseId(courseId);
     try {
+      localStorage.setItem(`learning_selected_course_id_${userPrefix}`, courseId);
       localStorage.setItem('learning_selected_course_id', courseId);
     } catch (e) {
       console.warn('LocalStorage save failed:', e);
@@ -250,16 +254,26 @@ export const LeetCodeLayout: React.FC = () => {
           const validId = list[0].id;
           setSelectedCourseId(validId);
           try {
+            localStorage.setItem(`learning_selected_course_id_${userPrefix}`, validId);
             localStorage.setItem('learning_selected_course_id', validId);
           } catch (e) {
             console.warn('LocalStorage save failed:', e);
           }
         }
+      } else {
+        // User has no courses (e.g. deleted all courses)
+        setSelectedCourseId('');
+        try {
+          localStorage.removeItem(`learning_selected_course_id_${userPrefix}`);
+          localStorage.removeItem('learning_selected_course_id');
+        } catch (e) {
+          console.warn('LocalStorage cleanup failed:', e);
+        }
       }
     } catch (e) {
       console.warn('Failed to fetch courses in layout:', e);
     }
-  }, [selectedCourseId]);
+  }, [selectedCourseId, userPrefix]);
 
   const activeCourse = courses.find((c) => c.id === selectedCourseId) || courses[0];
 
@@ -342,7 +356,8 @@ export const LeetCodeLayout: React.FC = () => {
           list = [];
         }
       } else {
-        list = await api.getProblems({ track: 'ALGORITHMS' });
+        // If user has no courses or none selected, do not leak other users' course problems!
+        list = [];
       }
       setProblemsList(list || []);
     } catch (err) {
@@ -653,15 +668,17 @@ export const LeetCodeLayout: React.FC = () => {
 
   // Re-fetch stats, catalog, and current problem whenever user login/logout state changes
   useEffect(() => {
+    const uPrefix = user?.id ? user.id : 'guest';
+    const savedCourseId = localStorage.getItem(`learning_selected_course_id_${uPrefix}`) || '';
+    setSelectedCourseId(savedCourseId);
     fetchCourses();
     fetchUserStats();
+  }, [user?.id, fetchCourses]);
+
+  // Sync problem catalog whenever courses list or active course changes
+  useEffect(() => {
     fetchProblemsCatalog();
-    if (currentProblemId) {
-      loadProblemData(currentProblemId);
-    } else {
-      setIsLoading(false);
-    }
-  }, [user?.id]);
+  }, [courses, selectedCourseId, fetchProblemsCatalog]);
 
   // Switch to selected problem
   const handleSelectProblem = (id: string) => {

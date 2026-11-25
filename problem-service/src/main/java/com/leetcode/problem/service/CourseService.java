@@ -122,17 +122,40 @@ public class CourseService {
         return courseRepository.save(course);
     }
 
+    @Transactional
     public void deleteCourse(String id) {
         Course course = getCourseById(id);
+
+        // 1. Delete all problems directly linked to this course (cascades to testcases & submissions)
+        List<Problem> probsByCourse = problemRepository.findByCourseId(id);
+        for (Problem p : probsByCourse) {
+            problemService.deleteProblem(p.getId());
+        }
+
+        // 2. Also delete all problems and disk files for documents in this course
         List<CourseDocument> docs = courseDocumentRepository.findByCourseIdOrderByUploadedAtDesc(id);
         for (CourseDocument doc : docs) {
             List<Problem> probs = problemRepository.findByDocumentId(doc.getId());
             for (Problem p : probs) {
                 problemService.deleteProblem(p.getId());
             }
+            try {
+                Path dir = Paths.get(STORAGE_DIR, doc.getId());
+                if (Files.exists(dir)) {
+                    try (var s = Files.walk(dir)) {
+                        s.sorted(Comparator.reverseOrder())
+                         .map(Path::toFile)
+                         .forEach(File::delete);
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to delete disk storage for doc {}: {}", doc.getId(), e.getMessage());
+            }
         }
+
         courseDocumentRepository.deleteByCourseId(id);
         courseRepository.delete(course);
+        log.info("Successfully deleted course {} and all associated problems", id);
     }
 
     @Transactional(readOnly = true)

@@ -2,15 +2,18 @@ package com.leetcode.problem.service;
 
 import com.leetcode.problem.dto.RunCodeRequest;
 import com.leetcode.problem.dto.RunCodeResponse;
+import com.leetcode.problem.model.Course;
 import com.leetcode.problem.model.Difficulty;
 import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.model.Submission;
 import com.leetcode.problem.model.SubmissionStatus;
 import com.leetcode.problem.model.TestCase;
 import com.leetcode.problem.model.TrackType;
+import com.leetcode.problem.repository.CourseRepository;
 import com.leetcode.problem.repository.ProblemRepository;
 import com.leetcode.problem.repository.SubmissionRepository;
 import com.leetcode.problem.repository.TestCaseRepository;
+import com.leetcode.problem.security.SecurityUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,15 +27,18 @@ public class ProblemService {
     private final TestCaseRepository testCaseRepository;
     private final SubmissionRepository submissionRepository;
     private final CodeExecutionJudge codeExecutionJudge;
+    private final CourseRepository courseRepository;
 
     public ProblemService(ProblemRepository problemRepository,
                           TestCaseRepository testCaseRepository,
                           SubmissionRepository submissionRepository,
-                          CodeExecutionJudge codeExecutionJudge) {
+                          CodeExecutionJudge codeExecutionJudge,
+                          CourseRepository courseRepository) {
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
         this.submissionRepository = submissionRepository;
         this.codeExecutionJudge = codeExecutionJudge;
+        this.courseRepository = courseRepository;
     }
 
     @Transactional(readOnly = true)
@@ -47,6 +53,24 @@ public class ProblemService {
 
     @Transactional(readOnly = true)
     public List<Problem> getAllProblems(String difficulty, String tag, String search, String track, String courseId) {
+        String currentUserId = SecurityUtils.getCurrentUserId();
+        boolean isAuth = SecurityUtils.isAuthenticated();
+
+        // If a specific courseId was passed, verify user access
+        if (courseId != null && !courseId.isBlank()) {
+            if (isAuth) {
+                Optional<Course> courseOpt = courseRepository.findById(courseId);
+                if (courseOpt.isPresent()) {
+                    Course c = courseOpt.get();
+                    if (c.getUserId() != null && !c.getUserId().equals(currentUserId)) {
+                        return Collections.emptyList();
+                    }
+                } else {
+                    return Collections.emptyList();
+                }
+            }
+        }
+
         List<Problem> list;
         if (courseId != null && !courseId.isBlank() && track != null && !track.isBlank()) {
             TrackType trackType = parseTrack(track);
@@ -60,8 +84,29 @@ public class ProblemService {
             list = problemRepository.findAll();
         }
 
+        // Cross-account isolation:
+        // Filter out any problems that belong to another user's course!
+        final Set<String> allowedCourseIds;
+        if (courseId != null && !courseId.isBlank()) {
+            allowedCourseIds = Collections.singleton(courseId);
+        } else if (isAuth) {
+            List<Course> userCourses = courseRepository.findByUserIdOrderByCreatedAtDesc(currentUserId);
+            allowedCourseIds = userCourses.stream().map(Course::getId).collect(Collectors.toSet());
+        } else {
+            allowedCourseIds = Collections.emptySet();
+        }
+
         List<Problem> result = list.stream()
                 .filter(p -> {
+                    // Problem course ownership check:
+                    if (p.getCourseId() != null && !p.getCourseId().isBlank()) {
+                        if (!allowedCourseIds.contains(p.getCourseId())) {
+                            return false;
+                        }
+                    } else if (courseId != null && !courseId.isBlank()) {
+                        return false;
+                    }
+
                     if (track != null && !track.isBlank()) {
                         TrackType trackType = parseTrack(track);
                         if (trackType == TrackType.ALGORITHMS) {
@@ -69,9 +114,6 @@ public class ProblemService {
                         } else {
                             if (p.getTrack() != trackType) return false;
                         }
-                    }
-                    if (courseId != null && !courseId.isBlank()) {
-                        if (p.getCourseId() == null || !p.getCourseId().equals(courseId)) return false;
                     }
                     if (difficulty != null && !difficulty.isBlank()) {
                         if (p.getDifficulty() == null || !p.getDifficulty().name().equalsIgnoreCase(difficulty.trim())) {
@@ -107,14 +149,26 @@ public class ProblemService {
 
     @Transactional(readOnly = true)
     public List<Problem> getProblemsByTrack(String track) {
-        TrackType trackType = parseTrack(track);
-        List<Problem> list = problemRepository.findByTrack(trackType);
-        list.forEach(this::enrichProblemWithStats);
-        return list;
+        return getAllProblems(null, null, null, track, null);
     }
 
     @Transactional(readOnly = true)
     public List<Problem> getCourseProblems(String courseId, String track) {
+        if (courseId == null || courseId.isBlank()) {
+            return Collections.emptyList();
+        }
+        if (SecurityUtils.isAuthenticated()) {
+            String currentUserId = SecurityUtils.getCurrentUserId();
+            Optional<Course> courseOpt = courseRepository.findById(courseId);
+            if (courseOpt.isPresent()) {
+                Course c = courseOpt.get();
+                if (c.getUserId() != null && !c.getUserId().equals(currentUserId)) {
+                    return Collections.emptyList();
+                }
+            } else {
+                return Collections.emptyList();
+            }
+        }
         List<Problem> list = problemRepository.findByCourseId(courseId);
         if (track != null && !track.isBlank()) {
             TrackType trackType = parseTrack(track);
@@ -148,6 +202,16 @@ public class ProblemService {
     public Problem getProblemById(String id) {
         Problem problem = problemRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Problem not found with id: " + id));
+        if (problem.getCourseId() != null && SecurityUtils.isAuthenticated()) {
+            String currentUserId = SecurityUtils.getCurrentUserId();
+            Optional<Course> courseOpt = courseRepository.findById(problem.getCourseId());
+            if (courseOpt.isPresent()) {
+                Course c = courseOpt.get();
+                if (c.getUserId() != null && !c.getUserId().equals(currentUserId)) {
+                    throw new NoSuchElementException("Problem not found with id: " + id);
+                }
+            }
+        }
         enrichProblemWithStats(problem);
         return problem;
     }
