@@ -3,7 +3,6 @@ import {
   ChevronLeft,
   Play,
   CloudUpload,
-  Bell,
   LogOut,
   User as UserIcon,
 } from 'lucide-react';
@@ -187,35 +186,8 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
         </div>
       )}
 
-      {/* Right Section: Notifications & Profile / Auth */}
+      {/* Right Section: Profile / Auth */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', position: 'relative' }}>
-        <button
-          type="button"
-          title="Notifications"
-          style={{
-            background: 'none',
-            border: 'none',
-            color: '#6B6966',
-            cursor: 'pointer',
-            padding: '6px',
-            borderRadius: '6px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            transition: 'color 0.15s ease, background-color 0.15s ease',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.color = '#000000';
-            e.currentTarget.style.backgroundColor = '#F0EEEB';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.color = '#6B6966';
-            e.currentTarget.style.backgroundColor = 'transparent';
-          }}
-        >
-          <Bell size={16} />
-        </button>
-
         {isAuthenticated && user ? (
           <div style={{ position: 'relative' }}>
             {/* User Avatar (Cognition Black Monogram) */}
