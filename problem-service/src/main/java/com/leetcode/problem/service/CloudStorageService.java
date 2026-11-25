@@ -4,6 +4,7 @@ import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -74,8 +75,11 @@ public class CloudStorageService {
             this.initialized = true;
             log.info("CloudStorageService: Connected successfully to Backblaze B2 bucket '{}' at {}", bucketName, endpoint);
 
-            // Background task to sync existing local documents to B2
-            new Thread(this::syncExistingLocalDocuments, "b2-sync-thread").start();
+            // Background task to sync existing local documents and backup database to B2
+            new Thread(() -> {
+                syncExistingLocalDocuments();
+                backupDatabaseToCloud();
+            }, "b2-sync-thread").start();
 
         } catch (Exception e) {
             log.error("CloudStorageService: Failed to initialize S3 client for Backblaze B2: {}", e.getMessage(), e);
@@ -221,6 +225,40 @@ public class CloudStorageService {
             }
         } catch (Exception e) {
             log.warn("CloudStorageService: Sync process encountered an error: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Automatic recurring database backup to Backblaze B2 every 6 hours
+     */
+    @Scheduled(fixedDelay = 21600000, initialDelay = 60000)
+    public boolean backupDatabaseToCloud() {
+        if (!isConfigured()) {
+            return false;
+        }
+
+        try {
+            Path dbPath = Paths.get("./data/leetcode_db.mv.db");
+            if (!Files.exists(dbPath)) {
+                log.warn("CloudStorageService: Database file {} does not exist for backup", dbPath);
+                return false;
+            }
+
+            byte[] dbBytes = Files.readAllBytes(dbPath);
+            String timestamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
+                    .format(java.time.LocalDateTime.now());
+
+            String timestampedKey = "database_backups/leetcode_db_" + timestamp + ".mv.db";
+            String latestKey = "database_backups/leetcode_db_latest.mv.db";
+
+            uploadFile(latestKey, dbBytes, "application/octet-stream");
+            uploadFile(timestampedKey, dbBytes, "application/octet-stream");
+
+            log.info("CloudStorageService: Database backup successfully uploaded to B2 ({} and {})", latestKey, timestampedKey);
+            return true;
+        } catch (Exception e) {
+            log.error("CloudStorageService: Failed to backup database to B2: {}", e.getMessage(), e);
+            return false;
         }
     }
 }
