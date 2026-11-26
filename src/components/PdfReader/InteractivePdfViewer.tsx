@@ -989,13 +989,14 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             flex: 1,
             height: '100%',
             overflowY: 'auto',
-            overflowX: 'auto',
-            padding: '28px 24px 60px 24px',
+            overflowX: 'hidden',
+            padding: '28px 16px 60px 16px',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             gap: '24px',
             backgroundColor: isNightMode ? '#0F0F11' : '#EAE7E3',
+            scrollbarWidth: 'thin',
           }}
         >
           {viewMode === 'continuous' ? (
