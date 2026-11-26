@@ -209,8 +209,8 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
 
   // Calculate smart anchor coordinates beside selected text
   const getCoordinates = () => {
-    const cardWidth = 330;
-    const cardEstHeight = 330;
+    const cardWidth = 380;
+    const cardEstHeight = 420;
     const padding = 16;
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
@@ -221,20 +221,20 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
     if (position?.rect && position.rect.width > 0 && position.rect.top > 0) {
       const rect = position.rect;
       // Preferred: directly to the right of selected word
-      let targetX = rect.right + 12;
-      let targetY = rect.top - 6;
+      let targetX = rect.right + 14;
+      let targetY = rect.top - 10;
 
       // If overflows right edge, try to the left
       if (targetX + cardWidth > viewportW - padding) {
-        if (rect.left - cardWidth - 12 > padding) {
-          targetX = rect.left - cardWidth - 12;
+        if (rect.left - cardWidth - 14 > padding) {
+          targetX = rect.left - cardWidth - 14;
         } else {
           // If neither side has enough room, place directly below or above the selected text
           targetX = Math.max(padding, Math.min(viewportW - cardWidth - padding, rect.left));
-          if (rect.bottom + cardEstHeight + 12 < viewportH - padding) {
-            targetY = rect.bottom + 8;
+          if (rect.bottom + cardEstHeight + 14 < viewportH - padding) {
+            targetY = rect.bottom + 10;
           } else {
-            targetY = Math.max(padding, rect.top - cardEstHeight - 8);
+            targetY = Math.max(padding, rect.top - cardEstHeight - 10);
           }
         }
       }
@@ -242,8 +242,8 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
       baseX = targetX;
       baseY = targetY;
     } else if (position?.x && position?.y) {
-      baseX = position.x + 12;
-      baseY = position.y - 6;
+      baseX = position.x + 14;
+      baseY = position.y - 10;
     }
 
     // Clamp inside viewport
@@ -262,18 +262,19 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
         position: 'fixed',
         left: `${coords.left}px`,
         top: `${coords.top}px`,
-        width: '330px',
-        maxHeight: '420px',
+        width: '380px',
+        maxWidth: 'calc(100vw - 32px)',
+        maxHeight: '520px',
         zIndex: 100000,
         backgroundColor: '#121215',
         color: '#F4F4F5',
-        borderRadius: '10px',
+        borderRadius: '12px',
         border: '1px solid #27272A',
-        boxShadow: '0 20px 45px -8px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08)',
+        boxShadow: '0 25px 50px -10px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08)',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
-        backdropFilter: 'blur(16px)',
+        backdropFilter: 'blur(20px)',
         fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
         userSelect: isDragging ? 'none' : 'auto',
         animation: 'fadeIn 0.15s ease',
@@ -283,67 +284,69 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
       <div
         onMouseDown={handleMouseDown}
         style={{
-          padding: '10px 14px',
+          padding: '12px 14px',
           backgroundColor: '#18181D',
           borderBottom: '1px solid #27272A',
           display: 'flex',
-          alignItems: 'center',
+          alignItems: 'flex-start',
           justifyContent: 'space-between',
           cursor: isDragging ? 'grabbing' : 'grab',
           flexShrink: 0,
+          gap: '10px',
         }}
-        title="Drag card to reposition anywhere on screen"
+        title="Click and drag anywhere on this header to reposition the card"
       >
-        {/* Left: Sparkle Icon + Word Title */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-          <div
-            style={{
-              width: '20px',
-              height: '20px',
-              borderRadius: '4px',
-              backgroundColor: '#27272A',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Sparkles size={12} color="#FBBF24" />
-          </div>
-          <span
-            style={{
-              fontSize: '13px',
-              fontWeight: 700,
-              color: '#FFFFFF',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              letterSpacing: '-0.01em',
-            }}
-          >
-            {currentWord}
-          </span>
-          {explanation?.partOfSpeech && (
-            <span
+        {/* Left: Sparkle Icon + Word Title + POS Tag */}
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, gap: '3px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
+            <div
               style={{
-                fontSize: '10px',
-                color: '#38BDF8',
-                backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                border: '1px solid rgba(56, 189, 248, 0.25)',
-                padding: '1px 5px',
-                borderRadius: '3px',
-                fontWeight: 600,
-                textTransform: 'lowercase',
+                width: '22px',
+                height: '22px',
+                borderRadius: '5px',
+                backgroundColor: '#27272A',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
                 flexShrink: 0,
               }}
             >
-              {explanation.partOfSpeech}
+              <Sparkles size={13} color="#FBBF24" />
+            </div>
+            <span
+              style={{
+                fontSize: '14px',
+                fontWeight: 700,
+                color: '#FFFFFF',
+                wordBreak: 'break-word',
+                letterSpacing: '-0.01em',
+                lineHeight: 1.3,
+              }}
+            >
+              {currentWord}
             </span>
-          )}
+            {explanation?.partOfSpeech && (
+              <span
+                style={{
+                  fontSize: '10px',
+                  color: '#38BDF8',
+                  backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                  border: '1px solid rgba(56, 189, 248, 0.25)',
+                  padding: '1px 6px',
+                  borderRadius: '3px',
+                  fontWeight: 600,
+                  textTransform: 'lowercase',
+                  flexShrink: 0,
+                }}
+              >
+                {explanation.partOfSpeech}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Right: Actions (Speaker, Copy, Highlight, Close) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, marginLeft: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, marginTop: '2px' }}>
           <button
             type="button"
             onClick={handleSpeak}
@@ -351,7 +354,7 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
               background: 'none',
               border: 'none',
               color: isSpeaking ? '#FBBF24' : '#A1A1AA',
-              padding: '4px',
+              padding: '5px',
               cursor: 'pointer',
               borderRadius: '4px',
               display: 'flex',
@@ -359,11 +362,11 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
               justifyContent: 'center',
               transition: 'all 0.12s',
             }}
-            title="Pronounce word"
+            title="Pronounce word (Speech)"
             onMouseEnter={(e) => (e.currentTarget.style.color = '#FFFFFF')}
             onMouseLeave={(e) => (e.currentTarget.style.color = isSpeaking ? '#FBBF24' : '#A1A1AA')}
           >
-            <Volume2 size={13} />
+            <Volume2 size={14} />
           </button>
 
           <button
@@ -374,7 +377,7 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
               background: 'none',
               border: 'none',
               color: copied ? '#10B981' : '#A1A1AA',
-              padding: '4px',
+              padding: '5px',
               cursor: explanation ? 'pointer' : 'default',
               borderRadius: '4px',
               display: 'flex',
@@ -382,7 +385,7 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
               justifyContent: 'center',
               transition: 'all 0.12s',
             }}
-            title="Copy definition"
+            title="Copy definition to clipboard"
             onMouseEnter={(e) => {
               if (explanation) e.currentTarget.style.color = '#FFFFFF';
             }}
@@ -390,7 +393,7 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
               if (!copied) e.currentTarget.style.color = '#A1A1AA';
             }}
           >
-            {copied ? <Check size={13} color="#10B981" /> : <Copy size={13} />}
+            {copied ? <Check size={14} color="#10B981" /> : <Copy size={14} />}
           </button>
 
           {onHighlight && (
@@ -401,7 +404,7 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
                 background: 'none',
                 border: 'none',
                 color: highlightSaved ? '#FBBF24' : '#A1A1AA',
-                padding: '4px',
+                padding: '5px',
                 cursor: 'pointer',
                 borderRadius: '4px',
                 display: 'flex',
@@ -409,11 +412,11 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
                 justifyContent: 'center',
                 transition: 'all 0.12s',
               }}
-              title={highlightSaved ? 'Highlighted in PDF!' : 'Highlight this word in PDF'}
+              title={highlightSaved ? 'Saved to PDF Highlights!' : 'Highlight this word in PDF'}
               onMouseEnter={(e) => (e.currentTarget.style.color = '#FBBF24')}
               onMouseLeave={(e) => (e.currentTarget.style.color = highlightSaved ? '#FBBF24' : '#A1A1AA')}
             >
-              <Bookmark size={13} fill={highlightSaved ? '#FBBF24' : 'none'} />
+              <Bookmark size={14} fill={highlightSaved ? '#FBBF24' : 'none'} />
             </button>
           )}
 
@@ -424,7 +427,7 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
               background: 'none',
               border: 'none',
               color: '#A1A1AA',
-              padding: '4px',
+              padding: '5px',
               cursor: 'pointer',
               borderRadius: '4px',
               display: 'flex',
@@ -436,21 +439,24 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
             onMouseEnter={(e) => (e.currentTarget.style.color = '#FFFFFF')}
             onMouseLeave={(e) => (e.currentTarget.style.color = '#A1A1AA')}
           >
-            <X size={14} />
+            <X size={15} />
           </button>
         </div>
       </div>
 
-      {/* 2. CARD CONTENT AREA (Scrollable) */}
+      {/* 2. CARD CONTENT AREA (Scrollable, Clean fitting) */}
       <div
         style={{
-          padding: '12px 14px',
+          padding: '14px 16px',
           overflowY: 'auto',
           flex: 1,
           display: 'flex',
           flexDirection: 'column',
-          gap: '10px',
-          maxHeight: '320px',
+          gap: '12px',
+          maxHeight: '390px',
+          wordBreak: 'break-word',
+          scrollbarWidth: 'thin',
+          scrollbarColor: '#3F3F46 transparent',
         }}
       >
         {isLoading ? (
@@ -460,23 +466,23 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: '24px 10px',
-              gap: '10px',
+              padding: '30px 10px',
+              gap: '12px',
             }}
           >
-            <Loader2 size={20} className="animate-spin" color="#FBBF24" />
-            <span style={{ fontSize: '11px', color: '#A1A1AA', fontWeight: 500 }}>
-              Generating concise meaning for <strong style={{ color: '#FFFFFF' }}>"{currentWord}"</strong>...
+            <Loader2 size={22} className="animate-spin" color="#FBBF24" />
+            <span style={{ fontSize: '12px', color: '#A1A1AA', fontWeight: 500, textAlign: 'center' }}>
+              Defining <strong style={{ color: '#FFFFFF' }}>"{currentWord}"</strong> in context...
             </span>
           </div>
         ) : error ? (
           <div
             style={{
-              padding: '12px',
-              borderRadius: '6px',
+              padding: '12px 14px',
+              borderRadius: '8px',
               backgroundColor: 'rgba(239, 68, 68, 0.1)',
               border: '1px solid rgba(239, 68, 68, 0.25)',
-              fontSize: '11.5px',
+              fontSize: '12px',
               color: '#F87171',
               lineHeight: 1.5,
             }}
@@ -486,7 +492,7 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
               type="button"
               onClick={() => fetchDefinition(currentWord)}
               style={{
-                marginTop: '6px',
+                marginTop: '8px',
                 display: 'block',
                 background: 'none',
                 border: 'none',
@@ -506,40 +512,41 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
             {/* Short Definition (Plain English, High Contrast) */}
             <div
               style={{
-                fontSize: '12.5px',
-                lineHeight: '1.55',
+                fontSize: '13px',
+                lineHeight: '1.6',
                 color: '#F4F4F5',
                 fontWeight: 500,
+                letterSpacing: '-0.01em',
               }}
             >
               {explanation.shortDefinition}
             </div>
 
-            {/* Intuition / Engineering Context (Lightbulb Callout) */}
+            {/* Intuition / Engineering Context (Warm Amber Box) */}
             {explanation.engineeringContext && (
               <div
                 style={{
-                  backgroundColor: '#18181D',
-                  border: '1px solid #27272A',
-                  borderRadius: '6px',
-                  padding: '8px 10px',
+                  backgroundColor: 'rgba(251, 191, 36, 0.08)',
+                  border: '1px solid rgba(251, 191, 36, 0.22)',
+                  borderRadius: '8px',
+                  padding: '10px 12px',
                   display: 'flex',
-                  gap: '8px',
+                  gap: '9px',
                   alignItems: 'flex-start',
                 }}
               >
                 <div style={{ marginTop: '2px', flexShrink: 0 }}>
-                  <Lightbulb size={12} color="#FBBF24" />
+                  <Lightbulb size={14} color="#FBBF24" />
                 </div>
                 <div
                   style={{
-                    fontSize: '11.5px',
-                    color: '#D4D4D8',
-                    lineHeight: '1.5',
+                    fontSize: '12px',
+                    color: '#E4D8B8',
+                    lineHeight: '1.55',
                   }}
                 >
-                  <strong style={{ color: '#FBBF24', fontWeight: 600, display: 'block', marginBottom: '2px' }}>
-                    Systems Intuition:
+                  <strong style={{ color: '#FBBF24', fontWeight: 600, display: 'block', marginBottom: '3px' }}>
+                    Systems Intuition
                   </strong>
                   {explanation.engineeringContext}
                 </div>
@@ -552,19 +559,20 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
                 style={{
                   backgroundColor: '#09090B',
                   border: '1px solid #27272A',
-                  borderRadius: '6px',
-                  padding: '8px 10px',
-                  fontSize: '11px',
+                  borderRadius: '8px',
+                  padding: '10px 12px',
+                  fontSize: '11.5px',
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  color: '#A1A1AA',
-                  lineHeight: '1.45',
-                  overflowX: 'auto',
+                  color: '#CBD5E1',
+                  lineHeight: '1.5',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
                 }}
               >
-                <span style={{ color: '#71717A', display: 'block', marginBottom: '3px', fontWeight: 600 }}>
-                  Example:
+                <span style={{ color: '#71717A', display: 'block', marginBottom: '4px', fontWeight: 600 }}>
+                  Example / Usage:
                 </span>
-                <span style={{ color: '#E4E4E7' }}>{explanation.example}</span>
+                <span style={{ color: '#E2E8F0' }}>{explanation.example}</span>
               </div>
             )}
 
@@ -578,33 +586,35 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
                     background: 'none',
                     border: 'none',
                     color: '#94A3B8',
-                    padding: '2px 0',
-                    fontSize: '11px',
+                    padding: '3px 0',
+                    fontSize: '11.5px',
                     fontWeight: 600,
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '4px',
+                    transition: 'color 0.12s',
                   }}
                   onMouseEnter={(e) => (e.currentTarget.style.color = '#FFFFFF')}
                   onMouseLeave={(e) => (e.currentTarget.style.color = '#94A3B8')}
                 >
-                  <span>{showDetailed ? 'Hide deep dive' : 'Deep dive explanation'}</span>
-                  {showDetailed ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                  <span>{showDetailed ? 'Hide deep dive breakdown' : 'Deep dive breakdown'}</span>
+                  {showDetailed ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                 </button>
 
                 {showDetailed && (
                   <div
                     style={{
                       marginTop: '6px',
-                      padding: '8px 10px',
+                      padding: '10px 12px',
                       backgroundColor: '#18181D',
                       border: '1px solid #27272A',
-                      borderRadius: '6px',
-                      fontSize: '11.5px',
+                      borderRadius: '8px',
+                      fontSize: '12px',
                       color: '#D4D4D8',
-                      lineHeight: '1.55',
+                      lineHeight: '1.6',
                       whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
                     }}
                   >
                     {explanation.detailedExplanation}
@@ -616,10 +626,10 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
             {/* Clickable Related Terms Chips */}
             {explanation.relatedTerms && explanation.relatedTerms.length > 0 && (
               <div style={{ marginTop: '2px' }}>
-                <span style={{ fontSize: '10px', color: '#71717A', fontWeight: 600, display: 'block', marginBottom: '5px' }}>
+                <span style={{ fontSize: '10.5px', color: '#71717A', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
                   Related Concepts:
                 </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
                   {explanation.relatedTerms.map((term, i) => (
                     <button
                       key={i}
@@ -628,12 +638,13 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
                       style={{
                         backgroundColor: '#18181D',
                         border: '1px solid #27272A',
-                        borderRadius: '4px',
-                        padding: '2px 7px',
-                        fontSize: '10.5px',
+                        borderRadius: '5px',
+                        padding: '3px 8px',
+                        fontSize: '11px',
                         color: '#D4D4D8',
                         cursor: 'pointer',
                         transition: 'all 0.12s',
+                        wordBreak: 'break-word',
                       }}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.backgroundColor = '#27272A';
@@ -661,16 +672,16 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
       <form
         onSubmit={handleSearchSubmit}
         style={{
-          padding: '8px 12px',
+          padding: '9px 14px',
           backgroundColor: '#141418',
           borderTop: '1px solid #222226',
           display: 'flex',
           alignItems: 'center',
-          gap: '6px',
+          gap: '8px',
           flexShrink: 0,
         }}
       >
-        <Search size={12} color="#71717A" />
+        <Search size={13} color="#71717A" />
         <input
           type="text"
           value={searchInput}
@@ -681,7 +692,7 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
             backgroundColor: 'transparent',
             border: 'none',
             color: '#F4F4F5',
-            fontSize: '11px',
+            fontSize: '11.5px',
             outline: 'none',
             fontFamily: 'inherit',
           }}
@@ -692,9 +703,9 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
             style={{
               backgroundColor: '#27272A',
               border: '1px solid #3F3F46',
-              borderRadius: '3px',
-              padding: '2px 6px',
-              fontSize: '10px',
+              borderRadius: '4px',
+              padding: '3px 8px',
+              fontSize: '10.5px',
               fontWeight: 600,
               color: '#FFFFFF',
               cursor: 'pointer',

@@ -311,22 +311,22 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
         style={{
           width: isFullscreen ? '100vw' : '96vw',
           height: isFullscreen ? '100vh' : '96vh',
-          backgroundColor: '#FFFFFF',
+          backgroundColor: '#0E0E11',
           borderRadius: isFullscreen ? '0' : '8px',
-          border: isFullscreen ? 'none' : '1px solid #DCDAD6',
+          border: isFullscreen ? 'none' : '1px solid #27272A',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          boxShadow: isFullscreen ? 'none' : '0 25px 50px rgba(0, 0, 0, 0.25)',
+          boxShadow: isFullscreen ? 'none' : '0 25px 60px rgba(0, 0, 0, 0.7)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header (Coursera Style) */}
+        {/* Modal Header (Dark Mode) */}
         <div
           style={{
-            padding: '14px 20px',
-            backgroundColor: '#FFFFFF',
-            borderBottom: '1px solid #E2E8F0',
+            padding: '12px 20px',
+            backgroundColor: '#141418',
+            borderBottom: '1px solid #232328',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -341,15 +341,15 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 width: '34px',
                 height: '34px',
                 borderRadius: '6px',
-                backgroundColor: '#FEF2F2',
-                border: '1px solid #FEE2E2',
+                backgroundColor: '#271717',
+                border: '1px solid #451D1D',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexShrink: 0,
               }}
             >
-              <FileText size={18} color="#DC2626" />
+              <FileText size={18} color="#F87171" />
             </div>
 
             <div style={{ minWidth: 0 }}>
@@ -357,18 +357,20 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 style={{
                   fontSize: '15px',
                   fontWeight: 700,
-                  color: '#0F172A',
+                  color: '#F4F4F5',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   maxWidth: '480px',
+                  letterSpacing: '-0.01em',
                 }}
+                title={document.title}
               >
                 {document.title}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
                 {courseTitle && (
-                  <span style={{ fontSize: '11px', color: '#64748B' }}>
+                  <span style={{ fontSize: '11px', color: '#94A3B8' }}>
                     {courseTitle}
                   </span>
                 )}
@@ -376,9 +378,9 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                   <span
                     style={{
                       fontSize: '10px',
-                      color: '#191919',
-                      backgroundColor: '#F7F6F5',
-                      border: '1px solid #E3E1DE',
+                      color: '#D4D4D8',
+                      backgroundColor: '#1E1E24',
+                      border: '1px solid #2E2E38',
                       padding: '1px 6px',
                       borderRadius: '3px',
                       fontWeight: 600,
@@ -388,7 +390,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                   </span>
                 )}
                 {formattedSize && (
-                  <span style={{ fontSize: '10px', color: '#6B6966' }}>
+                  <span style={{ fontSize: '10px', color: '#71717A' }}>
                     • {formattedSize}
                   </span>
                 )}
@@ -400,10 +402,10 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
           <div
             style={{
               display: 'flex',
-              backgroundColor: '#F7F6F5',
+              backgroundColor: '#1C1C22',
               padding: '3px',
               borderRadius: '6px',
-              border: '1px solid #E3E1DE',
+              border: '1px solid #2A2A33',
             }}
           >
             <button
@@ -412,8 +414,8 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 setActiveTab('pdf');
               }}
               style={{
-                backgroundColor: activeTab === 'pdf' ? '#FFFFFF' : 'transparent',
-                color: activeTab === 'pdf' ? '#000000' : '#6B6966',
+                backgroundColor: activeTab === 'pdf' ? '#2A2A36' : 'transparent',
+                color: activeTab === 'pdf' ? '#FFFFFF' : '#94A3B8',
                 border: 'none',
                 borderRadius: '4px',
                 padding: '6px 12px',
@@ -423,11 +425,11 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                boxShadow: activeTab === 'pdf' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                boxShadow: activeTab === 'pdf' ? '0 1px 3px rgba(0,0,0,0.4)' : 'none',
                 transition: 'all 0.15s ease',
               }}
             >
-              <BookOpen size={13} color={activeTab === 'pdf' ? '#000000' : '#6B6966'} />
+              <BookOpen size={13} color={activeTab === 'pdf' ? '#FFFFFF' : '#94A3B8'} />
               <span>PDF Viewer</span>
             </button>
 
@@ -438,8 +440,8 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 setIsSplitView(false);
               }}
               style={{
-                backgroundColor: activeTab === 'whiteboard' ? '#FFFFFF' : 'transparent',
-                color: activeTab === 'whiteboard' ? '#000000' : '#6B6966',
+                backgroundColor: activeTab === 'whiteboard' ? '#2A2A36' : 'transparent',
+                color: activeTab === 'whiteboard' ? '#FFFFFF' : '#94A3B8',
                 border: 'none',
                 borderRadius: '4px',
                 padding: '6px 12px',
@@ -449,12 +451,12 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                boxShadow: activeTab === 'whiteboard' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                boxShadow: activeTab === 'whiteboard' ? '0 1px 3px rgba(0,0,0,0.4)' : 'none',
                 transition: 'all 0.15s ease',
               }}
               title="Dedicated infinite whiteboard for this PDF with Night Mode"
             >
-              <PenTool size={13} color={activeTab === 'whiteboard' ? '#000000' : '#6B6966'} />
+              <PenTool size={13} color={activeTab === 'whiteboard' ? '#FFFFFF' : '#94A3B8'} />
               <span>Whiteboard</span>
             </button>
 
@@ -465,8 +467,8 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 setIsSplitView(false);
               }}
               style={{
-                backgroundColor: activeTab === 'text' ? '#FFFFFF' : 'transparent',
-                color: activeTab === 'text' ? '#000000' : '#6B6966',
+                backgroundColor: activeTab === 'text' ? '#2A2A36' : 'transparent',
+                color: activeTab === 'text' ? '#FFFFFF' : '#94A3B8',
                 border: 'none',
                 borderRadius: '4px',
                 padding: '6px 12px',
@@ -476,40 +478,40 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                boxShadow: activeTab === 'text' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                boxShadow: activeTab === 'text' ? '0 1px 3px rgba(0,0,0,0.4)' : 'none',
                 transition: 'all 0.15s ease',
               }}
             >
-              <FileCode size={13} color={activeTab === 'text' ? '#000000' : '#6B6966'} />
+              <FileCode size={13} color={activeTab === 'text' ? '#FFFFFF' : '#94A3B8'} />
               <span>Study Notes</span>
             </button>
           </div>
 
-          {/* Right actions: View mode, AI Glossary, Download, Open New Tab, Close */}
+          {/* Right actions: View mode, AI Glossary, Split View, Fullscreen, Download, Open New Tab, Close */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
             {activeTab === 'pdf' && blobUrl && !fetchError && (
               <div
                 style={{
                   display: 'flex',
-                  backgroundColor: '#F7F6F5',
+                  backgroundColor: '#1C1C22',
                   padding: '2px',
                   borderRadius: '4px',
-                  border: '1px solid #E3E1DE',
+                  border: '1px solid #2A2A33',
                 }}
               >
                 <button
                   type="button"
                   onClick={() => setPdfViewerMode('interactive')}
                   style={{
-                    backgroundColor: pdfViewerMode === 'interactive' ? '#FFFFFF' : 'transparent',
-                    color: pdfViewerMode === 'interactive' ? '#000000' : '#6B6966',
+                    backgroundColor: pdfViewerMode === 'interactive' ? '#2A2A36' : 'transparent',
+                    color: pdfViewerMode === 'interactive' ? '#FFFFFF' : '#94A3B8',
                     border: 'none',
                     borderRadius: '3px',
                     padding: '4px 8px',
                     fontSize: '11px',
                     fontWeight: 600,
                     cursor: 'pointer',
-                    boxShadow: pdfViewerMode === 'interactive' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                    boxShadow: pdfViewerMode === 'interactive' ? '0 1px 2px rgba(0,0,0,0.4)' : 'none',
                   }}
                   title="Interactive text selection mode - double-click or drag on any word to get instant meaning"
                 >
@@ -519,15 +521,15 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                   type="button"
                   onClick={() => setPdfViewerMode('native')}
                   style={{
-                    backgroundColor: pdfViewerMode === 'native' ? '#FFFFFF' : 'transparent',
-                    color: pdfViewerMode === 'native' ? '#000000' : '#6B6966',
+                    backgroundColor: pdfViewerMode === 'native' ? '#2A2A36' : 'transparent',
+                    color: pdfViewerMode === 'native' ? '#FFFFFF' : '#94A3B8',
                     border: 'none',
                     borderRadius: '3px',
                     padding: '4px 8px',
                     fontSize: '11px',
                     fontWeight: 600,
                     cursor: 'pointer',
-                    boxShadow: pdfViewerMode === 'native' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                    boxShadow: pdfViewerMode === 'native' ? '0 1px 2px rgba(0,0,0,0.4)' : 'none',
                   }}
                   title="Browser native PDF plugin view"
                 >
@@ -549,10 +551,10 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 }
               }}
               style={{
-                backgroundColor: floatingCard ? '#18181D' : '#FFFFFF',
-                color: floatingCard ? '#FFFFFF' : '#191919',
+                backgroundColor: floatingCard ? '#282834' : '#1C1C22',
+                color: floatingCard ? '#FBBF24' : '#E2E8F0',
                 border: '1px solid',
-                borderColor: floatingCard ? '#27272A' : '#E3E1DE',
+                borderColor: floatingCard ? '#FBBF24' : '#2A2A33',
                 borderRadius: '4px',
                 padding: '6px 12px',
                 fontSize: '12px',
@@ -565,7 +567,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               }}
               title="Toggle AI Technical Meaning Card (Dark Mode)"
             >
-              <Sparkles size={14} color={floatingCard ? '#FBBF24' : '#000000'} />
+              <Sparkles size={14} color={floatingCard ? '#FBBF24' : '#94A3B8'} />
               <span>AI Meaning</span>
             </button>
 
@@ -581,10 +583,10 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 }
               }}
               style={{
-                backgroundColor: isSplitView ? '#F0EEEB' : '#FFFFFF',
-                color: '#191919',
+                backgroundColor: isSplitView ? '#2563EB' : '#1C1C22',
+                color: isSplitView ? '#FFFFFF' : '#E2E8F0',
                 border: '1px solid',
-                borderColor: isSplitView ? '#191919' : '#E3E1DE',
+                borderColor: isSplitView ? '#3B82F6' : '#2A2A33',
                 borderRadius: '4px',
                 padding: '6px 11px',
                 fontSize: '12px',
@@ -597,7 +599,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               }}
               title={isSplitView ? 'Exit Split View (Show full PDF)' : 'Split View: Read PDF and sketch on Whiteboard side-by-side'}
             >
-              <Columns size={14} color={isSplitView ? '#000000' : '#6B6966'} />
+              <Columns size={14} color={isSplitView ? '#FFFFFF' : '#94A3B8'} />
               <span>{isSplitView ? 'Exit Split' : 'Split View'}</span>
             </button>
 
@@ -605,10 +607,10 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               type="button"
               onClick={() => setIsFullscreen(!isFullscreen)}
               style={{
-                backgroundColor: isFullscreen ? '#F0EEEB' : '#FFFFFF',
-                color: '#191919',
+                backgroundColor: isFullscreen ? '#2A2A36' : '#1C1C22',
+                color: isFullscreen ? '#FFFFFF' : '#E2E8F0',
                 border: '1px solid',
-                borderColor: isFullscreen ? '#191919' : '#E3E1DE',
+                borderColor: isFullscreen ? '#3F3F4E' : '#2A2A33',
                 borderRadius: '4px',
                 padding: '6px 11px',
                 fontSize: '12px',
@@ -621,7 +623,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               }}
               title={isFullscreen ? 'Exit Fullscreen Reading Mode (F / Esc)' : 'Enter Edge-to-Edge Fullscreen Reading Mode (F)'}
             >
-              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              {isFullscreen ? <Minimize2 size={14} color="#FFFFFF" /> : <Maximize2 size={14} color="#94A3B8" />}
               <span>{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
             </button>
 
@@ -629,9 +631,9 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               href={downloadUrl}
               download={document.filename || `${document.title}.pdf`}
               style={{
-                backgroundColor: '#000000',
+                backgroundColor: '#27272A',
                 color: '#FFFFFF',
-                border: '1px solid #000000',
+                border: '1px solid #3F3F46',
                 borderRadius: '4px',
                 padding: '6px 14px',
                 fontSize: '12px',
@@ -645,8 +647,8 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 transition: 'background-color 0.15s',
               }}
               title="Download original PDF file"
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#262626')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#000000')}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#3F3F46')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#27272A')}
             >
               <Download size={14} />
               <span>Download</span>
@@ -656,9 +658,9 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               type="button"
               onClick={() => window.open(blobUrl || fileUrl, '_blank')}
               style={{
-                backgroundColor: '#FFFFFF',
-                color: '#1E293B',
-                border: '1px solid #CBD5E1',
+                backgroundColor: '#1C1C22',
+                color: '#E2E8F0',
+                border: '1px solid #2A2A33',
                 borderRadius: '4px',
                 padding: '6px 12px',
                 fontSize: '12px',
@@ -667,10 +669,11 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '5px',
+                transition: 'background-color 0.15s',
               }}
               title="Open in new browser tab / window"
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F8FAFC')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FFFFFF')}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#2A2A36')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#1C1C22')}
             >
               <ExternalLink size={14} />
               <span>New Tab</span>
@@ -681,7 +684,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               onClick={onClose}
               style={{
                 backgroundColor: 'transparent',
-                color: '#64748B',
+                color: '#94A3B8',
                 border: 'none',
                 borderRadius: '4px',
                 padding: '6px',
@@ -690,10 +693,17 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginLeft: '4px',
+                transition: 'all 0.15s',
               }}
               title="Close viewer (Esc)"
-              onMouseEnter={(e) => (e.currentTarget.style.color = '#0F172A')}
-              onMouseLeave={(e) => (e.currentTarget.style.color = '#64748B')}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.color = '#FFFFFF';
+                e.currentTarget.style.backgroundColor = '#2A2A36';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.color = '#94A3B8';
+                e.currentTarget.style.backgroundColor = 'transparent';
+              }}
             >
               <X size={18} />
             </button>
@@ -706,7 +716,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             flex: 1,
             width: '100%',
             height: '100%',
-            backgroundColor: '#F8FAFC',
+            backgroundColor: '#0E0E11',
             position: 'relative',
             display: 'flex',
             flexDirection: 'row',
@@ -849,9 +859,9 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        backgroundColor: isDraggingSplit ? '#E2E8F0' : '#F1F5F9',
-                        borderLeft: '1px solid #CBD5E1',
-                        borderRight: '1px solid #CBD5E1',
+                        backgroundColor: isDraggingSplit ? '#27272A' : '#18181D',
+                        borderLeft: '1px solid #27272A',
+                        borderRight: '1px solid #27272A',
                         zIndex: 20,
                         position: 'relative',
                         flexShrink: 0,
@@ -864,7 +874,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                           width: '4px',
                           height: '32px',
                           borderRadius: '2px',
-                          backgroundColor: isDraggingSplit ? '#2563EB' : '#94A3B8',
+                          backgroundColor: isDraggingSplit ? '#3B82F6' : '#52525B',
                           transition: 'background-color 0.15s ease',
                         }}
                       />
@@ -972,8 +982,8 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               <div
                 style={{
                   padding: '10px 20px',
-                  backgroundColor: '#FFFFFF',
-                  borderBottom: '1px solid #E2E8F0',
+                  backgroundColor: '#141418',
+                  borderBottom: '1px solid #232328',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -981,7 +991,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, maxWidth: '380px' }}>
-                  <Search size={14} color="#64748B" />
+                  <Search size={14} color="#94A3B8" />
                   <input
                     type="text"
                     value={searchQuery}
@@ -989,12 +999,12 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                     placeholder="Search within document notes..."
                     style={{
                       width: '100%',
-                      backgroundColor: '#F1F5F9',
-                      border: '1px solid #CBD5E1',
+                      backgroundColor: '#1C1C22',
+                      border: '1px solid #2A2A33',
                       borderRadius: '4px',
                       padding: '5px 10px',
                       fontSize: '12px',
-                      color: '#1E293B',
+                      color: '#F4F4F5',
                       outline: 'none',
                     }}
                   />
@@ -1005,7 +1015,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                       style={{
                         background: 'none',
                         border: 'none',
-                        color: '#64748B',
+                        color: '#94A3B8',
                         cursor: 'pointer',
                         padding: '2px',
                       }}
@@ -1016,7 +1026,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <span style={{ fontSize: '11px', color: '#64748B' }}>
+                  <span style={{ fontSize: '11px', color: '#94A3B8' }}>
                     {document.extractedText ? `${document.extractedText.length.toLocaleString()} characters` : '0 characters'}
                   </span>
 
@@ -1024,10 +1034,10 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                     type="button"
                     onClick={handleCopyText}
                     style={{
-                      backgroundColor: '#FFFFFF',
-                      border: '1px solid #CBD5E1',
+                      backgroundColor: '#1C1C22',
+                      border: '1px solid #2A2A33',
                       borderRadius: '4px',
-                      color: '#1E293B',
+                      color: '#E2E8F0',
                       padding: '5px 12px',
                       fontSize: '12px',
                       fontWeight: 600,
@@ -1037,10 +1047,10 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                       gap: '5px',
                     }}
                     title="Copy document text to clipboard"
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F8FAFC')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FFFFFF')}
+                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#2A2A36')}
+                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#1C1C22')}
                   >
-                    {copied ? <Check size={13} color="#059669" /> : <Copy size={13} />}
+                    {copied ? <Check size={13} color="#10B981" /> : <Copy size={13} />}
                     <span>{copied ? 'Copied!' : 'Copy Notes'}</span>
                   </button>
                 </div>
