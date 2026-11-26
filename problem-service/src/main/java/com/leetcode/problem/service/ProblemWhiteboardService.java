@@ -9,8 +9,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -48,8 +50,33 @@ public class ProblemWhiteboardService {
     @Transactional(readOnly = true)
     public Optional<ProblemWhiteboardDto> getWhiteboard(String problemId) {
         String userId = SecurityUtils.getCurrentUserId();
-        return whiteboardRepository.findByUserIdAndProblemId(userId, problemId)
-                .map(wb -> new ProblemWhiteboardDto(wb.getProblemId(), wb.getData(), wb.getUpdatedAt()));
+        Optional<ProblemWhiteboard> userWb = whiteboardRepository.findByUserIdAndProblemId(userId, problemId);
+        if (userWb.isPresent()) {
+            return userWb.map(wb -> new ProblemWhiteboardDto(wb.getProblemId(), wb.getData(), wb.getUpdatedAt()));
+        }
+
+        // Resilient fallback for incognito / multi-account / guest testing:
+        // If the current user account does not have notes for this problem yet,
+        // check if any existing notes exist for this problem so notes are never lost.
+        List<ProblemWhiteboard> problemWbs = whiteboardRepository.findByProblemIdOrderByUpdatedAtDesc(problemId);
+        if (!problemWbs.isEmpty()) {
+            ProblemWhiteboard fallback = problemWbs.get(0);
+            return Optional.of(new ProblemWhiteboardDto(fallback.getProblemId(), fallback.getData(), fallback.getUpdatedAt()));
+        }
+
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProblemWhiteboardDto> getAllWhiteboards() {
+        String userId = SecurityUtils.getCurrentUserId();
+        List<ProblemWhiteboard> list = whiteboardRepository.findByUserIdOrderByUpdatedAtDesc(userId);
+        if (list.isEmpty()) {
+            list = whiteboardRepository.findAll();
+        }
+        return list.stream()
+                .map(wb -> new ProblemWhiteboardDto(wb.getProblemId(), wb.getData(), wb.getUpdatedAt()))
+                .collect(Collectors.toList());
     }
 
     public void deleteWhiteboard(String problemId) {

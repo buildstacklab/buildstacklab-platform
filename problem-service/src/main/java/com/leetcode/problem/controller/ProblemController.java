@@ -150,6 +150,11 @@ public class ProblemController {
                 .orElse(ResponseEntity.noContent().build());
     }
 
+    @GetMapping("/whiteboard/all")
+    public ResponseEntity<List<ProblemWhiteboardDto>> getAllWhiteboards() {
+        return ResponseEntity.ok(problemWhiteboardService.getAllWhiteboards());
+    }
+
     @DeleteMapping("/{id}/whiteboard")
     public ResponseEntity<Void> deleteWhiteboard(@PathVariable String id) {
         problemWhiteboardService.deleteWhiteboard(id);

@@ -17,8 +17,9 @@ import {
   ZoomOut,
   ArrowUpToLine,
   Maximize2,
+  FileEdit,
 } from 'lucide-react';
-import api, { ProblemDto } from '../../services/api';
+import api, { ProblemDto, WhiteboardDto } from '../../services/api';
 
 export interface StrokePoint {
   x: number;
@@ -33,8 +34,15 @@ export interface Stroke {
   isEraser?: boolean;
 }
 
+interface WhiteboardStoragePayload {
+  strokes: Stroke[];
+  pan?: { x: number; y: number };
+  zoom?: number;
+}
+
 interface ProblemWhiteboardProps {
   problem?: ProblemDto | null;
+  onSelectProblem?: (problemId: string) => void;
 }
 
 const COLORS = [
@@ -104,9 +112,27 @@ function doesStrokeIntersectCircle(stroke: Stroke, cx: number, cy: number, radiu
   return false;
 }
 
-export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem }) => {
+// Helper: parse both legacy Stroke[] array and new { strokes, pan, zoom } format
+function parseWhiteboardPayload(raw: string): WhiteboardStoragePayload {
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return { strokes: parsed };
+    }
+    if (parsed && Array.isArray(parsed.strokes)) {
+      return parsed;
+    }
+  } catch (e) {
+    console.warn('Failed to parse whiteboard data:', e);
+  }
+  return { strokes: [] };
+}
+
+export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem, onSelectProblem }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const baseCanvasRef = useRef<HTMLCanvasElement>(null); // Layer 1: Base static canvas (grid + committed strokes)
+  const liveCanvasRef = useRef<HTMLCanvasElement>(null); // Layer 2: Live stroke overlay canvas (120fps incremental draw)
+  const cursorIndicatorRef = useRef<HTMLDivElement>(null); // Direct DOM cursor (0 React re-renders)
 
   // Drawing tools state
   const [activeTool, setActiveTool] = useState<'pen' | 'highlighter' | 'eraser' | 'pan'>('pen');
@@ -144,11 +170,6 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
   const gestureStartStrokesRef = useRef<Stroke[] | null>(null);
   const hasErasedInGestureRef = useRef<boolean>(false);
   const lastPointerPosRef = useRef<StrokePoint | null>(null);
-  const rafIdRef = useRef<number | null>(null);
-
-  // Visual eraser cursor indicator (screen coordinates)
-  const [cursorPos, setCursorPos] = useState<StrokePoint | null>(null);
-  const [isPointerOverCanvas, setIsPointerOverCanvas] = useState<boolean>(false);
 
   // Scrollbar drag tracking
   const [isDraggingScrollbar, setIsDraggingScrollbar] = useState<boolean>(false);
@@ -157,6 +178,9 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
   // Cloud sync status
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Multi-problem notes discovery
+  const [otherNotes, setOtherNotes] = useState<WhiteboardDto[]>([]);
 
   const getStorageKey = useCallback(() => {
     return `learning_whiteboard_${problem?.id || 'scratchpad'}`;
@@ -185,7 +209,6 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     const container = containerRef.current;
     const viewportHeight = container ? container.clientHeight : 600;
     const currentScrollDepth = Math.max(0, -panRef.current.y);
-    // Content height expands infinitely as user scrolls down, with at least 600px buffer below
     const totalContentHeight = Math.max(
       viewportHeight,
       maxY + 600,
@@ -198,9 +221,9 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     };
   }, []);
 
-  // Redraw the entire canvas: renders engineering dot grid + strokes with pan & zoom
-  const redrawCanvas = useCallback((explicitStrokes?: Stroke[]) => {
-    const canvas = canvasRef.current;
+  // Redraw the base canvas (Layer 1): dot grid + all finalized strokes
+  const redrawBaseCanvas = useCallback((explicitStrokes?: Stroke[]) => {
+    const canvas = baseCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -209,25 +232,22 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     const height = canvas.height;
     if (width === 0 || height === 0) return;
 
-    // Reset transform & clear
+    const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, width, height);
-
-    // Apply High-DPI scale
-    const dpr = window.devicePixelRatio || 1;
     ctx.scale(dpr, dpr);
 
     const cssWidth = width / dpr;
     const cssHeight = height / dpr;
 
-    // 1. Solid whiteboard background
+    // 1. Solid background
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, cssWidth, cssHeight);
 
     const currentPan = panRef.current;
     const currentZoom = zoomRef.current;
 
-    // 2. Seamless Infinite Engineering Dot Grid (modulo wrapping moves dots with pan)
+    // 2. Seamless Infinite Engineering Dot Grid (modulo wrapping)
     const dotGap = 24 * currentZoom;
     const offsetX = ((currentPan.x % dotGap) + dotGap) % dotGap;
     const offsetY = ((currentPan.y % dotGap) + dotGap) % dotGap;
@@ -259,15 +279,14 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
       ctx.restore();
     }
 
-    // 4. Render all finalized strokes + active in-progress stroke in World Space
+    // 4. Render all finalized strokes in World Space
     ctx.save();
     ctx.translate(currentPan.x, currentPan.y);
     ctx.scale(currentZoom, currentZoom);
 
     const strokeList = explicitStrokes ?? strokesRef.current;
-    const allStrokes = currentStrokeRef.current ? [...strokeList, currentStrokeRef.current] : strokeList;
 
-    allStrokes.forEach((stroke) => {
+    strokeList.forEach((stroke) => {
       if (!stroke.points || stroke.points.length === 0) return;
 
       ctx.save();
@@ -316,17 +335,55 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     ctx.restore();
   }, []);
 
-  // Sync strokesRef and trigger redraw whenever strokes state changes
-  useEffect(() => {
-    strokesRef.current = strokes;
-    redrawCanvas(strokes);
-  }, [strokes, redrawCanvas]);
+  // Auto-frames strokes so they are always centered and visible on screen
+  const autoFrameStrokes = useCallback((strokeList: Stroke[]) => {
+    const container = containerRef.current;
+    if (!container || strokeList.length === 0) return;
 
-  // Handle ResizeObserver for responsive full-size canvas
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    strokeList.forEach((s) => {
+      s.points.forEach((p) => {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      });
+    });
+
+    const width = Math.max(100, maxX - minX);
+    const height = Math.max(100, maxY - minY);
+    const padding = 60;
+    const availW = Math.max(100, container.clientWidth - padding * 2);
+    const availH = Math.max(100, container.clientHeight - padding * 2);
+
+    // If all strokes already comfortably fit inside viewport at (0, 0), no pan offset needed
+    if (minX >= 20 && minY >= 20 && maxX <= container.clientWidth - 20 && maxY <= container.clientHeight - 20) {
+      redrawBaseCanvas(strokeList);
+      return;
+    }
+
+    const fitZoom = Math.max(0.4, Math.min(1.0, Math.min(availW / width, availH / height)));
+    const nextPanX = (container.clientWidth - width * fitZoom) / 2 - minX * fitZoom;
+    const nextPanY = Math.min(40, (container.clientHeight - height * fitZoom) / 2 - minY * fitZoom);
+
+    const nextPan = { x: nextPanX, y: nextPanY };
+    zoomRef.current = fitZoom;
+    setZoom(fitZoom);
+    panRef.current = nextPan;
+    setPan(nextPan);
+    redrawBaseCanvas(strokeList);
+  }, [redrawBaseCanvas]);
+
+  // Handle ResizeObserver for responsive full-size canvases
   useEffect(() => {
     const container = containerRef.current;
-    const canvas = canvasRef.current;
-    if (!container || !canvas) return;
+    const baseCanvas = baseCanvasRef.current;
+    const liveCanvas = liveCanvasRef.current;
+    if (!container || !baseCanvas || !liveCanvas) return;
 
     const resize = () => {
       const rect = container.getBoundingClientRect();
@@ -334,12 +391,26 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
       const targetW = Math.max(Math.floor(rect.width), 300);
       const targetH = Math.max(Math.floor(rect.height), 400);
 
-      if (canvas.width !== targetW * dpr || canvas.height !== targetH * dpr) {
-        canvas.width = targetW * dpr;
-        canvas.height = targetH * dpr;
-        canvas.style.width = `${targetW}px`;
-        canvas.style.height = `${targetH}px`;
-        redrawCanvas();
+      const pixelW = targetW * dpr;
+      const pixelH = targetH * dpr;
+
+      let changed = false;
+      if (baseCanvas.width !== pixelW || baseCanvas.height !== pixelH) {
+        baseCanvas.width = pixelW;
+        baseCanvas.height = pixelH;
+        baseCanvas.style.width = `${targetW}px`;
+        baseCanvas.style.height = `${targetH}px`;
+        changed = true;
+      }
+      if (liveCanvas.width !== pixelW || liveCanvas.height !== pixelH) {
+        liveCanvas.width = pixelW;
+        liveCanvas.height = pixelH;
+        liveCanvas.style.width = `${targetW}px`;
+        liveCanvas.style.height = `${targetH}px`;
+      }
+
+      if (changed) {
+        redrawBaseCanvas();
       }
     };
 
@@ -350,7 +421,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     return () => {
       observer.disconnect();
     };
-  }, [redrawCanvas]);
+  }, [redrawBaseCanvas]);
 
   // Non-passive wheel listener for smooth Touchpad 2-finger scroll and pinch-to-zoom
   useEffect(() => {
@@ -383,21 +454,21 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
         panRef.current = { x: nextPanX, y: nextPanY };
         setPan({ x: nextPanX, y: nextPanY });
       } else {
-        // Normal 2-finger touchpad scroll (vertical down is unlimited, up clamps at top margin)
+        // Normal 2-finger touchpad scroll
         const nextY = Math.min(40, panRef.current.y - e.deltaY);
         const nextX = panRef.current.x - e.deltaX;
         const next = { x: nextX, y: nextY };
         panRef.current = next;
         setPan(next);
       }
-      redrawCanvas();
+      redrawBaseCanvas();
     };
 
     container.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       container.removeEventListener('wheel', onWheel);
     };
-  }, [redrawCanvas]);
+  }, [redrawBaseCanvas]);
 
   // Load strokes from localStorage & DB on problem mount
   useEffect(() => {
@@ -418,11 +489,19 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     try {
       const local = localStorage.getItem(key);
       if (local) {
-        const parsed = JSON.parse(local);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setStrokes(parsed);
-          strokesRef.current = parsed;
-          redrawCanvas(parsed);
+        const payload = parseWhiteboardPayload(local);
+        if (payload.strokes.length > 0) {
+          setStrokes(payload.strokes);
+          strokesRef.current = payload.strokes;
+          if (payload.pan) {
+            panRef.current = payload.pan;
+            setPan(payload.pan);
+          }
+          if (payload.zoom) {
+            zoomRef.current = payload.zoom;
+            setZoom(payload.zoom);
+          }
+          redrawBaseCanvas(payload.strokes);
         }
       }
     } catch (e) {
@@ -434,35 +513,54 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
       api.getProblemWhiteboard(problem.id)
         .then((res) => {
           if (isCancelled || !res || !res.data) return;
-          try {
-            const parsed = JSON.parse(res.data);
-            if (Array.isArray(parsed)) {
-              setStrokes(parsed);
-              strokesRef.current = parsed;
-              redrawCanvas(parsed);
-              try {
-                localStorage.setItem(key, res.data);
-              } catch {}
+          const payload = parseWhiteboardPayload(res.data);
+          if (payload.strokes.length > 0) {
+            setStrokes(payload.strokes);
+            strokesRef.current = payload.strokes;
+
+            if (payload.pan && typeof payload.pan.x === 'number' && typeof payload.pan.y === 'number') {
+              panRef.current = payload.pan;
+              setPan(payload.pan);
+              if (typeof payload.zoom === 'number') {
+                zoomRef.current = payload.zoom;
+                setZoom(payload.zoom);
+              }
+              redrawBaseCanvas(payload.strokes);
+            } else {
+              // Auto-frame so all strokes are guaranteed centered and visible
+              autoFrameStrokes(payload.strokes);
             }
-          } catch (e) {
-            console.warn('Failed to parse DB whiteboard data:', e);
+
+            try {
+              localStorage.setItem(key, res.data);
+            } catch {}
           }
         })
-        .catch(() => {
-          // ignore
-        });
+        .catch(() => {});
     }
+
+    // 3. Discover any other problems with notes to make them accessible
+    api.getAllWhiteboards().then((all) => {
+      if (isCancelled || !Array.isArray(all)) return;
+      const others = all.filter((wb) => wb.problemId !== problem?.id && wb.data && wb.data.length > 10);
+      setOtherNotes(others);
+    }).catch(() => {});
 
     return () => {
       isCancelled = true;
     };
-  }, [problem?.id, getStorageKey, redrawCanvas]);
+  }, [problem?.id, getStorageKey, redrawBaseCanvas, autoFrameStrokes]);
 
   // Debounced DB persistence whenever strokes change
   const persistStrokes = useCallback(
     (newStrokes: Stroke[]) => {
       const key = getStorageKey();
-      const json = JSON.stringify(newStrokes);
+      const payload: WhiteboardStoragePayload = {
+        strokes: newStrokes,
+        pan: panRef.current,
+        zoom: zoomRef.current,
+      };
+      const json = JSON.stringify(payload);
 
       try {
         localStorage.setItem(key, json);
@@ -490,9 +588,38 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     [problem?.id, getStorageKey]
   );
 
+  // Immediate flush on unmount to never lose pending notes
+  useEffect(() => {
+    return () => {
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+        if (problem?.id && strokesRef.current.length > 0) {
+          const payload: WhiteboardStoragePayload = {
+            strokes: strokesRef.current,
+            pan: panRef.current,
+            zoom: zoomRef.current,
+          };
+          api.saveProblemWhiteboard(problem.id, JSON.stringify(payload)).catch(() => {});
+        }
+      }
+    };
+  }, [problem?.id]);
+
+  // Direct DOM cursor reticle update (ZERO React re-renders)
+  const updateCursorReticle = (screenX: number, screenY: number) => {
+    const el = cursorIndicatorRef.current;
+    if (!el) return;
+    if (activeTool === 'eraser') {
+      el.style.display = 'flex';
+      el.style.transform = `translate3d(${screenX}px, ${screenY}px, 0) translate(-50%, -50%)`;
+    } else {
+      el.style.display = 'none';
+    }
+  };
+
   // Convert Screen coordinates to World coordinates
   const getPointerPos = (e: React.PointerEvent<HTMLCanvasElement>): StrokePoint => {
-    const canvas = canvasRef.current;
+    const canvas = liveCanvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
     const screenX = e.clientX - rect.left;
@@ -501,6 +628,101 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
       x: (screenX - panRef.current.x) / zoomRef.current,
       y: (screenY - panRef.current.y) / zoomRef.current,
     };
+  };
+
+  // Incremental live drawing primitives (O(1) drawing on live canvas)
+  const drawLivePoint = (p: StrokePoint, width: number, color: string, isEraser = false, isHighlighter = false) => {
+    const liveCanvas = liveCanvasRef.current;
+    if (!liveCanvas) return;
+    const ctx = liveCanvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const currentPan = panRef.current;
+    const currentZoom = zoomRef.current;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.scale(dpr, dpr);
+    ctx.translate(currentPan.x, currentPan.y);
+    ctx.scale(currentZoom, currentZoom);
+
+    let effectiveWidth = width;
+    if (isEraser) {
+      ctx.fillStyle = '#FFFFFF';
+      effectiveWidth = width <= 8 ? width * 3 : width;
+    } else if (isHighlighter) {
+      ctx.fillStyle = color;
+      effectiveWidth = width * 2.5;
+      ctx.globalAlpha = 0.35;
+    } else {
+      ctx.fillStyle = color;
+      effectiveWidth = width;
+    }
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, effectiveWidth / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  const drawLiveSegment = (
+    p1: StrokePoint,
+    p2: StrokePoint,
+    p3: StrokePoint | null,
+    width: number,
+    color: string,
+    isEraser = false,
+    isHighlighter = false
+  ) => {
+    const liveCanvas = liveCanvasRef.current;
+    if (!liveCanvas) return;
+    const ctx = liveCanvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const currentPan = panRef.current;
+    const currentZoom = zoomRef.current;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.scale(dpr, dpr);
+    ctx.translate(currentPan.x, currentPan.y);
+    ctx.scale(currentZoom, currentZoom);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    let effectiveWidth = width;
+    if (isEraser) {
+      ctx.strokeStyle = '#FFFFFF';
+      effectiveWidth = width <= 8 ? width * 3 : width;
+    } else if (isHighlighter) {
+      ctx.strokeStyle = color;
+      effectiveWidth = width * 2.5;
+      ctx.globalAlpha = 0.35;
+    } else {
+      ctx.strokeStyle = color;
+      effectiveWidth = width;
+    }
+    ctx.lineWidth = effectiveWidth;
+
+    if (p3) {
+      const mid1X = (p1.x + p2.x) / 2;
+      const mid1Y = (p1.y + p2.y) / 2;
+      const mid2X = (p2.x + p3.x) / 2;
+      const mid2Y = (p2.y + p3.y) / 2;
+      ctx.beginPath();
+      ctx.moveTo(mid1X, mid1Y);
+      ctx.quadraticCurveTo(p2.x, p2.y, mid2X, mid2Y);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+    }
+
+    ctx.restore();
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -524,12 +746,8 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     const p = getPointerPos(e);
     lastPointerPosRef.current = p;
 
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const rect = canvas.getBoundingClientRect();
-      setCursorPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-    }
-    setIsPointerOverCanvas(true);
+    const rect = e.currentTarget.getBoundingClientRect();
+    updateCursorReticle(e.clientX - rect.left, e.clientY - rect.top);
 
     if (activeTool === 'eraser') {
       if (eraserMode === 'stroke') {
@@ -544,7 +762,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
           strokesRef.current = remaining;
           setStrokes(remaining);
           hasErasedInGestureRef.current = true;
-          redrawCanvas(remaining);
+          redrawBaseCanvas(remaining);
         }
       } else {
         currentStrokeRef.current = {
@@ -553,26 +771,24 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
           width: eraserSize,
           isEraser: true,
         };
-        redrawCanvas();
+        drawLivePoint(p, eraserSize, '#FFFFFF', true);
       }
     } else {
+      const isHighlighter = activeTool === 'highlighter';
       currentStrokeRef.current = {
         points: [p],
         color: selectedColor,
         width: strokeWidth,
-        isHighlighter: activeTool === 'highlighter',
+        isHighlighter,
         isEraser: false,
       };
-      redrawCanvas();
+      drawLivePoint(p, strokeWidth, selectedColor, false, isHighlighter);
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const rect = canvas.getBoundingClientRect();
-      setCursorPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    updateCursorReticle(e.clientX - rect.left, e.clientY - rect.top);
 
     // Active Panning gesture
     if (isPanningRef.current && panStartPointerRef.current && panStartOffsetRef.current) {
@@ -584,7 +800,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
       const nextPan = { x: nextX, y: nextY };
       panRef.current = nextPan;
       setPan(nextPan);
-      redrawCanvas();
+      redrawBaseCanvas();
       return;
     }
 
@@ -618,29 +834,48 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
         hasErasedInGestureRef.current = true;
         strokesRef.current = currentList;
         setStrokes(currentList);
-        redrawCanvas(currentList);
+        redrawBaseCanvas(currentList);
       }
       lastPointerPosRef.current = p;
       return;
     }
 
-    if (!currentStrokeRef.current) return;
+    const stroke = currentStrokeRef.current;
+    if (!stroke) return;
 
-    const points = currentStrokeRef.current.points;
-    const lastP = points[points.length - 1];
+    const pts = stroke.points;
+    const lastP = pts[pts.length - 1];
 
-    if (lastP && Math.hypot(p.x - lastP.x, p.y - lastP.y) < 1.2) {
+    // High-performance Touchpad Filter: prune micro sub-pixel noise (< 2.0px)
+    if (lastP && Math.hypot(p.x - lastP.x, p.y - lastP.y) < 2.0) {
       return;
     }
 
-    points.push(p);
+    pts.push(p);
 
-    if (rafIdRef.current === null) {
-      rafIdRef.current = requestAnimationFrame(() => {
-        rafIdRef.current = null;
-        redrawCanvas();
-      });
+    // Incremental draw: O(1) instantaneous frame update
+    if (pts.length >= 3) {
+      drawLiveSegment(
+        pts[pts.length - 3],
+        pts[pts.length - 2],
+        p,
+        stroke.width,
+        stroke.color,
+        stroke.isEraser,
+        stroke.isHighlighter
+      );
+    } else if (pts.length === 2) {
+      drawLiveSegment(
+        pts[0],
+        pts[1],
+        null,
+        stroke.width,
+        stroke.color,
+        stroke.isEraser,
+        stroke.isHighlighter
+      );
     }
+    lastPointerPosRef.current = p;
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -657,16 +892,16 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
 
     if (!isDrawingRef.current) return;
     e.preventDefault();
-
-    if (rafIdRef.current !== null) {
-      cancelAnimationFrame(rafIdRef.current);
-      rafIdRef.current = null;
-    }
-
     isDrawingRef.current = false;
 
-    if (e.pointerType === 'touch') {
-      setCursorPos(null);
+    // Clear live overlay canvas
+    const liveCanvas = liveCanvasRef.current;
+    if (liveCanvas) {
+      const ctx = liveCanvas.getContext('2d');
+      if (ctx) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+      }
     }
 
     if (activeTool === 'eraser' && eraserMode === 'stroke') {
@@ -689,10 +924,9 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
       strokesRef.current = nextStrokes;
       setStrokes(nextStrokes);
       persistStrokes(nextStrokes);
-      redrawCanvas(nextStrokes);
+      redrawBaseCanvas(nextStrokes);
     } else {
       currentStrokeRef.current = null;
-      redrawCanvas();
     }
   };
 
@@ -727,7 +961,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     const nextPan = { ...panRef.current, y: newPanY };
     panRef.current = nextPan;
     setPan(nextPan);
-    redrawCanvas();
+    redrawBaseCanvas();
   };
 
   const handleScrollbarThumbPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -752,7 +986,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     const nextPan = { ...panRef.current, y: -targetScrollY };
     panRef.current = nextPan;
     setPan(nextPan);
-    redrawCanvas();
+    redrawBaseCanvas();
   };
 
   // Zoom dock actions
@@ -772,7 +1006,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     setZoom(nextZoom);
     panRef.current = nextPan;
     setPan(nextPan);
-    redrawCanvas();
+    redrawBaseCanvas();
   };
 
   const handleResetZoom = () => {
@@ -791,55 +1025,18 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     setZoom(1.0);
     panRef.current = nextPan;
     setPan(nextPan);
-    redrawCanvas();
+    redrawBaseCanvas();
   };
 
   const handleScrollToTop = () => {
     const nextPan = { x: 0, y: 0 };
     panRef.current = nextPan;
     setPan(nextPan);
-    redrawCanvas();
+    redrawBaseCanvas();
   };
 
   const handleFitAll = () => {
-    const strokeList = strokesRef.current;
-    if (strokeList.length === 0) {
-      handleScrollToTop();
-      return;
-    }
-    const container = containerRef.current;
-    if (!container) return;
-
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-
-    strokeList.forEach((s) => {
-      s.points.forEach((p) => {
-        if (p.x < minX) minX = p.x;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.y > maxY) maxY = p.y;
-      });
-    });
-
-    const width = Math.max(100, maxX - minX);
-    const height = Math.max(100, maxY - minY);
-    const padding = 60;
-    const availW = container.clientWidth - padding * 2;
-    const availH = container.clientHeight - padding * 2;
-
-    const fitZoom = Math.max(0.4, Math.min(1.2, Math.min(availW / width, availH / height)));
-    const nextPanX = (container.clientWidth - width * fitZoom) / 2 - minX * fitZoom;
-    const nextPanY = Math.min(40, (container.clientHeight - height * fitZoom) / 2 - minY * fitZoom);
-
-    const nextPan = { x: nextPanX, y: nextPanY };
-    zoomRef.current = fitZoom;
-    setZoom(fitZoom);
-    panRef.current = nextPan;
-    setPan(nextPan);
-    redrawCanvas();
+    autoFrameStrokes(strokesRef.current);
   };
 
   const handleUndo = useCallback(() => {
@@ -852,8 +1049,8 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     strokesRef.current = previous;
     setStrokes(previous);
     persistStrokes(previous);
-    redrawCanvas(previous);
-  }, [persistStrokes, redrawCanvas, updateHistoryState]);
+    redrawBaseCanvas(previous);
+  }, [persistStrokes, redrawBaseCanvas, updateHistoryState]);
 
   const handleRedo = useCallback(() => {
     if (redoStackRef.current.length === 0) return;
@@ -865,8 +1062,8 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     strokesRef.current = next;
     setStrokes(next);
     persistStrokes(next);
-    redrawCanvas(next);
-  }, [persistStrokes, redrawCanvas, updateHistoryState]);
+    redrawBaseCanvas(next);
+  }, [persistStrokes, redrawBaseCanvas, updateHistoryState]);
 
   const handleClearAll = () => {
     if (strokesRef.current.length === 0) return;
@@ -875,7 +1072,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
       strokesRef.current = [];
       setStrokes([]);
       persistStrokes([]);
-      redrawCanvas([]);
+      redrawBaseCanvas([]);
     }
   };
 
@@ -1437,13 +1634,60 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
         </div>
       </div>
 
-      {/* Infinite Drawing Canvas Area */}
+      {/* Discovery banner if other problems have notes but current problem has none */}
+      {strokes.length === 0 && otherNotes.length > 0 && (
+        <div
+          style={{
+            padding: '4px 12px',
+            backgroundColor: '#F8FAFC',
+            borderBottom: '1px solid #E2E8F0',
+            fontSize: '11px',
+            color: '#475569',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <FileEdit size={12} color="#2563EB" />
+            <span>
+              You have whiteboard notes saved on {otherNotes.length} other problem{otherNotes.length > 1 ? 's' : ''}.
+            </span>
+          </div>
+          {onSelectProblem && otherNotes[0] && (
+            <button
+              type="button"
+              onClick={() => onSelectProblem(otherNotes[0].problemId)}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#2563EB',
+                fontWeight: 600,
+                cursor: 'pointer',
+                fontSize: '11px',
+                textDecoration: 'underline',
+                padding: 0,
+              }}
+            >
+              Open Recent Notes
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Dual-Canvas Drawing Area (Zero Lag 120fps) */}
       <div
         ref={containerRef}
-        onPointerEnter={() => setIsPointerOverCanvas(true)}
+        onPointerEnter={() => {
+          if (cursorIndicatorRef.current && activeTool === 'eraser') {
+            cursorIndicatorRef.current.style.display = 'flex';
+          }
+        }}
         onPointerLeave={() => {
-          setIsPointerOverCanvas(false);
-          setCursorPos(null);
+          if (cursorIndicatorRef.current) {
+            cursorIndicatorRef.current.style.display = 'none';
+          }
         }}
         style={{
           flex: 1,
@@ -1455,8 +1699,21 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
           touchAction: 'none',
         }}
       >
+        {/* Layer 1: Base static canvas (dot grid + finalized strokes) */}
         <canvas
-          ref={canvasRef}
+          ref={baseCanvasRef}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            display: 'block',
+            pointerEvents: 'none',
+          }}
+        />
+
+        {/* Layer 2: Live overlay canvas (captures pointer events & renders active stroke instantly) */}
+        <canvas
+          ref={liveCanvasRef}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -1506,40 +1763,38 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
           />
         </div>
 
-        {/* Dynamic Eraser Indicator: Shows exact diameter & position */}
-        {activeTool === 'eraser' && isPointerOverCanvas && cursorPos && (
+        {/* Dynamic Hardware-Accelerated Eraser Reticle (0 React re-renders) */}
+        <div
+          ref={cursorIndicatorRef}
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: `${eraserSize * zoom}px`,
+            height: `${eraserSize * zoom}px`,
+            borderRadius: '50%',
+            border: eraserMode === 'stroke' ? '1.5px dashed #DC2626' : '1.5px solid #475569',
+            backgroundColor:
+              eraserMode === 'stroke' ? 'rgba(239, 68, 68, 0.12)' : 'rgba(148, 163, 184, 0.22)',
+            boxShadow: '0 0 0 1px rgba(255, 255, 255, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.3)',
+            pointerEvents: 'none',
+            zIndex: 30,
+            display: 'none',
+            alignItems: 'center',
+            justifyContent: 'center',
+            willChange: 'transform',
+          }}
+        >
+          {/* Center reticle dot */}
           <div
             style={{
-              position: 'absolute',
-              left: `${cursorPos.x}px`,
-              top: `${cursorPos.y}px`,
-              width: `${eraserSize * zoom}px`,
-              height: `${eraserSize * zoom}px`,
+              width: '3px',
+              height: '3px',
               borderRadius: '50%',
-              border: eraserMode === 'stroke' ? '1.5px dashed #DC2626' : '1.5px solid #475569',
-              backgroundColor:
-                eraserMode === 'stroke' ? 'rgba(239, 68, 68, 0.12)' : 'rgba(148, 163, 184, 0.22)',
-              boxShadow: '0 0 0 1px rgba(255, 255, 255, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.3)',
-              transform: 'translate(-50%, -50%)',
-              pointerEvents: 'none',
-              zIndex: 30,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              transition: 'width 0.1s ease, height 0.1s ease',
+              backgroundColor: eraserMode === 'stroke' ? '#DC2626' : '#334155',
             }}
-          >
-            {/* Center dot for fine reticle */}
-            <div
-              style={{
-                width: '3px',
-                height: '3px',
-                borderRadius: '50%',
-                backgroundColor: eraserMode === 'stroke' ? '#DC2626' : '#334155',
-              }}
-            />
-          </div>
-        )}
+          />
+        </div>
 
         {/* Sleek Floating Navigation & Zoom Dock (Bottom-Right) */}
         <div

@@ -33,6 +33,7 @@ interface ProblemDescriptionProps {
   activeTab?: 'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions';
   onTabChange?: (tab: 'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions') => void;
   onRestoreCode?: (code: string, language: string) => void;
+  onSelectProblem?: (problemId: string) => void;
 }
 
 export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
@@ -45,6 +46,7 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
   activeTab: controlledTab,
   onTabChange,
   onRestoreCode,
+  onSelectProblem,
 }) => {
   const [internalTab, setInternalTab] = useState<'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
   const activeTab = controlledTab ?? internalTab;
@@ -706,6 +708,7 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
           <ProblemWhiteboard
             key={problem?.id || 'empty'}
             problem={problem}
+            onSelectProblem={onSelectProblem}
           />
         )}
 

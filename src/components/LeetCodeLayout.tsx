@@ -795,7 +795,19 @@ export const LeetCodeLayout: React.FC = () => {
   useEffect(() => {
     if (problemsList.length > 0) {
       if (!currentProblemId) {
-        handleSelectProblem(problemsList[0].id);
+        // In incognito or fresh browser session: check if user has existing whiteboard notes or recent problem
+        api.getAllWhiteboards().then((wbs) => {
+          if (wbs && wbs.length > 0) {
+            const matched = problemsList.find((p) => p.id === wbs[0].problemId);
+            if (matched) {
+              handleSelectProblem(matched.id);
+              return;
+            }
+          }
+          handleSelectProblem(problemsList[0].id);
+        }).catch(() => {
+          handleSelectProblem(problemsList[0].id);
+        });
       } else {
         const isValid = problemsList.some((p) => p.id === currentProblemId);
         if (!isValid) {
@@ -1344,6 +1356,7 @@ export const LeetCodeLayout: React.FC = () => {
                     activeTab={leftTab}
                     onTabChange={setLeftTab}
                     onRestoreCode={handleRestoreSubmissionCode}
+                    onSelectProblem={handleSelectProblem}
                   />
                 </div>
 

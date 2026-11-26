@@ -611,6 +611,18 @@ export const api = {
     }
   },
 
+  getAllWhiteboards: async (): Promise<WhiteboardDto[]> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/whiteboard/all`, {
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok) return [];
+      return res.json();
+    } catch {
+      return [];
+    }
+  },
+
   deleteProblemWhiteboard: async (problemId: string): Promise<boolean> => {
     try {
       const res = await fetch(`${API_BASE}/problems/${problemId}/whiteboard`, {
