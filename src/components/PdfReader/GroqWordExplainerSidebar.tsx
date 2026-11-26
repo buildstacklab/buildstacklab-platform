@@ -123,7 +123,6 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
     if (!isOpen) return;
 
     const handleCopy = () => {
-      // Small timeout to allow clipboard state to settle
       setTimeout(() => {
         const selected = window.getSelection()?.toString().trim();
         if (selected && selected.length >= 2 && selected.length <= 60 && !selected.includes('\n')) {
@@ -174,7 +173,6 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
         lookupWord(cleaned);
       }
     } catch {
-      // Clipboard permissions denied, focus search input
       const inputEl = document.getElementById('groq-word-search-input');
       inputEl?.focus();
     }
@@ -195,21 +193,22 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
         width: '380px',
         height: '100%',
         backgroundColor: '#FFFFFF',
-        borderLeft: '1px solid #E2E8F0',
+        borderLeft: '1px solid #E3E1DE',
         display: 'flex',
         flexDirection: 'column',
-        boxShadow: '-4px 0 20px rgba(0, 0, 0, 0.05)',
+        boxShadow: '-4px 0 20px rgba(0, 0, 0, 0.04)',
         zIndex: 20,
         position: 'relative',
         flexShrink: 0,
+        fontFamily: 'var(--font-sans, "Inter", sans-serif)',
       }}
     >
-      {/* Sidebar Top Header */}
+      {/* Sidebar Top Header (Cognition AI Warm Stone Theme) */}
       <div
         style={{
           padding: '12px 16px',
-          borderBottom: '1px solid #E2E8F0',
-          backgroundColor: '#FAF5FF',
+          borderBottom: '1px solid #E3E1DE',
+          backgroundColor: '#F7F6F5',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -222,36 +221,36 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
               width: '28px',
               height: '28px',
               borderRadius: '6px',
-              backgroundColor: '#9333EA',
+              backgroundColor: '#000000',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               color: '#FFFFFF',
             }}
           >
-            <Sparkles size={16} />
+            <Sparkles size={15} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '13px', fontWeight: 700, color: '#581C87' }}>
-                Groq AI Reading Copilot
+              <span style={{ fontSize: '13px', fontWeight: 700, color: '#000000' }}>
+                AI Reading Copilot
               </span>
               <span
                 style={{
                   fontSize: '9px',
-                  fontWeight: 700,
-                  color: '#7E22CE',
-                  backgroundColor: '#F3E8FF',
+                  fontWeight: 600,
+                  color: '#191919',
+                  backgroundColor: '#FFFFFF',
                   padding: '1px 5px',
                   borderRadius: '3px',
-                  border: '1px solid #E9D5FF',
+                  border: '1px solid #E3E1DE',
                 }}
               >
                 120B LPU
               </span>
             </div>
-            <div style={{ fontSize: '10px', color: '#7E22CE', marginTop: '1px' }}>
-              Instant definitions & systems intuition
+            <div style={{ fontSize: '10px', color: '#6B6966', marginTop: '1px' }}>
+              Instant technical intuition
             </div>
           </div>
         </div>
@@ -262,11 +261,11 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
               type="button"
               onClick={() => setShowHistory(!showHistory)}
               style={{
-                background: showHistory ? '#E9D5FF' : 'transparent',
+                background: showHistory ? '#EAE7E3' : 'transparent',
                 border: 'none',
                 borderRadius: '4px',
                 padding: '5px',
-                color: '#6B21A8',
+                color: '#191919',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
@@ -285,12 +284,14 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
               border: 'none',
               borderRadius: '4px',
               padding: '5px',
-              color: '#64748B',
+              color: '#6B6966',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
             }}
             title="Collapse AI Reading Copilot"
+            onMouseEnter={(e) => (e.currentTarget.style.color = '#000000')}
+            onMouseLeave={(e) => (e.currentTarget.style.color = '#6B6966')}
           >
             <ChevronRight size={17} />
           </button>
@@ -298,12 +299,12 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
       </div>
 
       {/* Word Search / Input Bar */}
-      <div style={{ padding: '10px 14px', borderBottom: '1px solid #F1F5F9', backgroundColor: '#FFFFFF' }}>
+      <div style={{ padding: '10px 14px', borderBottom: '1px solid #E3E1DE', backgroundColor: '#FFFFFF' }}>
         <form onSubmit={handleFormSubmit} style={{ display: 'flex', gap: '6px' }}>
           <div style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
             <Search
               size={13}
-              color="#94A3B8"
+              color="#999692"
               style={{ position: 'absolute', left: '8px', pointerEvents: 'none' }}
             />
             <input
@@ -316,13 +317,17 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                 width: '100%',
                 padding: '6px 8px 6px 26px',
                 fontSize: '12px',
-                border: '1px solid #CBD5E1',
+                border: '1px solid #E3E1DE',
                 borderRadius: '4px',
                 outline: 'none',
-                backgroundColor: '#F8FAFC',
-                color: '#0F172A',
+                backgroundColor: '#F7F6F5',
+                color: '#191919',
                 fontWeight: 500,
+                fontFamily: 'inherit',
+                transition: 'border-color 0.15s',
               }}
+              onFocus={(e) => (e.target.style.borderColor = '#000000')}
+              onBlur={(e) => (e.target.style.borderColor = '#E3E1DE')}
             />
             {searchInput && (
               <button
@@ -333,7 +338,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                   right: '6px',
                   background: 'none',
                   border: 'none',
-                  color: '#94A3B8',
+                  color: '#999692',
                   cursor: 'pointer',
                   padding: '2px',
                 }}
@@ -347,9 +352,9 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
             type="submit"
             disabled={!searchInput.trim() || isLoading}
             style={{
-              backgroundColor: '#9333EA',
+              backgroundColor: '#000000',
               color: '#FFFFFF',
-              border: 'none',
+              border: '1px solid #000000',
               borderRadius: '4px',
               padding: '6px 12px',
               fontSize: '11px',
@@ -357,6 +362,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
               cursor: searchInput.trim() && !isLoading ? 'pointer' : 'default',
               opacity: searchInput.trim() && !isLoading ? 1 : 0.6,
               whiteSpace: 'nowrap',
+              transition: 'background-color 0.15s',
             }}
           >
             {isLoading ? <Loader2 size={13} className="animate-spin" /> : 'Define'}
@@ -371,17 +377,17 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
             justifyContent: 'space-between',
             marginTop: '6px',
             fontSize: '10px',
-            color: '#64748B',
+            color: '#6B6966',
           }}
         >
-          <span>Tip: Select any word in text or press Ctrl+C</span>
+          <span>Tip: Highlight text in PDF or press Ctrl+C</span>
           <button
             type="button"
             onClick={handlePasteFromClipboard}
             style={{
               background: 'none',
               border: 'none',
-              color: '#9333EA',
+              color: '#000000',
               cursor: 'pointer',
               fontSize: '10px',
               fontWeight: 600,
@@ -420,23 +426,23 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
           >
             <div
               style={{
-                width: '42px',
-                height: '42px',
+                width: '40px',
+                height: '40px',
                 borderRadius: '50%',
-                backgroundColor: '#FAF5FF',
-                border: '2px solid #E9D5FF',
+                backgroundColor: '#F7F6F5',
+                border: '1px solid #E3E1DE',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <Loader2 size={22} className="animate-spin" color="#9333EA" />
+              <Loader2 size={20} className="animate-spin" color="#000000" />
             </div>
             <div>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: '#0F172A' }}>
+              <div style={{ fontSize: '13px', fontWeight: 600, color: '#000000' }}>
                 Explaining "{currentWord}"...
               </div>
-              <div style={{ fontSize: '11px', color: '#7E22CE', marginTop: '2px' }}>
+              <div style={{ fontSize: '11px', color: '#6B6966', marginTop: '2px' }}>
                 Synthesizing technical meaning via Groq LPU
               </div>
             </div>
@@ -463,7 +469,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
               onClick={() => lookupWord(currentWord, contextSentence)}
               style={{
                 marginTop: '8px',
-                backgroundColor: '#DC2626',
+                backgroundColor: '#000000',
                 color: '#FFFFFF',
                 border: 'none',
                 borderRadius: '4px',
@@ -497,9 +503,9 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <h3
                     style={{
-                      fontSize: '18px',
+                      fontSize: '17px',
                       fontWeight: 800,
-                      color: '#0F172A',
+                      color: '#000000',
                       margin: 0,
                       letterSpacing: '-0.01em',
                     }}
@@ -514,9 +520,9 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                         textTransform: 'uppercase',
                         padding: '1px 6px',
                         borderRadius: '3px',
-                        backgroundColor: '#F3E8FF',
-                        color: '#7E22CE',
-                        border: '1px solid #E9D5FF',
+                        backgroundColor: '#F7F6F5',
+                        color: '#191919',
+                        border: '1px solid #E3E1DE',
                       }}
                     >
                       {explanation.partOfSpeech}
@@ -527,7 +533,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                   <div
                     style={{
                       fontSize: '11px',
-                      color: '#64748B',
+                      color: '#6B6966',
                       fontStyle: 'italic',
                       marginTop: '3px',
                       overflow: 'hidden',
@@ -548,16 +554,18 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                   onClick={handlePronounce}
                   title="Pronounce word"
                   style={{
-                    backgroundColor: isPlayingAudio ? '#F3E8FF' : '#F8FAFC',
-                    border: '1px solid #E2E8F0',
+                    backgroundColor: isPlayingAudio ? '#F0EEEB' : '#FFFFFF',
+                    border: '1px solid #E3E1DE',
                     borderRadius: '4px',
                     padding: '5px',
-                    color: isPlayingAudio ? '#7E22CE' : '#475569',
+                    color: '#191919',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
+                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F7F6F5')}
+                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = isPlayingAudio ? '#F0EEEB' : '#FFFFFF')}
                 >
                   <Volume2 size={13} />
                 </button>
@@ -566,32 +574,35 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                   onClick={handleCopyDefinition}
                   title="Copy explanation"
                   style={{
-                    backgroundColor: copied ? '#DCFCE7' : '#F8FAFC',
-                    border: '1px solid #E2E8F0',
+                    backgroundColor: copied ? '#DCFCE7' : '#FFFFFF',
+                    border: '1px solid #E3E1DE',
                     borderRadius: '4px',
                     padding: '5px',
-                    color: copied ? '#15803D' : '#475569',
+                    color: copied ? '#15803D' : '#191919',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
+                  onMouseEnter={(e) => !copied && (e.currentTarget.style.backgroundColor = '#F7F6F5')}
+                  onMouseLeave={(e) => !copied && (e.currentTarget.style.backgroundColor = '#FFFFFF')}
                 >
                   {copied ? <Check size={13} /> : <Copy size={13} />}
                 </button>
               </div>
             </div>
 
-            {/* Crisp Short Definition Summary Pill */}
+            {/* Crisp Short Definition Summary Pill (Cognition Warm Stone Card) */}
             <div
               style={{
-                backgroundColor: '#FAF5FF',
-                borderLeft: '3px solid #9333EA',
+                backgroundColor: '#F7F6F5',
+                border: '1px solid #E3E1DE',
+                borderLeft: '3px solid #000000',
                 borderRadius: '0 6px 6px 0',
                 padding: '10px 12px',
                 fontSize: '12px',
                 fontWeight: 600,
-                color: '#4C1D95',
+                color: '#191919',
                 lineHeight: 1.55,
               }}
             >
@@ -606,7 +617,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                     fontSize: '10px',
                     fontWeight: 700,
                     textTransform: 'uppercase',
-                    color: '#64748B',
+                    color: '#6B6966',
                     letterSpacing: '0.04em',
                     marginBottom: '4px',
                     display: 'flex',
@@ -614,18 +625,18 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                     gap: '4px',
                   }}
                 >
-                  <Lightbulb size={11} color="#EAB308" />
+                  <Lightbulb size={11} color="#6B6966" />
                   <span>How It Works</span>
                 </div>
                 <div
                   style={{
                     fontSize: '12px',
-                    color: '#334155',
+                    color: '#191919',
                     lineHeight: 1.6,
-                    backgroundColor: '#F8FAFC',
+                    backgroundColor: '#FFFFFF',
                     padding: '10px 12px',
                     borderRadius: '6px',
-                    border: '1px solid #E2E8F0',
+                    border: '1px solid #E3E1DE',
                   }}
                 >
                   {explanation.detailedExplanation}
@@ -641,7 +652,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                     fontSize: '10px',
                     fontWeight: 700,
                     textTransform: 'uppercase',
-                    color: '#0369A1',
+                    color: '#000000',
                     letterSpacing: '0.04em',
                     marginBottom: '4px',
                     display: 'flex',
@@ -649,18 +660,18 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                     gap: '4px',
                   }}
                 >
-                  <Cpu size={11} color="#0284C7" />
+                  <Cpu size={11} color="#191919" />
                   <span>Systems Context</span>
                 </div>
                 <div
                   style={{
                     fontSize: '11px',
-                    color: '#0C4A6E',
+                    color: '#191919',
                     lineHeight: 1.55,
-                    backgroundColor: '#F0F9FF',
+                    backgroundColor: '#F7F6F5',
                     padding: '10px 12px',
                     borderRadius: '6px',
-                    border: '1px solid #BAE6FD',
+                    border: '1px solid #E3E1DE',
                   }}
                 >
                   {explanation.engineeringContext}
@@ -676,7 +687,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                     fontSize: '10px',
                     fontWeight: 700,
                     textTransform: 'uppercase',
-                    color: '#475569',
+                    color: '#6B6966',
                     letterSpacing: '0.04em',
                     marginBottom: '4px',
                     display: 'flex',
@@ -684,18 +695,18 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                     gap: '4px',
                   }}
                 >
-                  <Code size={11} color="#64748B" />
+                  <Code size={11} color="#6B6966" />
                   <span>Practical Example</span>
                 </div>
                 <pre
                   style={{
                     fontSize: '11px',
-                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                    color: '#0F172A',
-                    backgroundColor: '#F1F5F9',
+                    fontFamily: 'var(--font-mono, "JetBrains Mono", monospace)',
+                    color: '#000000',
+                    backgroundColor: '#F7F6F5',
                     padding: '8px 10px',
                     borderRadius: '4px',
-                    border: '1px solid #CBD5E1',
+                    border: '1px solid #E3E1DE',
                     overflowX: 'auto',
                     whiteSpace: 'pre-wrap',
                     lineHeight: 1.45,
@@ -715,7 +726,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                     fontSize: '10px',
                     fontWeight: 700,
                     textTransform: 'uppercase',
-                    color: '#64748B',
+                    color: '#6B6966',
                     letterSpacing: '0.04em',
                     marginBottom: '6px',
                   }}
@@ -730,22 +741,22 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                       onClick={() => lookupWord(term)}
                       style={{
                         backgroundColor: '#FFFFFF',
-                        border: '1px solid #E2E8F0',
-                        borderRadius: '12px',
-                        padding: '2px 9px',
+                        border: '1px solid #E3E1DE',
+                        borderRadius: '4px',
+                        padding: '2px 8px',
                         fontSize: '10px',
-                        color: '#475569',
+                        color: '#191919',
                         fontWeight: 600,
                         cursor: 'pointer',
                         transition: 'all 0.15s',
                       }}
                       onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = '#9333EA';
-                        e.currentTarget.style.color = '#7E22CE';
+                        e.currentTarget.style.borderColor = '#000000';
+                        e.currentTarget.style.backgroundColor = '#F0EEEB';
                       }}
                       onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = '#E2E8F0';
-                        e.currentTarget.style.color = '#475569';
+                        e.currentTarget.style.borderColor = '#E3E1DE';
+                        e.currentTarget.style.backgroundColor = '#FFFFFF';
                       }}
                     >
                       {term}
@@ -762,34 +773,34 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
           <div style={{ textAlign: 'center', padding: '24px 8px' }}>
             <div
               style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '10px',
-                backgroundColor: '#FAF5FF',
-                border: '1px solid #E9D5FF',
+                width: '42px',
+                height: '42px',
+                borderRadius: '8px',
+                backgroundColor: '#F7F6F5',
+                border: '1px solid #E3E1DE',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#9333EA',
+                color: '#000000',
                 marginBottom: '12px',
               }}
             >
-              <BookOpen size={20} />
+              <BookOpen size={18} />
             </div>
 
-            <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginBottom: '4px' }}>
+            <div style={{ fontSize: '13px', fontWeight: 700, color: '#000000', marginBottom: '4px' }}>
               Select Any Word to Explain
             </div>
-            <div style={{ fontSize: '11px', color: '#64748B', lineHeight: 1.5, marginBottom: '16px' }}>
-              Highlight any word or phrase with your mouse, press <strong>Ctrl+C</strong> in the PDF viewer, or click a key concept below.
+            <div style={{ fontSize: '11px', color: '#6B6966', lineHeight: 1.5, marginBottom: '16px' }}>
+              Highlight text in the PDF, press <strong>Ctrl+C</strong> to auto-define, or click a key concept below.
             </div>
 
             {/* Key Concepts in this Paper */}
             <div
               style={{
-                backgroundColor: '#F8FAFC',
-                borderRadius: '8px',
-                border: '1px solid #E2E8F0',
+                backgroundColor: '#F7F6F5',
+                borderRadius: '6px',
+                border: '1px solid #E3E1DE',
                 padding: '12px',
                 textAlign: 'left',
               }}
@@ -799,7 +810,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                   fontSize: '10px',
                   fontWeight: 700,
                   textTransform: 'uppercase',
-                  color: '#64748B',
+                  color: '#6B6966',
                   letterSpacing: '0.04em',
                   marginBottom: '8px',
                   display: 'flex',
@@ -807,7 +818,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                   gap: '4px',
                 }}
               >
-                <Sparkles size={11} color="#9333EA" />
+                <Sparkles size={11} color="#000000" />
                 <span>Key Concepts Detected in Paper</span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
@@ -818,24 +829,24 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                     onClick={() => lookupWord(term)}
                     style={{
                       backgroundColor: '#FFFFFF',
-                      border: '1px solid #E2E8F0',
+                      border: '1px solid #E3E1DE',
                       borderRadius: '4px',
                       padding: '3px 8px',
                       fontSize: '11px',
                       fontWeight: 600,
-                      color: '#0F172A',
+                      color: '#191919',
                       cursor: 'pointer',
                       transition: 'all 0.15s',
                     }}
                     onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = '#9333EA';
-                      e.currentTarget.style.color = '#7E22CE';
-                      e.currentTarget.style.backgroundColor = '#FAF5FF';
+                      e.currentTarget.style.borderColor = '#000000';
+                      e.currentTarget.style.backgroundColor = '#000000';
+                      e.currentTarget.style.color = '#FFFFFF';
                     }}
                     onMouseLeave={(e) => {
-                      e.currentTarget.style.borderColor = '#E2E8F0';
-                      e.currentTarget.style.color = '#0F172A';
+                      e.currentTarget.style.borderColor = '#E3E1DE';
                       e.currentTarget.style.backgroundColor = '#FFFFFF';
+                      e.currentTarget.style.color = '#191919';
                     }}
                   >
                     {term}
@@ -852,14 +863,14 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
             style={{
               marginTop: '16px',
               paddingTop: '14px',
-              borderTop: '1px solid #E2E8F0',
+              borderTop: '1px solid #E3E1DE',
             }}
           >
             <div
               style={{
                 fontSize: '11px',
                 fontWeight: 700,
-                color: '#64748B',
+                color: '#6B6966',
                 marginBottom: '8px',
                 display: 'flex',
                 alignItems: 'center',
@@ -873,7 +884,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#94A3B8',
+                  color: '#999692',
                   fontSize: '10px',
                   cursor: 'pointer',
                 }}
@@ -889,19 +900,19 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                   style={{
                     padding: '6px 8px',
                     borderRadius: '4px',
-                    backgroundColor: h.word === currentWord ? '#FAF5FF' : '#F8FAFC',
+                    backgroundColor: h.word === currentWord ? '#F0EEEB' : '#F7F6F5',
                     border: '1px solid',
-                    borderColor: h.word === currentWord ? '#E9D5FF' : '#E2E8F0',
+                    borderColor: h.word === currentWord ? '#191919' : '#E3E1DE',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                   }}
                 >
-                  <span style={{ fontSize: '11px', fontWeight: 600, color: '#0F172A' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 600, color: '#000000' }}>
                     {h.word}
                   </span>
-                  <span style={{ fontSize: '9px', color: '#64748B' }}>
+                  <span style={{ fontSize: '9px', color: '#6B6966' }}>
                     {h.partOfSpeech || 'concept'}
                   </span>
                 </div>
@@ -915,13 +926,13 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
       <div
         style={{
           padding: '8px 12px',
-          borderTop: '1px solid #F1F5F9',
-          backgroundColor: '#FAF5FF',
+          borderTop: '1px solid #E3E1DE',
+          backgroundColor: '#F7F6F5',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           fontSize: '9px',
-          color: '#7E22CE',
+          color: '#6B6966',
           fontWeight: 600,
         }}
       >

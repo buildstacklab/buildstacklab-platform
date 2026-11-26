@@ -326,10 +326,10 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               type="button"
               onClick={() => setIsAiPanelOpen(!isAiPanelOpen)}
               style={{
-                backgroundColor: isAiPanelOpen ? '#FAF5FF' : '#FFFFFF',
-                color: isAiPanelOpen ? '#7E22CE' : '#475569',
+                backgroundColor: isAiPanelOpen ? '#F0EEEB' : '#FFFFFF',
+                color: '#191919',
                 border: '1px solid',
-                borderColor: isAiPanelOpen ? '#D8B4FE' : '#CBD5E1',
+                borderColor: isAiPanelOpen ? '#191919' : '#E3E1DE',
                 borderRadius: '4px',
                 padding: '6px 12px',
                 fontSize: '12px',
@@ -340,14 +340,14 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 gap: '6px',
                 transition: 'all 0.15s ease',
               }}
-              title="Toggle Groq AI Technical Glossary & Meaning Copilot"
+              title="Toggle AI Technical Glossary & Reading Copilot"
             >
-              <Sparkles size={14} color="#9333EA" />
+              <Sparkles size={14} color="#000000" />
               <span>AI Meaning</span>
               <span
                 style={{
                   fontSize: '9px',
-                  backgroundColor: '#9333EA',
+                  backgroundColor: '#000000',
                   color: '#FFFFFF',
                   padding: '1px 5px',
                   borderRadius: '3px',
@@ -458,7 +458,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             }}
             onMouseUp={handleViewerMouseUp}
           >
-            {/* Floating Quick Action Pill */}
+            {/* Floating Quick Action Pill (Cognition Black & White Theme) */}
             {floatingPill && (
               <div
                 style={{
@@ -466,27 +466,28 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                   left: floatingPill.x,
                   top: floatingPill.y,
                   zIndex: 10000,
-                  backgroundColor: '#581C87',
+                  backgroundColor: '#000000',
                   color: '#FFFFFF',
                   borderRadius: '6px',
-                  padding: '5px 12px',
+                  padding: '6px 12px',
                   fontSize: '11px',
                   fontWeight: 600,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px',
-                  boxShadow: '0 8px 24px rgba(88, 28, 135, 0.35)',
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22)',
                   cursor: 'pointer',
-                  border: '1px solid #7E22CE',
+                  border: '1px solid #333333',
+                  fontFamily: 'var(--font-sans, "Inter", sans-serif)',
                 }}
                 onClick={() => {
                   setIsAiPanelOpen(true);
                   setSelectedWord(floatingPill.word);
                   setFloatingPill(null);
                 }}
-                title="Click to generate Groq definition"
+                title="Click to generate definition via Groq"
               >
-                <Sparkles size={12} color="#D8B4FE" />
+                <Sparkles size={12} color="#FFFFFF" />
                 <span>Explain "{floatingPill.word.length > 20 ? floatingPill.word.slice(0, 20) + '...' : floatingPill.word}"</span>
               </div>
             )}
@@ -772,7 +773,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             externalSelectedWord={selectedWord}
           />
 
-          {/* Collapsed State Ribbon Button */}
+          {/* Collapsed State Ribbon Button (Cognition Warm Stone Theme) */}
           {!isAiPanelOpen && (
             <button
               type="button"
@@ -780,10 +781,10 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               style={{
                 width: '32px',
                 height: '100%',
-                backgroundColor: '#FAF5FF',
+                backgroundColor: '#F7F6F5',
                 border: 'none',
-                borderLeft: '1px solid #E9D5FF',
-                color: '#7E22CE',
+                borderLeft: '1px solid #E3E1DE',
+                color: '#191919',
                 cursor: 'pointer',
                 display: 'flex',
                 flexDirection: 'column',
@@ -793,11 +794,11 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 padding: '12px 4px',
                 transition: 'background-color 0.15s',
               }}
-              title="Expand Groq AI Reading Copilot"
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F3E8FF')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FAF5FF')}
+              title="Expand AI Reading Copilot"
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F0EEEB')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#F7F6F5')}
             >
-              <Sparkles size={15} color="#9333EA" />
+              <Sparkles size={14} color="#000000" />
               <span
                 style={{
                   writingMode: 'vertical-rl',
@@ -807,7 +808,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                   letterSpacing: '0.04em',
                 }}
               >
-                Groq AI Meaning
+                AI Meaning
               </span>
             </button>
           )}
