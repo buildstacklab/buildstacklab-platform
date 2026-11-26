@@ -651,6 +651,45 @@ export const api = {
     }
   },
 
+  // Dedicated PDF Document Whiteboard (Per-document scratchpad persisted in DB & B2 Cloud)
+  saveDocumentWhiteboard: async (docId: string, data: string): Promise<WhiteboardDto | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/courses/documents/${docId}/whiteboard`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ data }),
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  getDocumentWhiteboard: async (docId: string): Promise<WhiteboardDto | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/courses/documents/${docId}/whiteboard`, {
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok || res.status === 204) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  deleteDocumentWhiteboard: async (docId: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`${API_BASE}/courses/documents/${docId}/whiteboard`, {
+        method: 'DELETE',
+        headers: { ...getAuthHeaders() },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
   defineWord: async (req: AiWordExplanationRequest): Promise<AiWordExplanationDto | null> => {
     try {
       const res = await fetch(`${API_BASE}/ai/define-word`, {

@@ -1,10 +1,13 @@
 package com.leetcode.problem.controller;
 
+import com.leetcode.problem.dto.ProblemWhiteboardDto;
+import com.leetcode.problem.dto.ProblemWhiteboardRequest;
 import com.leetcode.problem.model.Course;
 import com.leetcode.problem.model.CourseDocument;
 import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.service.CourseService;
 import com.leetcode.problem.service.ProblemService;
+import com.leetcode.problem.service.ProblemWhiteboardService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -22,10 +25,14 @@ public class CourseController {
 
     private final CourseService courseService;
     private final ProblemService problemService;
+    private final ProblemWhiteboardService problemWhiteboardService;
 
-    public CourseController(CourseService courseService, ProblemService problemService) {
+    public CourseController(CourseService courseService,
+                            ProblemService problemService,
+                            ProblemWhiteboardService problemWhiteboardService) {
         this.courseService = courseService;
         this.problemService = problemService;
+        this.problemWhiteboardService = problemWhiteboardService;
     }
 
     @GetMapping
@@ -122,5 +129,33 @@ public class CourseController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition + "; filename=\"" + filename + "\"")
                 .header(HttpHeaders.CONTENT_TYPE, contentType)
                 .body(fileBytes);
+    }
+
+    /**
+     * Dedicated PDF Document Whiteboard Endpoints (Persisted in DB & mirrored to Backblaze B2)
+     */
+    @PutMapping("/documents/{docId}/whiteboard")
+    public ResponseEntity<ProblemWhiteboardDto> saveDocumentWhiteboard(
+            @PathVariable String docId,
+            @RequestBody ProblemWhiteboardRequest request) {
+        String key = "doc_" + docId;
+        ProblemWhiteboardDto saved = problemWhiteboardService.saveWhiteboard(key, request);
+        return ResponseEntity.ok(saved);
+    }
+
+    @GetMapping("/documents/{docId}/whiteboard")
+    public ResponseEntity<ProblemWhiteboardDto> getDocumentWhiteboard(
+            @PathVariable String docId) {
+        String key = "doc_" + docId;
+        return problemWhiteboardService.getWhiteboard(key)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.noContent().build());
+    }
+
+    @DeleteMapping("/documents/{docId}/whiteboard")
+    public ResponseEntity<Void> deleteDocumentWhiteboard(@PathVariable String docId) {
+        String key = "doc_" + docId;
+        problemWhiteboardService.deleteWhiteboard(key);
+        return ResponseEntity.noContent().build();
     }
 }

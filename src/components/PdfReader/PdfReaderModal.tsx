@@ -14,10 +14,13 @@ import {
   Sparkles,
   Maximize2,
   Minimize2,
+  PenTool,
+  Columns,
 } from 'lucide-react';
 import api, { CourseDocumentDto } from '../../services/api';
 import { GroqWordExplainerSidebar } from './GroqWordExplainerSidebar';
 import { InteractivePdfViewer } from './InteractivePdfViewer';
+import { PdfWhiteboard } from './PdfWhiteboard';
 
 interface PdfReaderModalProps {
   isOpen: boolean;
@@ -34,7 +37,8 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   courseTitle,
   coursePlatform,
 }) => {
-  const [activeTab, setActiveTab] = useState<'pdf' | 'text'>('pdf');
+  const [activeTab, setActiveTab] = useState<'pdf' | 'whiteboard' | 'text'>('pdf');
+  const [isSplitView, setIsSplitView] = useState<boolean>(false);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -304,7 +308,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             </div>
           </div>
 
-          {/* Center: Tab Switcher (PDF View vs Text / Study Notes) */}
+          {/* Center: Tab Switcher (PDF View vs Whiteboard vs Text / Study Notes) */}
           <div
             style={{
               display: 'flex',
@@ -316,13 +320,15 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
           >
             <button
               type="button"
-              onClick={() => setActiveTab('pdf')}
+              onClick={() => {
+                setActiveTab('pdf');
+              }}
               style={{
                 backgroundColor: activeTab === 'pdf' ? '#FFFFFF' : 'transparent',
                 color: activeTab === 'pdf' ? '#000000' : '#6B6966',
                 border: 'none',
                 borderRadius: '4px',
-                padding: '6px 14px',
+                padding: '6px 12px',
                 fontSize: '12px',
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -336,15 +342,46 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               <BookOpen size={13} color={activeTab === 'pdf' ? '#000000' : '#6B6966'} />
               <span>PDF Viewer</span>
             </button>
+
             <button
               type="button"
-              onClick={() => setActiveTab('text')}
+              onClick={() => {
+                setActiveTab('whiteboard');
+                setIsSplitView(false);
+              }}
+              style={{
+                backgroundColor: activeTab === 'whiteboard' ? '#FFFFFF' : 'transparent',
+                color: activeTab === 'whiteboard' ? '#000000' : '#6B6966',
+                border: 'none',
+                borderRadius: '4px',
+                padding: '6px 12px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: activeTab === 'whiteboard' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                transition: 'all 0.15s ease',
+              }}
+              title="Dedicated infinite whiteboard for this PDF with Night Mode"
+            >
+              <PenTool size={13} color={activeTab === 'whiteboard' ? '#000000' : '#6B6966'} />
+              <span>Whiteboard</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('text');
+                setIsSplitView(false);
+              }}
               style={{
                 backgroundColor: activeTab === 'text' ? '#FFFFFF' : 'transparent',
                 color: activeTab === 'text' ? '#000000' : '#6B6966',
                 border: 'none',
                 borderRadius: '4px',
-                padding: '6px 14px',
+                padding: '6px 12px',
                 fontSize: '12px',
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -356,7 +393,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               }}
             >
               <FileCode size={13} color={activeTab === 'text' ? '#000000' : '#6B6966'} />
-              <span>Study Notes & Text</span>
+              <span>Study Notes</span>
             </button>
           </div>
 
@@ -433,6 +470,38 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             >
               <Sparkles size={14} color="#000000" />
               <span>AI Meaning</span>
+            </button>
+
+            {/* Split Screen Toggle (Read PDF + Sketch on Whiteboard) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!isSplitView) {
+                  setIsSplitView(true);
+                  setActiveTab('pdf');
+                } else {
+                  setIsSplitView(false);
+                }
+              }}
+              style={{
+                backgroundColor: isSplitView ? '#F0EEEB' : '#FFFFFF',
+                color: '#191919',
+                border: '1px solid',
+                borderColor: isSplitView ? '#191919' : '#E3E1DE',
+                borderRadius: '4px',
+                padding: '6px 11px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                transition: 'all 0.15s ease',
+              }}
+              title={isSplitView ? 'Exit Split View (Show full PDF)' : 'Split View: Read PDF and sketch on Whiteboard side-by-side'}
+            >
+              <Columns size={14} color={isSplitView ? '#000000' : '#6B6966'} />
+              <span>{isSplitView ? 'Exit Split' : 'Split View'}</span>
             </button>
 
             <button
@@ -671,58 +740,92 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                   </div>
                 </div>
               ) : blobUrl ? (
-                pdfViewerMode === 'interactive' ? (
-                  <InteractivePdfViewer
-                    blobUrl={blobUrl}
-                    onWordSelected={handleWordSelect}
-                    documentTitle={document.title}
-                    documentId={document.id}
-                  />
+                isSplitView ? (
+                  /* SPLIT VIEW: PDF on left (50%), Whiteboard on right (50%) */
+                  <div style={{ flex: 1, width: '100%', height: '100%', display: 'flex', flexDirection: 'row', overflow: 'hidden' }}>
+                    <div style={{ flex: 1, height: '100%', borderRight: '1px solid #DCDAD6', position: 'relative', overflow: 'hidden' }}>
+                      <InteractivePdfViewer
+                        blobUrl={blobUrl}
+                        onWordSelected={handleWordSelect}
+                        documentTitle={document.title}
+                        documentId={document.id}
+                      />
+                    </div>
+                    <div style={{ flex: 1, height: '100%', position: 'relative', overflow: 'hidden' }}>
+                      <PdfWhiteboard
+                        documentId={document.id}
+                        documentTitle={document.title}
+                        isSplitView={true}
+                        onToggleSplitView={() => setIsSplitView(false)}
+                      />
+                    </div>
+                  </div>
                 ) : (
-                  <object
-                    data={blobUrl}
-                    type="application/pdf"
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      border: 'none',
-                      display: 'block',
-                      backgroundColor: '#F7F6F5',
-                    }}
-                  >
-                    <iframe
-                      src={blobUrl}
-                      title={document.title}
+                  /* SINGLE VIEW: PDF 100% */
+                  pdfViewerMode === 'interactive' ? (
+                    <InteractivePdfViewer
+                      blobUrl={blobUrl}
+                      onWordSelected={handleWordSelect}
+                      documentTitle={document.title}
+                      documentId={document.id}
+                    />
+                  ) : (
+                    <object
+                      data={blobUrl}
+                      type="application/pdf"
                       style={{
                         width: '100%',
                         height: '100%',
                         border: 'none',
+                        display: 'block',
                         backgroundColor: '#F7F6F5',
                       }}
                     >
-                      <div
+                      <iframe
+                        src={blobUrl}
+                        title={document.title}
                         style={{
-                          padding: '30px',
-                          textAlign: 'center',
-                          color: '#191919',
-                          backgroundColor: '#FFFFFF',
+                          width: '100%',
+                          height: '100%',
+                          border: 'none',
+                          backgroundColor: '#F7F6F5',
                         }}
                       >
-                        Your browser does not support embedding PDFs directly.
-                        <div style={{ marginTop: '10px' }}>
-                          <a
-                            href={downloadUrl}
-                            download={document.filename || `${document.title}.pdf`}
-                            style={{ color: '#000000', fontWeight: 600 }}
-                          >
-                            Click here to download the PDF
-                          </a>
+                        <div
+                          style={{
+                            padding: '30px',
+                            textAlign: 'center',
+                            color: '#191919',
+                            backgroundColor: '#FFFFFF',
+                          }}
+                        >
+                          Your browser does not support embedding PDFs directly.
+                          <div style={{ marginTop: '10px' }}>
+                            <a
+                              href={downloadUrl}
+                              download={document.filename || `${document.title}.pdf`}
+                              style={{ color: '#000000', fontWeight: 600 }}
+                            >
+                              Click here to download the PDF
+                            </a>
+                          </div>
                         </div>
-                      </div>
-                    </iframe>
-                  </object>
+                      </iframe>
+                    </object>
+                  )
                 )
               ) : null}
+            </div>
+          )}
+
+          {/* TAB 2: DEDICATED FULL-CANVAS WHITEBOARD */}
+          {activeTab === 'whiteboard' && (
+            <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+              <PdfWhiteboard
+                documentId={document.id}
+                documentTitle={document.title}
+                isSplitView={false}
+              />
             </div>
           )}
 

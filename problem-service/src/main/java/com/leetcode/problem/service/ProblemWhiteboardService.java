@@ -47,6 +47,10 @@ public class ProblemWhiteboardService {
                             cloudStorageService.uploadFile(s3Key, wb.getData().getBytes(StandardCharsets.UTF_8), "application/json");
                             String s3ProblemKey = "whiteboards/by-problem/" + wb.getProblemId() + ".json";
                             cloudStorageService.uploadFile(s3ProblemKey, wb.getData().getBytes(StandardCharsets.UTF_8), "application/json");
+                            if (wb.getProblemId() != null && wb.getProblemId().startsWith("doc_")) {
+                                String s3DocKey = "whiteboards/by-document/" + wb.getProblemId().substring(4) + ".json";
+                                cloudStorageService.uploadFile(s3DocKey, wb.getData().getBytes(StandardCharsets.UTF_8), "application/json");
+                            }
                         }
                     }
                     log.info("ProblemWhiteboardService: Completed cloud sync of all whiteboard records to Backblaze B2");
@@ -89,7 +93,11 @@ public class ProblemWhiteboardService {
                     byte[] bytes = finalData.getBytes(StandardCharsets.UTF_8);
                     cloudStorageService.uploadFile(userKey, bytes, "application/json");
                     cloudStorageService.uploadFile(problemKey, bytes, "application/json");
-                    log.info("ProblemWhiteboardService: Successfully mirrored whiteboard for problem {} to B2 cloud ({})", problemId, userKey);
+                    if (problemId.startsWith("doc_")) {
+                        String docKey = "whiteboards/by-document/" + problemId.substring(4) + ".json";
+                        cloudStorageService.uploadFile(docKey, bytes, "application/json");
+                    }
+                    log.info("ProblemWhiteboardService: Successfully mirrored whiteboard for {} to B2 cloud ({})", problemId, userKey);
                 } catch (Exception e) {
                     log.warn("ProblemWhiteboardService: Failed to upload whiteboard to cloud: {}", e.getMessage());
                 }
@@ -125,9 +133,12 @@ public class ProblemWhiteboardService {
                 if (bytes == null || bytes.length == 0) {
                     bytes = cloudStorageService.downloadFile("whiteboards/by-problem/" + problemId + ".json");
                 }
+                if ((bytes == null || bytes.length == 0) && problemId.startsWith("doc_")) {
+                    bytes = cloudStorageService.downloadFile("whiteboards/by-document/" + problemId.substring(4) + ".json");
+                }
                 if (bytes != null && bytes.length > 0) {
                     String cloudData = new String(bytes, StandardCharsets.UTF_8);
-                    log.info("ProblemWhiteboardService: Restored whiteboard for problem {} directly from B2 cloud storage", problemId);
+                    log.info("ProblemWhiteboardService: Restored whiteboard for {} directly from B2 cloud storage", problemId);
                     return Optional.of(new ProblemWhiteboardDto(problemId, cloudData, Instant.now()));
                 }
             } catch (Exception e) {
