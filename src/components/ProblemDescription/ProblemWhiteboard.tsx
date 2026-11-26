@@ -9,6 +9,7 @@ import {
   Download,
   CheckCircle2,
   Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import api, { ProblemDto } from '../../services/api';
 
@@ -624,33 +625,47 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
             <Download size={12} />
           </button>
 
-          {/* Cloud Sync Status */}
+          {/* Cloud Sync Status Icon (Fixed 24x24 size, zero layout shift) */}
           <div
+            title={
+              saveStatus === 'saving'
+                ? 'Saving notes to database...'
+                : saveStatus === 'error'
+                ? 'Cloud save failed (saved locally)'
+                : 'All notes saved to database'
+            }
             style={{
+              width: '24px',
+              minWidth: '24px',
+              maxWidth: '24px',
+              height: '24px',
               display: 'flex',
               alignItems: 'center',
-              gap: '4px',
-              padding: '2px 7px',
-              borderRadius: '12px',
-              backgroundColor: saveStatus === 'error' ? '#FEF2F2' : '#F0FDF4',
-              color: saveStatus === 'error' ? '#B91C1C' : '#15803D',
-              fontSize: '10.5px',
-              fontWeight: 600,
-              marginLeft: '4px',
+              justifyContent: 'center',
+              borderRadius: '5px',
+              backgroundColor:
+                saveStatus === 'saving'
+                  ? '#FFFBEB'
+                  : saveStatus === 'error'
+                  ? '#FEF2F2'
+                  : '#F0FDF4',
+              border:
+                saveStatus === 'saving'
+                  ? '1px solid #FDE68A'
+                  : saveStatus === 'error'
+                  ? '1px solid #FECACA'
+                  : '1px solid #BBF7D0',
+              marginLeft: '2px',
+              flexShrink: 0,
+              transition: 'background-color 0.15s ease, border-color 0.15s ease',
             }}
           >
             {saveStatus === 'saving' ? (
-              <>
-                <Loader2 size={10} className="animate-spin" />
-                <span>Saving...</span>
-              </>
+              <Loader2 size={12} className="animate-spin" color="#D97706" />
             ) : saveStatus === 'error' ? (
-              <span>Offline</span>
+              <AlertCircle size={12} color="#B91C1C" />
             ) : (
-              <>
-                <CheckCircle2 size={10} />
-                <span>Saved</span>
-              </>
+              <CheckCircle2 size={12} color="#15803D" />
             )}
           </div>
         </div>
