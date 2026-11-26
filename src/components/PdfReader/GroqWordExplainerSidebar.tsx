@@ -44,6 +44,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
   onToggle,
   documentTitle,
   extractedText,
+  selectedTrigger,
   externalSelectedWord,
 }) => {
   const [currentWord, setCurrentWord] = useState<string>('');
