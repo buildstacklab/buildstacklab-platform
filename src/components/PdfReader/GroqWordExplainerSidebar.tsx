@@ -23,6 +23,7 @@ interface GroqWordExplainerSidebarProps {
   onToggle: () => void;
   documentTitle?: string;
   extractedText?: string;
+  selectedTrigger?: { word: string; context?: string; id: number } | null;
   externalSelectedWord?: string;
 }
 
@@ -103,7 +104,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
           setErrorMessage(`Unable to retrieve definition for "${cleanWord}". Please try again.`);
         }
       } catch (err: any) {
-        setErrorMessage(err?.message || 'Error communicating with Groq LPU.');
+        setErrorMessage(err?.message || 'Unable to connect to AI dictionary. Please retry.');
       } finally {
         setIsLoading(false);
       }
@@ -111,12 +112,14 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
     [documentTitle]
   );
 
-  // Respond to external selected words passed from parent
+  // Respond to external selected words passed from parent (with unique trigger ID)
   useEffect(() => {
-    if (externalSelectedWord && externalSelectedWord.trim().length >= 2) {
+    if (selectedTrigger && selectedTrigger.word.trim().length >= 2) {
+      lookupWord(selectedTrigger.word.trim(), selectedTrigger.context);
+    } else if (externalSelectedWord && externalSelectedWord.trim().length >= 2) {
       lookupWord(externalSelectedWord.trim());
     }
-  }, [externalSelectedWord, lookupWord]);
+  }, [selectedTrigger, externalSelectedWord, lookupWord]);
 
   // Listen to window copy event (for native PDF viewer iframe/object selection)
   useEffect(() => {
@@ -246,7 +249,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                   border: '1px solid #E3E1DE',
                 }}
               >
-                120B LPU
+                Instant
               </span>
             </div>
             <div style={{ fontSize: '10px', color: '#6B6966', marginTop: '1px' }}>
@@ -443,7 +446,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
                 Explaining "{currentWord}"...
               </div>
               <div style={{ fontSize: '11px', color: '#6B6966', marginTop: '2px' }}>
-                Synthesizing technical meaning via Groq LPU
+                Synthesizing technical meaning...
               </div>
             </div>
           </div>
@@ -936,7 +939,7 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
           fontWeight: 600,
         }}
       >
-        <span>⚡ Groq LPU High-Speed Inference</span>
+        <span>⚡ Instant Technical Copilot</span>
         <span>BuildStackLab Assistant</span>
       </div>
     </div>

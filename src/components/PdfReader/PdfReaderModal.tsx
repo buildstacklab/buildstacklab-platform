@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import api, { CourseDocumentDto } from '../../services/api';
 import { GroqWordExplainerSidebar } from './GroqWordExplainerSidebar';
+import { InteractivePdfViewer } from './InteractivePdfViewer';
 
 interface PdfReaderModalProps {
   isOpen: boolean;
@@ -39,7 +40,19 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isAiPanelOpen, setIsAiPanelOpen] = useState<boolean>(true);
   const [selectedWord, setSelectedWord] = useState<string>('');
+  const [selectedTrigger, setSelectedTrigger] = useState<{ word: string; context?: string; id: number } | null>(null);
+  const [pdfViewerMode, setPdfViewerMode] = useState<'interactive' | 'native'>('interactive');
   const [floatingPill, setFloatingPill] = useState<{ word: string; x: number; y: number } | null>(null);
+
+  const handleWordSelect = useCallback((word: string, context?: string) => {
+    if (!word || word.trim().length < 2) return;
+    const clean = word.replace(/^[^\w]+|[^\w]+$/g, '').trim();
+    if (clean.length >= 2) {
+      setSelectedWord(clean);
+      setIsAiPanelOpen(true);
+      setSelectedTrigger({ word: clean, context, id: Date.now() });
+    }
+  }, []);
 
   const handleViewerMouseUp = useCallback((e: React.MouseEvent) => {
     // Check if user selected any text inside the reader
@@ -52,7 +65,12 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
       const raw = sel.toString().trim();
       const cleaned = raw.replace(/^[^\w]+|[^\w]+$/g, '').trim();
       if (cleaned && cleaned.length >= 2 && cleaned.length <= 60 && !cleaned.includes('\n')) {
-        setSelectedWord(cleaned);
+        let ctx = '';
+        try {
+          ctx = sel.anchorNode?.textContent?.slice(0, 150) || '';
+        } catch {}
+        handleWordSelect(cleaned, ctx);
+
         const rect = sel.getRangeAt(0)?.getBoundingClientRect();
         if (rect && rect.top > 0) {
           setFloatingPill({
@@ -64,8 +82,8 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
       } else {
         setFloatingPill(null);
       }
-    }, 40);
-  }, []);
+    }, 30);
+  }, [handleWordSelect]);
 
   const fileUrl = useMemo(() => {
     if (!document) return '';
@@ -320,8 +338,57 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             </button>
           </div>
 
-          {/* Right actions: AI Glossary, Download, Open New Tab, Close */}
+          {/* Right actions: View mode, AI Glossary, Download, Open New Tab, Close */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            {activeTab === 'pdf' && blobUrl && !fetchError && (
+              <div
+                style={{
+                  display: 'flex',
+                  backgroundColor: '#F7F6F5',
+                  padding: '2px',
+                  borderRadius: '4px',
+                  border: '1px solid #E3E1DE',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setPdfViewerMode('interactive')}
+                  style={{
+                    backgroundColor: pdfViewerMode === 'interactive' ? '#FFFFFF' : 'transparent',
+                    color: pdfViewerMode === 'interactive' ? '#000000' : '#6B6966',
+                    border: 'none',
+                    borderRadius: '3px',
+                    padding: '4px 8px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    boxShadow: pdfViewerMode === 'interactive' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                  }}
+                  title="Interactive text selection mode - double-click or drag on any word to get instant meaning"
+                >
+                  Interactive
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPdfViewerMode('native')}
+                  style={{
+                    backgroundColor: pdfViewerMode === 'native' ? '#FFFFFF' : 'transparent',
+                    color: pdfViewerMode === 'native' ? '#000000' : '#6B6966',
+                    border: 'none',
+                    borderRadius: '3px',
+                    padding: '4px 8px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    boxShadow: pdfViewerMode === 'native' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                  }}
+                  title="Browser native PDF plugin view"
+                >
+                  Native
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => setIsAiPanelOpen(!isAiPanelOpen)}
@@ -344,18 +411,6 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             >
               <Sparkles size={14} color="#000000" />
               <span>AI Meaning</span>
-              <span
-                style={{
-                  fontSize: '9px',
-                  backgroundColor: '#000000',
-                  color: '#FFFFFF',
-                  padding: '1px 5px',
-                  borderRadius: '3px',
-                  fontWeight: 700,
-                }}
-              >
-                Groq
-              </span>
             </button>
 
             <a
@@ -482,10 +537,10 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 }}
                 onClick={() => {
                   setIsAiPanelOpen(true);
-                  setSelectedWord(floatingPill.word);
+                  handleWordSelect(floatingPill.word);
                   setFloatingPill(null);
                 }}
-                title="Click to generate definition via Groq"
+                title="Click to view definition"
               >
                 <Sparkles size={12} color="#FFFFFF" />
                 <span>Explain "{floatingPill.word.length > 20 ? floatingPill.word.slice(0, 20) + '...' : floatingPill.word}"</span>
@@ -570,48 +625,56 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                   </div>
                 </div>
               ) : blobUrl ? (
-                <object
-                  data={blobUrl}
-                  type="application/pdf"
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    border: 'none',
-                    display: 'block',
-                    backgroundColor: '#F7F6F5',
-                  }}
-                >
-                  <iframe
-                    src={blobUrl}
-                    title={document.title}
+                pdfViewerMode === 'interactive' ? (
+                  <InteractivePdfViewer
+                    blobUrl={blobUrl}
+                    onWordSelected={handleWordSelect}
+                    documentTitle={document.title}
+                  />
+                ) : (
+                  <object
+                    data={blobUrl}
+                    type="application/pdf"
                     style={{
                       width: '100%',
                       height: '100%',
                       border: 'none',
+                      display: 'block',
                       backgroundColor: '#F7F6F5',
                     }}
                   >
-                    <div
+                    <iframe
+                      src={blobUrl}
+                      title={document.title}
                       style={{
-                        padding: '30px',
-                        textAlign: 'center',
-                        color: '#191919',
-                        backgroundColor: '#FFFFFF',
+                        width: '100%',
+                        height: '100%',
+                        border: 'none',
+                        backgroundColor: '#F7F6F5',
                       }}
                     >
-                      Your browser does not support embedding PDFs directly.
-                      <div style={{ marginTop: '10px' }}>
-                        <a
-                          href={downloadUrl}
-                          download={document.filename || `${document.title}.pdf`}
-                          style={{ color: '#000000', fontWeight: 600 }}
-                        >
-                          Click here to download the PDF
-                        </a>
+                      <div
+                        style={{
+                          padding: '30px',
+                          textAlign: 'center',
+                          color: '#191919',
+                          backgroundColor: '#FFFFFF',
+                        }}
+                      >
+                        Your browser does not support embedding PDFs directly.
+                        <div style={{ marginTop: '10px' }}>
+                          <a
+                            href={downloadUrl}
+                            download={document.filename || `${document.title}.pdf`}
+                            style={{ color: '#000000', fontWeight: 600 }}
+                          >
+                            Click here to download the PDF
+                          </a>
+                        </div>
                       </div>
-                    </div>
-                  </iframe>
-                </object>
+                    </iframe>
+                  </object>
+                )
               ) : null}
             </div>
           )}
@@ -707,6 +770,30 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
 
               {/* Text content view */}
               <div
+                onMouseUp={() => {
+                  setTimeout(() => {
+                    const sel = window.getSelection();
+                    if (!sel || sel.isCollapsed) return;
+                    const text = sel.toString().trim();
+                    if (text && text.length >= 2 && text.length <= 60 && !text.includes('\n')) {
+                      let ctx = '';
+                      try {
+                        ctx = sel.anchorNode?.textContent?.slice(0, 150) || '';
+                      } catch {}
+                      handleWordSelect(text, ctx);
+                    }
+                  }, 30);
+                }}
+                onDoubleClick={() => {
+                  setTimeout(() => {
+                    const sel = window.getSelection();
+                    if (!sel || sel.isCollapsed) return;
+                    const text = sel.toString().trim();
+                    if (text && text.length >= 2 && text.length <= 60) {
+                      handleWordSelect(text);
+                    }
+                  }, 30);
+                }}
                 style={{
                   flex: 1,
                   overflowY: 'auto',
@@ -764,12 +851,13 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
           )}
           </div>
 
-          {/* Groq AI Reading Assistant Sidebar */}
+          {/* AI Reading Assistant Sidebar */}
           <GroqWordExplainerSidebar
             isOpen={isAiPanelOpen}
             onToggle={() => setIsAiPanelOpen(!isAiPanelOpen)}
             documentTitle={document.title}
             extractedText={document.extractedText}
+            selectedTrigger={selectedTrigger}
             externalSelectedWord={selectedWord}
           />
 
