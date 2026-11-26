@@ -2,11 +2,14 @@ package com.leetcode.problem.controller;
 
 import com.leetcode.problem.dto.CodeDraftDto;
 import com.leetcode.problem.dto.CodeDraftRequest;
+import com.leetcode.problem.dto.ProblemWhiteboardDto;
+import com.leetcode.problem.dto.ProblemWhiteboardRequest;
 import com.leetcode.problem.dto.RunCodeRequest;
 import com.leetcode.problem.dto.RunCodeResponse;
 import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.service.CodeDraftService;
 import com.leetcode.problem.service.ProblemService;
+import com.leetcode.problem.service.ProblemWhiteboardService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,10 +23,15 @@ import java.util.List;
 public class ProblemController {
     private final ProblemService problemService;
     private final CodeDraftService codeDraftService;
+    private final ProblemWhiteboardService problemWhiteboardService;
 
-    public ProblemController(ProblemService problemService, CodeDraftService codeDraftService) {
+    public ProblemController(
+            ProblemService problemService,
+            CodeDraftService codeDraftService,
+            ProblemWhiteboardService problemWhiteboardService) {
         this.problemService = problemService;
         this.codeDraftService = codeDraftService;
+        this.problemWhiteboardService = problemWhiteboardService;
     }
 
     @GetMapping
@@ -121,6 +129,30 @@ public class ProblemController {
             @PathVariable String id,
             @RequestParam(required = false, defaultValue = "Java") String language) {
         codeDraftService.deleteDraft(id, language);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Touchpad / Handwritten Notes Whiteboard Endpoints (Persisted in DB per user/problem)
+     */
+    @PutMapping("/{id}/whiteboard")
+    public ResponseEntity<ProblemWhiteboardDto> saveWhiteboard(
+            @PathVariable String id,
+            @RequestBody ProblemWhiteboardRequest request) {
+        ProblemWhiteboardDto saved = problemWhiteboardService.saveWhiteboard(id, request);
+        return ResponseEntity.ok(saved);
+    }
+
+    @GetMapping("/{id}/whiteboard")
+    public ResponseEntity<ProblemWhiteboardDto> getWhiteboard(@PathVariable String id) {
+        return problemWhiteboardService.getWhiteboard(id)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.noContent().build());
+    }
+
+    @DeleteMapping("/{id}/whiteboard")
+    public ResponseEntity<Void> deleteWhiteboard(@PathVariable String id) {
+        problemWhiteboardService.deleteWhiteboard(id);
         return ResponseEntity.noContent().build();
     }
 }

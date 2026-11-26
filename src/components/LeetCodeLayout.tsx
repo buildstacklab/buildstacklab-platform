@@ -307,8 +307,36 @@ export const LeetCodeLayout: React.FC = () => {
   const [hasRun, setHasRun] = useState<boolean>(false);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [executionType, setExecutionType] = useState<'run' | 'submit'>('run');
-  const [leftTab, setLeftTab] = useState<'description' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
+  const [leftTab, setLeftTab] = useState<'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
   const [submissionResult, setSubmissionResult] = useState<SubmissionResponseDto | RunCodeResponseDto | null>(null);
+
+  // Sidebar Collapse / Expand state (persisted across sessions)
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('learning_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleSidebar = useCallback((collapsed: boolean) => {
+    setIsSidebarCollapsed(collapsed);
+    try {
+      localStorage.setItem('learning_sidebar_collapsed', String(collapsed));
+    } catch {}
+  }, []);
+
+  // Keyboard shortcut Ctrl+B / Cmd+B to toggle sidebar
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        handleToggleSidebar(!isSidebarCollapsed);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSidebarCollapsed, handleToggleSidebar]);
 
   // User-scoped localStorage keys to prevent cross-account code leakage (AUTH-105)
   const getDraftKey = useCallback(
@@ -1104,6 +1132,8 @@ export const LeetCodeLayout: React.FC = () => {
           <>
             {/* Reusable Sidenav: Algorithmic Foundations Track */}
             <TrackSidebar
+              isCollapsed={isSidebarCollapsed}
+              onToggleCollapse={handleToggleSidebar}
               trackTitle="Algorithmic Foundations"
               trackSubtitle="Graph theory, dynamic programming, divide & conquer, and core data structures."
               trackIcon={<Code2 size={15} color="#000000" />}

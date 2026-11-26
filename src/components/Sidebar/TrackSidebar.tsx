@@ -11,6 +11,8 @@ import {
   Circle,
   Filter,
   UploadCloud,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 
 export interface TrackSidebarItem {
@@ -98,6 +100,10 @@ export interface TrackSidebarProps {
     count: number;
     onClear: () => void;
   };
+
+  // 8. Collapse / Expand Sidebar Support
+  isCollapsed?: boolean;
+  onToggleCollapse?: (collapsed: boolean) => void;
 }
 
 export const TrackSidebar: React.FC<TrackSidebarProps> = ({
@@ -136,6 +142,8 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   emptyMessage,
   headerSlot,
   footerSlot,
+  isCollapsed = false,
+  onToggleCollapse,
 }) => {
   const effectiveSolvedCount = stats?.solved ?? solvedCount;
   const effectiveTotalCount = stats?.total ?? totalCount;
@@ -244,6 +252,130 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   const hasProgress = typeof effectiveSolvedCount === 'number' && typeof effectiveTotalCount === 'number';
   const progressPercent = hasProgress && effectiveTotalCount! > 0 ? Math.round((effectiveSolvedCount! / effectiveTotalCount!) * 100) : 0;
 
+  // Render Slim 42px Collapsed Rail
+  if (isCollapsed) {
+    return (
+      <aside
+        style={{
+          width: '42px',
+          minWidth: '42px',
+          maxWidth: '42px',
+          height: '100%',
+          maxHeight: '100%',
+          minHeight: 0,
+          backgroundColor: '#FFFFFF',
+          borderRight: '1px solid #E3E1DE',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          padding: '10px 0',
+          gap: '12px',
+          flexShrink: 0,
+          zIndex: 10,
+          userSelect: 'none',
+          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.02)',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => onToggleCollapse?.(false)}
+          title="Expand sidebar (Ctrl+B)"
+          style={{
+            width: '28px',
+            height: '28px',
+            borderRadius: '6px',
+            border: '1px solid #E3E1DE',
+            backgroundColor: '#F7F6F5',
+            color: '#191919',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            transition: 'all 0.15s ease',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = '#000000';
+            e.currentTarget.style.color = '#FFFFFF';
+            e.currentTarget.style.borderColor = '#000000';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = '#F7F6F5';
+            e.currentTarget.style.color = '#191919';
+            e.currentTarget.style.borderColor = '#E3E1DE';
+          }}
+        >
+          <PanelLeftOpen size={14} />
+        </button>
+
+        <div
+          title={trackTitle}
+          style={{
+            width: '28px',
+            height: '28px',
+            borderRadius: '6px',
+            backgroundColor: '#F7F6F5',
+            border: '1px solid #E3E1DE',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#191919',
+          }}
+        >
+          {trackIcon}
+        </div>
+
+        {effectiveIngestClick && (
+          <button
+            type="button"
+            onClick={effectiveIngestClick}
+            title={effectiveIngestText || 'Ingest paper'}
+            style={{
+              width: '28px',
+              height: '28px',
+              borderRadius: '6px',
+              border: '1px solid #E3E1DE',
+              backgroundColor: '#FFFFFF',
+              color: '#4A4845',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = '#F7F6F5';
+              e.currentTarget.style.color = '#000000';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = '#FFFFFF';
+              e.currentTarget.style.color = '#4A4845';
+            }}
+          >
+            <UploadCloud size={14} />
+          </button>
+        )}
+
+        {hasProgress && (
+          <div
+            title={`Solved: ${effectiveSolvedCount}/${effectiveTotalCount}`}
+            style={{
+              marginTop: 'auto',
+              fontSize: '10px',
+              fontWeight: 700,
+              color: '#15803D',
+              backgroundColor: '#F0FDF4',
+              border: '1px solid #BBF7D0',
+              padding: '2px 4px',
+              borderRadius: '10px',
+              textAlign: 'center',
+            }}
+          >
+            {effectiveSolvedCount}
+          </div>
+        )}
+      </aside>
+    );
+  }
+
   return (
     <aside
       style={{
@@ -311,46 +443,81 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
             </div>
           </div>
 
-          {/* Badge or Solved Counter */}
-          {hasProgress ? (
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                color: '#191919',
-                backgroundColor: '#F7F6F5',
-                padding: '2px 8px',
-                borderRadius: '12px',
-                border: '1px solid #E3E1DE',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                flexShrink: 0,
-                letterSpacing: '-0.01em',
-              }}
-            >
-              <CheckCircle2 size={11} color="#10B981" />
-              <span>
-                {effectiveSolvedCount}/{effectiveTotalCount}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+            {/* Badge or Solved Counter */}
+            {hasProgress ? (
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: '#191919',
+                  backgroundColor: '#F7F6F5',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  border: '1px solid #E3E1DE',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  flexShrink: 0,
+                  letterSpacing: '-0.01em',
+                }}
+              >
+                <CheckCircle2 size={11} color="#10B981" />
+                <span>
+                  {effectiveSolvedCount}/{effectiveTotalCount}
+                </span>
               </span>
-            </span>
-          ) : trackBadge ? (
-            <span
-              style={{
-                fontSize: '10.5px',
-                fontWeight: 600,
-                color: '#6B6966',
-                backgroundColor: '#F7F6F5',
-                padding: '2px 7px',
-                borderRadius: '4px',
-                border: '1px solid #E3E1DE',
-                flexShrink: 0,
-                letterSpacing: '-0.01em',
-              }}
-            >
-              {trackBadge}
-            </span>
-          ) : null}
+            ) : trackBadge ? (
+              <span
+                style={{
+                  fontSize: '10.5px',
+                  fontWeight: 600,
+                  color: '#6B6966',
+                  backgroundColor: '#F7F6F5',
+                  padding: '2px 7px',
+                  borderRadius: '4px',
+                  border: '1px solid #E3E1DE',
+                  flexShrink: 0,
+                  letterSpacing: '-0.01em',
+                }}
+              >
+                {trackBadge}
+              </span>
+            ) : null}
+
+            {/* Collapse Sidebar Button */}
+            {onToggleCollapse && (
+              <button
+                type="button"
+                onClick={() => onToggleCollapse(true)}
+                title="Collapse sidebar (Ctrl+B)"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '24px',
+                  height: '24px',
+                  borderRadius: '5px',
+                  border: '1px solid #E3E1DE',
+                  backgroundColor: '#FFFFFF',
+                  color: '#6B6966',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  transition: 'all 0.15s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = '#F7F6F5';
+                  e.currentTarget.style.color = '#000000';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = '#FFFFFF';
+                  e.currentTarget.style.color = '#6B6966';
+                }}
+              >
+                <PanelLeftClose size={13} />
+              </button>
+            )}
+          </div>
         </div>
 
         {trackSubtitle && (

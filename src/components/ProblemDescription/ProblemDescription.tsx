@@ -17,9 +17,11 @@ import {
   Copy,
   Check,
   Gamepad2,
+  PenTool,
 } from 'lucide-react';
 import { ProblemDto, SubmissionRecordDto, TestCaseDto, UserStatsDto } from '../../services/api';
 import { GameIntuitionView } from './GameIntuitionView';
+import { ProblemWhiteboard } from './ProblemWhiteboard';
 
 interface ProblemDescriptionProps {
   problem?: ProblemDto | null;
@@ -28,8 +30,8 @@ interface ProblemDescriptionProps {
   testCases?: TestCaseDto[];
   userStats?: UserStatsDto | null;
   onRefreshSubmissions?: () => void;
-  activeTab?: 'description' | 'game' | 'editorial' | 'solutions' | 'submissions';
-  onTabChange?: (tab: 'description' | 'game' | 'editorial' | 'solutions' | 'submissions') => void;
+  activeTab?: 'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions';
+  onTabChange?: (tab: 'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions') => void;
   onRestoreCode?: (code: string, language: string) => void;
 }
 
@@ -44,9 +46,9 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
   onTabChange,
   onRestoreCode,
 }) => {
-  const [internalTab, setInternalTab] = useState<'description' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
+  const [internalTab, setInternalTab] = useState<'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
   const activeTab = controlledTab ?? internalTab;
-  const setActiveTab = (tab: 'description' | 'game' | 'editorial' | 'solutions' | 'submissions') => {
+  const setActiveTab = (tab: 'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions') => {
     setInternalTab(tab);
     onTabChange?.(tab);
   };
@@ -343,6 +345,29 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
 
         <button
           type="button"
+          onClick={() => setActiveTab('whiteboard')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '8px 12px',
+            fontSize: '12px',
+            fontWeight: activeTab === 'whiteboard' ? 600 : 500,
+            letterSpacing: '-0.01em',
+            color: activeTab === 'whiteboard' ? '#000000' : '#6B6966',
+            backgroundColor: 'transparent',
+            border: 'none',
+            borderBottom: activeTab === 'whiteboard' ? '2px solid #000000' : '2px solid transparent',
+            cursor: 'pointer',
+            transition: 'color 0.15s ease',
+          }}
+        >
+          <PenTool size={13} color={activeTab === 'whiteboard' ? '#000000' : '#6B6966'} />
+          <span>Whiteboard</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('game')}
           style={{
             display: 'flex',
@@ -453,11 +478,13 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
       {/* Main Content Body */}
       <div style={{
         flex: 1,
-        overflowY: 'auto',
-        padding: '20px 24px',
+        overflowY: activeTab === 'whiteboard' ? 'hidden' : 'auto',
+        padding: activeTab === 'whiteboard' ? '0' : '20px 24px',
         lineHeight: '1.6',
         backgroundColor: '#FFFFFF',
         color: '#191919',
+        display: 'flex',
+        flexDirection: 'column',
       }}>
         {activeTab === 'description' && (
           <div>
@@ -673,6 +700,13 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {activeTab === 'whiteboard' && (
+          <ProblemWhiteboard
+            key={problem?.id || 'empty'}
+            problem={problem}
+          />
         )}
 
         {activeTab === 'game' && (

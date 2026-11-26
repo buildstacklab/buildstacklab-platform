@@ -30,6 +30,12 @@ export interface ProblemDto {
   gameIntuition?: string;
 }
 
+export interface WhiteboardDto {
+  problemId: string;
+  data: string;
+  updatedAt: string;
+}
+
 export interface GameIntuitionData {
   gameTitle: string;
   gameArchetype: 'PLATFORMER' | 'CHESS' | 'CATERPILLAR' | 'CINEMA_QUEUE' | 'KNAPSACK' | 'RACETRACK' | 'HIGHER_LOWER' | 'PUZZLE' | string;
@@ -576,6 +582,45 @@ export const api = {
     });
     if (!res.ok) throw new Error('Failed to regenerate game intuition');
     return res.json();
+  },
+
+  // Cloud Whiteboard (Touchpad handwritten notes persisted in DB)
+  saveProblemWhiteboard: async (problemId: string, data: string): Promise<WhiteboardDto | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${problemId}/whiteboard`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ data }),
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  getProblemWhiteboard: async (problemId: string): Promise<WhiteboardDto | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${problemId}/whiteboard`, {
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok || res.status === 204) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  deleteProblemWhiteboard: async (problemId: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${problemId}/whiteboard`, {
+        method: 'DELETE',
+        headers: { ...getAuthHeaders() },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   },
 };
 
