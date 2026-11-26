@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   X,
   Download,
@@ -18,7 +18,7 @@ import {
   Columns,
 } from 'lucide-react';
 import api, { CourseDocumentDto } from '../../services/api';
-import { GroqWordExplainerSidebar } from './GroqWordExplainerSidebar';
+import { FloatingAiDefinitionCard, SelectedTextPosition } from './FloatingAiDefinitionCard';
 import { InteractivePdfViewer } from './InteractivePdfViewer';
 import { PdfWhiteboard } from './PdfWhiteboard';
 
@@ -45,57 +45,145 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   const [copied, setCopied] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
-  const [isAiPanelOpen, setIsAiPanelOpen] = useState<boolean>(true);
   const [selectedWord, setSelectedWord] = useState<string>('');
-  const [selectedTrigger, setSelectedTrigger] = useState<{ word: string; context?: string; id: number } | null>(null);
   const [pdfViewerMode, setPdfViewerMode] = useState<'interactive' | 'native'>('interactive');
-  const [floatingPill, setFloatingPill] = useState<{ word: string; x: number; y: number } | null>(null);
 
-  const handleWordSelect = useCallback((word: string, context?: string) => {
-    if (!word || word.trim().length < 2) return;
-    const clean = word.replace(/^[^\w]+|[^\w]+$/g, '').trim();
-    if (clean.length >= 2) {
-      setSelectedWord(clean);
-      setIsAiPanelOpen(true);
-      setSelectedTrigger({ word: clean, context, id: Date.now() });
-    }
-  }, []);
+  // Floating AI Definition Card State (Dark Mode, placed beside selected text)
+  const [floatingCard, setFloatingCard] = useState<{
+    word: string;
+    context?: string;
+    position: SelectedTextPosition | null;
+  } | null>(null);
 
-  const handleViewerMouseUp = useCallback((e: React.MouseEvent) => {
-    // If in interactive PDF mode, InteractivePdfViewer manages selection & micro-toolbar directly
-    if (pdfViewerMode === 'interactive' && activeTab === 'pdf') {
-      return;
-    }
+  // Split View Resizer: Draggable split ratio (20% to 80%, default 50%)
+  const [splitRatio, setSplitRatio] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('pdf_whiteboard_split_ratio');
+      if (saved) {
+        const val = parseFloat(saved);
+        if (!isNaN(val) && val >= 20 && val <= 80) return val;
+      }
+    } catch {}
+    return 50;
+  });
+  const [isDraggingSplit, setIsDraggingSplit] = useState<boolean>(false);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
 
-    // Check if user selected any text inside the reader
-    setTimeout(() => {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) {
-        setFloatingPill(null);
+  // Handle Splitter Dragging
+  const handleSplitMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsDraggingSplit(true);
+  };
+
+  useEffect(() => {
+    if (!isDraggingSplit) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!splitContainerRef.current) return;
+      const rect = splitContainerRef.current.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const rawPercent = ((e.clientX - rect.left) / rect.width) * 100;
+      const clamped = Math.min(80, Math.max(20, Math.round(rawPercent * 10) / 10));
+      setSplitRatio(clamped);
+    };
+
+    const handleMouseUp = () => {
+      setIsDraggingSplit(false);
+      try {
+        localStorage.setItem('pdf_whiteboard_split_ratio', splitRatio.toString());
+      } catch {}
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isDraggingSplit, splitRatio]);
+
+  const handleWordSelect = useCallback(
+    (word: string, context?: string, position?: SelectedTextPosition) => {
+      if (!word || word.trim().length < 2) return;
+      const clean = word.replace(/^[^\w]+|[^\w]+$/g, '').trim();
+      if (clean.length >= 2) {
+        setSelectedWord(clean);
+        setFloatingCard({
+          word: clean,
+          context,
+          position: position || null,
+        });
+      }
+    },
+    []
+  );
+
+  const handleCardHighlight = useCallback(
+    (textToHighlight: string) => {
+      if (!document?.id) return;
+      try {
+        const key = `pdf_highlights_${document.id}`;
+        const stored = localStorage.getItem(key);
+        const existing = stored ? JSON.parse(stored) : [];
+        const newHighlight = {
+          id: `hl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          text: textToHighlight,
+          page: 1,
+          color: '#FEF08A',
+          createdAt: Date.now(),
+        };
+        localStorage.setItem(key, JSON.stringify([newHighlight, ...existing]));
+        window.dispatchEvent(new CustomEvent('pdf-highlights-updated'));
+      } catch {}
+    },
+    [document?.id]
+  );
+
+  const handleViewerMouseUp = useCallback(
+    (e: React.MouseEvent) => {
+      // If in interactive PDF mode, InteractivePdfViewer manages selection coordinates directly
+      if (pdfViewerMode === 'interactive' && activeTab === 'pdf') {
         return;
       }
-      const raw = sel.toString().trim();
-      const cleaned = raw.replace(/^[^\w]+|[^\w]+$/g, '').trim();
-      if (cleaned && cleaned.length >= 2 && cleaned.length <= 60 && !cleaned.includes('\n')) {
-        let ctx = '';
-        try {
-          ctx = sel.anchorNode?.textContent?.slice(0, 150) || '';
-        } catch {}
-        handleWordSelect(cleaned, ctx);
 
-        const rect = sel.getRangeAt(0)?.getBoundingClientRect();
-        if (rect && rect.top > 0) {
-          setFloatingPill({
-            word: cleaned,
-            x: Math.min(window.innerWidth - 240, Math.max(20, rect.left)),
-            y: Math.max(10, rect.top - 38),
-          });
+      // Check if user selected any text inside the reader or study notes tab
+      setTimeout(() => {
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed) return;
+        const raw = sel.toString().trim();
+        const cleaned = raw.replace(/^[^\w]+|[^\w]+$/g, '').trim();
+        if (cleaned && cleaned.length >= 2 && cleaned.length <= 80 && !cleaned.includes('\n\n')) {
+          let ctx = '';
+          try {
+            ctx = sel.anchorNode?.textContent?.slice(0, 150) || '';
+          } catch {}
+
+          const range = sel.getRangeAt(0);
+          const rect = range?.getBoundingClientRect();
+
+          handleWordSelect(
+            cleaned,
+            ctx,
+            rect
+              ? {
+                  x: rect.left,
+                  y: rect.top,
+                  rect: {
+                    left: rect.left,
+                    top: rect.top,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                    width: rect.width,
+                    height: rect.height,
+                  },
+                }
+              : undefined
+          );
         }
-      } else {
-        setFloatingPill(null);
-      }
-    }, 30);
-  }, [handleWordSelect]);
+      }, 30);
+    },
+    [handleWordSelect, pdfViewerMode, activeTab]
+  );
 
   const fileUrl = useMemo(() => {
     if (!document) return '';
@@ -450,12 +538,21 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setIsAiPanelOpen(!isAiPanelOpen)}
+              onClick={() => {
+                if (floatingCard) {
+                  setFloatingCard(null);
+                } else {
+                  setFloatingCard({
+                    word: selectedWord || 'WAL',
+                    position: null,
+                  });
+                }
+              }}
               style={{
-                backgroundColor: isAiPanelOpen ? '#F0EEEB' : '#FFFFFF',
-                color: '#191919',
+                backgroundColor: floatingCard ? '#18181D' : '#FFFFFF',
+                color: floatingCard ? '#FFFFFF' : '#191919',
                 border: '1px solid',
-                borderColor: isAiPanelOpen ? '#191919' : '#E3E1DE',
+                borderColor: floatingCard ? '#27272A' : '#E3E1DE',
                 borderRadius: '4px',
                 padding: '6px 12px',
                 fontSize: '12px',
@@ -466,9 +563,9 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 gap: '6px',
                 transition: 'all 0.15s ease',
               }}
-              title="Toggle AI Technical Glossary & Reading Copilot"
+              title="Toggle AI Technical Meaning Card (Dark Mode)"
             >
-              <Sparkles size={14} color="#000000" />
+              <Sparkles size={14} color={floatingCard ? '#FBBF24' : '#000000'} />
               <span>AI Meaning</span>
             </button>
 
@@ -628,39 +725,6 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             }}
             onMouseUp={handleViewerMouseUp}
           >
-            {/* Floating Quick Action Pill (Cognition Black & White Theme) */}
-            {floatingPill && (
-              <div
-                style={{
-                  position: 'fixed',
-                  left: floatingPill.x,
-                  top: floatingPill.y,
-                  zIndex: 10000,
-                  backgroundColor: '#000000',
-                  color: '#FFFFFF',
-                  borderRadius: '6px',
-                  padding: '6px 12px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22)',
-                  cursor: 'pointer',
-                  border: '1px solid #333333',
-                  fontFamily: 'var(--font-sans, "Inter", sans-serif)',
-                }}
-                onClick={() => {
-                  setIsAiPanelOpen(true);
-                  handleWordSelect(floatingPill.word);
-                  setFloatingPill(null);
-                }}
-                title="Click to view definition"
-              >
-                <Sparkles size={12} color="#FFFFFF" />
-                <span>Explain "{floatingPill.word.length > 20 ? floatingPill.word.slice(0, 20) + '...' : floatingPill.word}"</span>
-              </div>
-            )}
 
             {/* TAB 1: PDF VIEWER */}
           {activeTab === 'pdf' && (
@@ -741,9 +805,30 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 </div>
               ) : blobUrl ? (
                 isSplitView ? (
-                  /* SPLIT VIEW: PDF on left (50%), Whiteboard on right (50%) */
-                  <div style={{ flex: 1, width: '100%', height: '100%', display: 'flex', flexDirection: 'row', overflow: 'hidden' }}>
-                    <div style={{ flex: 1, height: '100%', borderRight: '1px solid #DCDAD6', position: 'relative', overflow: 'hidden' }}>
+                  /* SPLIT VIEW: Resizable PDF on left, Draggable Divider, Whiteboard on right */
+                  <div
+                    ref={splitContainerRef}
+                    style={{
+                      flex: 1,
+                      width: '100%',
+                      height: '100%',
+                      display: 'flex',
+                      flexDirection: 'row',
+                      overflow: 'hidden',
+                      position: 'relative',
+                      userSelect: isDraggingSplit ? 'none' : 'auto',
+                    }}
+                  >
+                    {/* Left Pane: PDF Viewer */}
+                    <div
+                      style={{
+                        width: `calc(${splitRatio}% - 4px)`,
+                        height: '100%',
+                        position: 'relative',
+                        overflow: 'hidden',
+                        pointerEvents: isDraggingSplit ? 'none' : 'auto',
+                      }}
+                    >
                       <InteractivePdfViewer
                         blobUrl={blobUrl}
                         onWordSelected={handleWordSelect}
@@ -751,7 +836,50 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                         documentId={document.id}
                       />
                     </div>
-                    <div style={{ flex: 1, height: '100%', position: 'relative', overflow: 'hidden' }}>
+
+                    {/* Draggable Divider Bar */}
+                    <div
+                      onMouseDown={handleSplitMouseDown}
+                      onDoubleClick={() => setSplitRatio(50)}
+                      title="Drag to resize PDF / Whiteboard split ratio (Double-click to reset 50/50)"
+                      style={{
+                        width: '8px',
+                        height: '100%',
+                        cursor: 'col-resize',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: isDraggingSplit ? '#E2E8F0' : '#F1F5F9',
+                        borderLeft: '1px solid #CBD5E1',
+                        borderRight: '1px solid #CBD5E1',
+                        zIndex: 20,
+                        position: 'relative',
+                        flexShrink: 0,
+                        transition: isDraggingSplit ? 'none' : 'background-color 0.15s ease',
+                      }}
+                    >
+                      {/* Visual Grip Handle */}
+                      <div
+                        style={{
+                          width: '4px',
+                          height: '32px',
+                          borderRadius: '2px',
+                          backgroundColor: isDraggingSplit ? '#2563EB' : '#94A3B8',
+                          transition: 'background-color 0.15s ease',
+                        }}
+                      />
+                    </div>
+
+                    {/* Right Pane: Whiteboard */}
+                    <div
+                      style={{
+                        width: `calc(${100 - splitRatio}% - 4px)`,
+                        height: '100%',
+                        position: 'relative',
+                        overflow: 'hidden',
+                        pointerEvents: isDraggingSplit ? 'none' : 'auto',
+                      }}
+                    >
                       <PdfWhiteboard
                         documentId={document.id}
                         documentTitle={document.title}
@@ -925,12 +1053,31 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                     const sel = window.getSelection();
                     if (!sel || sel.isCollapsed) return;
                     const text = sel.toString().trim();
-                    if (text && text.length >= 2 && text.length <= 60 && !text.includes('\n')) {
+                    if (text && text.length >= 2 && text.length <= 80 && !text.includes('\n\n')) {
                       let ctx = '';
                       try {
                         ctx = sel.anchorNode?.textContent?.slice(0, 150) || '';
                       } catch {}
-                      handleWordSelect(text, ctx);
+                      const range = sel.getRangeAt(0);
+                      const rect = range?.getBoundingClientRect();
+                      handleWordSelect(
+                        text,
+                        ctx,
+                        rect
+                          ? {
+                              x: rect.left,
+                              y: rect.top,
+                              rect: {
+                                left: rect.left,
+                                top: rect.top,
+                                right: rect.right,
+                                bottom: rect.bottom,
+                                width: rect.width,
+                                height: rect.height,
+                              },
+                            }
+                          : undefined
+                      );
                     }
                   }, 30);
                 }}
@@ -939,8 +1086,27 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                     const sel = window.getSelection();
                     if (!sel || sel.isCollapsed) return;
                     const text = sel.toString().trim();
-                    if (text && text.length >= 2 && text.length <= 60) {
-                      handleWordSelect(text);
+                    if (text && text.length >= 2 && text.length <= 80) {
+                      const range = sel.getRangeAt(0);
+                      const rect = range?.getBoundingClientRect();
+                      handleWordSelect(
+                        text,
+                        undefined,
+                        rect
+                          ? {
+                              x: rect.left,
+                              y: rect.top,
+                              rect: {
+                                left: rect.left,
+                                top: rect.top,
+                                right: rect.right,
+                                bottom: rect.bottom,
+                                width: rect.width,
+                                height: rect.height,
+                              },
+                            }
+                          : undefined
+                      );
                     }
                   }, 30);
                 }}
@@ -1001,55 +1167,16 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
           )}
           </div>
 
-          {/* AI Reading Assistant Sidebar */}
-          <GroqWordExplainerSidebar
-            isOpen={isAiPanelOpen}
-            onToggle={() => setIsAiPanelOpen(!isAiPanelOpen)}
-            documentTitle={document.title}
-            documentId={document.id}
-            extractedText={document.extractedText}
-            selectedTrigger={selectedTrigger}
-            externalSelectedWord={selectedWord}
-          />
-
-          {/* Collapsed State Ribbon Button (Cognition Warm Stone Theme) */}
-          {!isAiPanelOpen && (
-            <button
-              type="button"
-              onClick={() => setIsAiPanelOpen(true)}
-              style={{
-                width: '32px',
-                height: '100%',
-                backgroundColor: '#F7F6F5',
-                border: 'none',
-                borderLeft: '1px solid #E3E1DE',
-                color: '#191919',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '12px',
-                padding: '12px 4px',
-                transition: 'background-color 0.15s',
-              }}
-              title="Expand AI Reading Copilot"
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F0EEEB')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#F7F6F5')}
-            >
-              <Sparkles size={14} color="#000000" />
-              <span
-                style={{
-                  writingMode: 'vertical-rl',
-                  textOrientation: 'mixed',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  letterSpacing: '0.04em',
-                }}
-              >
-                AI Meaning
-              </span>
-            </button>
+          {/* Floating Dark Mode AI Meaning Card directly beside selected text in PDF */}
+          {floatingCard && (
+            <FloatingAiDefinitionCard
+              word={floatingCard.word}
+              context={floatingCard.context}
+              documentTitle={document.title}
+              position={floatingCard.position}
+              onClose={() => setFloatingCard(null)}
+              onHighlight={handleCardHighlight}
+            />
           )}
         </div>
       </div>

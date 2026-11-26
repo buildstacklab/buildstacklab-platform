@@ -33,9 +33,22 @@ if (typeof window !== 'undefined') {
   pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
 }
 
+export interface SelectedTextCoords {
+  x: number;
+  y: number;
+  rect?: {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    width: number;
+    height: number;
+  };
+}
+
 interface InteractivePdfViewerProps {
   blobUrl: string;
-  onWordSelected: (word: string, context?: string) => void;
+  onWordSelected: (word: string, context?: string, position?: SelectedTextCoords) => void;
   documentTitle?: string;
   documentId?: string;
 }
@@ -295,8 +308,19 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             y: Math.max(10, rect.top - 46),
           });
 
-          // Trigger AI reading copilot automatically
-          onWordSelected(cleaned, ctx);
+          // Trigger AI reading copilot automatically with precise selection bounds
+          onWordSelected(cleaned, ctx, {
+            x: rect.left,
+            y: rect.top,
+            rect: {
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+            },
+          });
         }
       } else {
         setFloatingSelection(null);
@@ -1034,7 +1058,10 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
           <button
             type="button"
             onClick={() => {
-              onWordSelected(floatingSelection.text, floatingSelection.context);
+              onWordSelected(floatingSelection.text, floatingSelection.context, {
+                x: floatingSelection.x,
+                y: floatingSelection.y,
+              });
               setFloatingSelection(null);
             }}
             style={{
