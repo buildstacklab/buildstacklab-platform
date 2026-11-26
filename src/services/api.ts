@@ -36,6 +36,22 @@ export interface WhiteboardDto {
   updatedAt: string;
 }
 
+export interface AiWordExplanationDto {
+  word: string;
+  partOfSpeech?: string;
+  shortDefinition: string;
+  detailedExplanation: string;
+  engineeringContext?: string;
+  example?: string;
+  relatedTerms?: string[];
+}
+
+export interface AiWordExplanationRequest {
+  word: string;
+  context?: string;
+  documentTitle?: string;
+}
+
 export interface GameIntuitionData {
   gameTitle: string;
   gameArchetype: 'PLATFORMER' | 'CHESS' | 'CATERPILLAR' | 'CINEMA_QUEUE' | 'KNAPSACK' | 'RACETRACK' | 'HIGHER_LOWER' | 'PUZZLE' | string;
@@ -632,6 +648,20 @@ export const api = {
       return res.ok;
     } catch {
       return false;
+    }
+  },
+
+  defineWord: async (req: AiWordExplanationRequest): Promise<AiWordExplanationDto | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/ai/define-word`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify(req),
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
     }
   },
 };

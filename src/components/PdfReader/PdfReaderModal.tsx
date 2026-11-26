@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   X,
   Download,
@@ -11,8 +11,10 @@ import {
   Loader2,
   AlertCircle,
   FileCode,
+  Sparkles,
 } from 'lucide-react';
 import api, { CourseDocumentDto } from '../../services/api';
+import { GroqWordExplainerSidebar } from './GroqWordExplainerSidebar';
 
 interface PdfReaderModalProps {
   isOpen: boolean;
@@ -35,6 +37,35 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isAiPanelOpen, setIsAiPanelOpen] = useState<boolean>(true);
+  const [selectedWord, setSelectedWord] = useState<string>('');
+  const [floatingPill, setFloatingPill] = useState<{ word: string; x: number; y: number } | null>(null);
+
+  const handleViewerMouseUp = useCallback((e: React.MouseEvent) => {
+    // Check if user selected any text inside the reader
+    setTimeout(() => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) {
+        setFloatingPill(null);
+        return;
+      }
+      const raw = sel.toString().trim();
+      const cleaned = raw.replace(/^[^\w]+|[^\w]+$/g, '').trim();
+      if (cleaned && cleaned.length >= 2 && cleaned.length <= 60 && !cleaned.includes('\n')) {
+        setSelectedWord(cleaned);
+        const rect = sel.getRangeAt(0)?.getBoundingClientRect();
+        if (rect && rect.top > 0) {
+          setFloatingPill({
+            word: cleaned,
+            x: Math.min(window.innerWidth - 240, Math.max(20, rect.left)),
+            y: Math.max(10, rect.top - 38),
+          });
+        }
+      } else {
+        setFloatingPill(null);
+      }
+    }, 40);
+  }, []);
 
   const fileUrl = useMemo(() => {
     if (!document) return '';
@@ -289,8 +320,44 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             </button>
           </div>
 
-          {/* Right actions: Download, Open New Tab, Close */}
+          {/* Right actions: AI Glossary, Download, Open New Tab, Close */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => setIsAiPanelOpen(!isAiPanelOpen)}
+              style={{
+                backgroundColor: isAiPanelOpen ? '#FAF5FF' : '#FFFFFF',
+                color: isAiPanelOpen ? '#7E22CE' : '#475569',
+                border: '1px solid',
+                borderColor: isAiPanelOpen ? '#D8B4FE' : '#CBD5E1',
+                borderRadius: '4px',
+                padding: '6px 12px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.15s ease',
+              }}
+              title="Toggle Groq AI Technical Glossary & Meaning Copilot"
+            >
+              <Sparkles size={14} color="#9333EA" />
+              <span>AI Meaning</span>
+              <span
+                style={{
+                  fontSize: '9px',
+                  backgroundColor: '#9333EA',
+                  color: '#FFFFFF',
+                  padding: '1px 5px',
+                  borderRadius: '3px',
+                  fontWeight: 700,
+                }}
+              >
+                Groq
+              </span>
+            </button>
+
             <a
               href={downloadUrl}
               download={document.filename || `${document.title}.pdf`}
@@ -375,11 +442,56 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             backgroundColor: '#F8FAFC',
             position: 'relative',
             display: 'flex',
-            flexDirection: 'column',
+            flexDirection: 'row',
             overflow: 'hidden',
           }}
         >
-          {/* TAB 1: PDF VIEWER */}
+          {/* Main Viewer Area (PDF / Text) */}
+          <div
+            style={{
+              flex: 1,
+              height: '100%',
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+            onMouseUp={handleViewerMouseUp}
+          >
+            {/* Floating Quick Action Pill */}
+            {floatingPill && (
+              <div
+                style={{
+                  position: 'fixed',
+                  left: floatingPill.x,
+                  top: floatingPill.y,
+                  zIndex: 10000,
+                  backgroundColor: '#581C87',
+                  color: '#FFFFFF',
+                  borderRadius: '6px',
+                  padding: '5px 12px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  boxShadow: '0 8px 24px rgba(88, 28, 135, 0.35)',
+                  cursor: 'pointer',
+                  border: '1px solid #7E22CE',
+                }}
+                onClick={() => {
+                  setIsAiPanelOpen(true);
+                  setSelectedWord(floatingPill.word);
+                  setFloatingPill(null);
+                }}
+                title="Click to generate Groq definition"
+              >
+                <Sparkles size={12} color="#D8B4FE" />
+                <span>Explain "{floatingPill.word.length > 20 ? floatingPill.word.slice(0, 20) + '...' : floatingPill.word}"</span>
+              </div>
+            )}
+
+            {/* TAB 1: PDF VIEWER */}
           {activeTab === 'pdf' && (
             <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative' }}>
               {isLoading ? (
@@ -648,6 +760,56 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 )}
               </div>
             </div>
+          )}
+          </div>
+
+          {/* Groq AI Reading Assistant Sidebar */}
+          <GroqWordExplainerSidebar
+            isOpen={isAiPanelOpen}
+            onToggle={() => setIsAiPanelOpen(!isAiPanelOpen)}
+            documentTitle={document.title}
+            extractedText={document.extractedText}
+            externalSelectedWord={selectedWord}
+          />
+
+          {/* Collapsed State Ribbon Button */}
+          {!isAiPanelOpen && (
+            <button
+              type="button"
+              onClick={() => setIsAiPanelOpen(true)}
+              style={{
+                width: '32px',
+                height: '100%',
+                backgroundColor: '#FAF5FF',
+                border: 'none',
+                borderLeft: '1px solid #E9D5FF',
+                color: '#7E22CE',
+                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '12px',
+                padding: '12px 4px',
+                transition: 'background-color 0.15s',
+              }}
+              title="Expand Groq AI Reading Copilot"
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#F3E8FF')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FAF5FF')}
+            >
+              <Sparkles size={15} color="#9333EA" />
+              <span
+                style={{
+                  writingMode: 'vertical-rl',
+                  textOrientation: 'mixed',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  letterSpacing: '0.04em',
+                }}
+              >
+                Groq AI Meaning
+              </span>
+            </button>
           )}
         </div>
       </div>
