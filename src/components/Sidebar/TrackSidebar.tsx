@@ -142,9 +142,47 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   emptyMessage,
   headerSlot,
   footerSlot,
-  isCollapsed = false,
-  onToggleCollapse,
+  isCollapsed: propIsCollapsed,
+  onToggleCollapse: propOnToggleCollapse,
 }) => {
+  // Sidenav collapse state: fallback to internal persisted state if not controlled by parent
+  const [internalCollapsed, setInternalCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('learning_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  // Cross-component sync for sidebar collapse (Navbar, Keybinding, and Multi-track workspaces)
+  useEffect(() => {
+    const handleSync = () => {
+      try {
+        const val = localStorage.getItem('learning_sidebar_collapsed') === 'true';
+        setInternalCollapsed(val);
+      } catch {}
+    };
+    window.addEventListener('sidebar-collapse-toggle', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('sidebar-collapse-toggle', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
+  }, []);
+
+  const isActuallyCollapsed = propIsCollapsed !== undefined ? propIsCollapsed : internalCollapsed;
+
+  const handleToggle = (next: boolean) => {
+    if (propOnToggleCollapse) {
+      propOnToggleCollapse(next);
+    }
+    setInternalCollapsed(next);
+    try {
+      localStorage.setItem('learning_sidebar_collapsed', String(next));
+      window.dispatchEvent(new Event('sidebar-collapse-toggle'));
+    } catch {}
+  };
+
   const effectiveSolvedCount = stats?.solved ?? solvedCount;
   const effectiveTotalCount = stats?.total ?? totalCount;
 
@@ -253,7 +291,7 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   const progressPercent = hasProgress && effectiveTotalCount! > 0 ? Math.round((effectiveSolvedCount! / effectiveTotalCount!) * 100) : 0;
 
   // Render Slim 42px Collapsed Rail
-  if (isCollapsed) {
+  if (isActuallyCollapsed) {
     return (
       <aside
         style={{
@@ -278,7 +316,7 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
       >
         <button
           type="button"
-          onClick={() => onToggleCollapse?.(false)}
+          onClick={() => handleToggle(false)}
           title="Expand sidebar (Ctrl+B)"
           style={{
             width: '28px',
@@ -486,37 +524,37 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
             ) : null}
 
             {/* Collapse Sidebar Button */}
-            {onToggleCollapse && (
-              <button
-                type="button"
-                onClick={() => onToggleCollapse(true)}
-                title="Collapse sidebar (Ctrl+B)"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '24px',
-                  height: '24px',
-                  borderRadius: '5px',
-                  border: '1px solid #E3E1DE',
-                  backgroundColor: '#FFFFFF',
-                  color: '#6B6966',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                  transition: 'all 0.15s ease',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = '#F7F6F5';
-                  e.currentTarget.style.color = '#000000';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = '#FFFFFF';
-                  e.currentTarget.style.color = '#6B6966';
-                }}
-              >
-                <PanelLeftClose size={13} />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => handleToggle(true)}
+              title="Collapse sidebar (Ctrl+B)"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '26px',
+                height: '26px',
+                borderRadius: '5px',
+                border: '1px solid #E3E1DE',
+                backgroundColor: '#FFFFFF',
+                color: '#6B6966',
+                cursor: 'pointer',
+                flexShrink: 0,
+                transition: 'all 0.15s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#F7F6F5';
+                e.currentTarget.style.color = '#000000';
+                e.currentTarget.style.borderColor = '#CBD5E1';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#FFFFFF';
+                e.currentTarget.style.color = '#6B6966';
+                e.currentTarget.style.borderColor = '#E3E1DE';
+              }}
+            >
+              <PanelLeftClose size={13} />
+            </button>
           </div>
         </div>
 

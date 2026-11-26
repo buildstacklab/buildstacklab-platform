@@ -323,7 +323,24 @@ export const LeetCodeLayout: React.FC = () => {
     setIsSidebarCollapsed(collapsed);
     try {
       localStorage.setItem('learning_sidebar_collapsed', String(collapsed));
+      window.dispatchEvent(new Event('sidebar-collapse-toggle'));
     } catch {}
+  }, []);
+
+  // Listen to sidebar-collapse-toggle events across all tracks and components
+  useEffect(() => {
+    const handleSync = () => {
+      try {
+        const val = localStorage.getItem('learning_sidebar_collapsed') === 'true';
+        setIsSidebarCollapsed(val);
+      } catch {}
+    };
+    window.addEventListener('sidebar-collapse-toggle', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('sidebar-collapse-toggle', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
   }, []);
 
   // Keyboard shortcut Ctrl+B / Cmd+B to toggle sidebar
@@ -1107,6 +1124,8 @@ export const LeetCodeLayout: React.FC = () => {
         userStats={userStats}
         isCurrentProblemSolved={Boolean(userStats?.solvedProblemIds?.includes(currentProblemId))}
         hasActiveEditor={Boolean(problem && activeTrack === 'algorithms')}
+        isSidebarCollapsed={isSidebarCollapsed}
+        onToggleSidebar={handleToggleSidebar}
       />
 
       {/* 2. Horizontal Engineering Track Bar (4 Pillars) */}

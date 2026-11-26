@@ -5,6 +5,8 @@ import {
   CloudUpload,
   LogOut,
   User as UserIcon,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { UserStatsDto } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -24,6 +26,8 @@ interface LeetCodeNavbarProps {
   userStats?: UserStatsDto | null;
   isCurrentProblemSolved?: boolean;
   hasActiveEditor?: boolean;
+  isSidebarCollapsed?: boolean;
+  onToggleSidebar?: (collapsed: boolean) => void;
 }
 
 export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
@@ -40,6 +44,8 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
   userStats,
   isCurrentProblemSolved = false,
   hasActiveEditor = false,
+  isSidebarCollapsed = false,
+  onToggleSidebar,
 }) => {
   const { user, isAuthenticated, logout, openAuthModal } = useAuth();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -62,7 +68,44 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
       }}
     >
       {/* Left Section: BuildStackLab Brand & Navigation */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        {/* Sidenav Expand/Collapse Toggle Button */}
+        {onToggleSidebar && (
+          <button
+            type="button"
+            onClick={() => onToggleSidebar(!isSidebarCollapsed)}
+            title={isSidebarCollapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '30px',
+              height: '30px',
+              borderRadius: '6px',
+              border: '1px solid #E3E1DE',
+              backgroundColor: isSidebarCollapsed ? '#000000' : '#FFFFFF',
+              color: isSidebarCollapsed ? '#FFFFFF' : '#4A4845',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              marginRight: '2px',
+            }}
+            onMouseEnter={(e) => {
+              if (!isSidebarCollapsed) {
+                e.currentTarget.style.backgroundColor = '#F7F6F5';
+                e.currentTarget.style.color = '#000000';
+              }
+            }}
+            onMouseLeave={(e) => {
+              if (!isSidebarCollapsed) {
+                e.currentTarget.style.backgroundColor = '#FFFFFF';
+                e.currentTarget.style.color = '#4A4845';
+              }
+            }}
+          >
+            {isSidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
+        )}
+
         <div title="BuildStackLab Home">
           <BuildStackLabLogo
             size={28}
