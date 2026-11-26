@@ -25,6 +25,8 @@ import {
   Layers,
   SlidersHorizontal,
   FileText,
+  Moon,
+  Sun,
 } from 'lucide-react';
 
 if (typeof window !== 'undefined') {
@@ -79,6 +81,21 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
   const [searchMatches, setSearchMatches] = useState<{ page: number; count: number }[]>([]);
   const [currentMatchIndex, setCurrentMatchIndex] = useState<number>(0);
   const [isSearching, setIsSearching] = useState<boolean>(false);
+
+  // Night Mode state (persisted in localStorage)
+  const [isNightMode, setIsNightMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const stored = localStorage.getItem('pdf_viewer_night_mode');
+    return stored === 'true';
+  });
+
+  const toggleNightMode = () => {
+    const next = !isNightMode;
+    setIsNightMode(next);
+    try {
+      localStorage.setItem('pdf_viewer_night_mode', String(next));
+    } catch {}
+  };
 
   // Highlights persistence
   const [highlights, setHighlights] = useState<HighlightItem[]>(() => {
@@ -401,7 +418,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        backgroundColor: '#EAE7E3', // Signature Adobe Reader canvas backdrop
+        backgroundColor: isNightMode ? '#0F0F11' : '#EAE7E3',
         overflow: 'hidden',
         position: 'relative',
         fontFamily: 'var(--font-sans, "Inter", sans-serif)',
@@ -412,15 +429,15 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
         style={{
           height: '46px',
           padding: '0 16px',
-          backgroundColor: '#FFFFFF',
-          borderBottom: '1px solid #DCDAD6',
+          backgroundColor: isNightMode ? '#18181B' : '#FFFFFF',
+          borderBottom: isNightMode ? '1px solid #27272A' : '1px solid #DCDAD6',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexShrink: 0,
           gap: '12px',
           userSelect: 'none',
-          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
+          boxShadow: isNightMode ? '0 1px 4px rgba(0, 0, 0, 0.4)' : '0 1px 3px rgba(0, 0, 0, 0.04)',
           zIndex: 15,
         }}
       >
@@ -431,11 +448,11 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             onClick={() => setShowThumbnails(!showThumbnails)}
             style={{
               padding: '6px',
-              backgroundColor: showThumbnails ? '#F0EEEB' : 'transparent',
+              backgroundColor: showThumbnails ? (isNightMode ? '#27272A' : '#F0EEEB') : 'transparent',
               border: '1px solid',
-              borderColor: showThumbnails ? '#191919' : '#E3E1DE',
+              borderColor: showThumbnails ? (isNightMode ? '#52525B' : '#191919') : (isNightMode ? '#3F3F46' : '#E3E1DE'),
               borderRadius: '4px',
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -448,12 +465,12 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
           </button>
 
           <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <FileText size={15} color="#6B6966" />
+            <FileText size={15} color={isNightMode ? '#A1A1AA' : '#6B6966'} />
             <span
               style={{
                 fontSize: '12px',
                 fontWeight: 600,
-                color: '#191919',
+                color: isNightMode ? '#F4F4F5' : '#191919',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -472,10 +489,10 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: '4px',
-            backgroundColor: '#F7F6F5',
+            backgroundColor: isNightMode ? '#242428' : '#F7F6F5',
             padding: '3px 8px',
             borderRadius: '6px',
-            border: '1px solid #E3E1DE',
+            border: isNightMode ? '1px solid #333338' : '1px solid #E3E1DE',
           }}
         >
           {/* Previous Page */}
@@ -488,7 +505,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               backgroundColor: 'transparent',
               border: 'none',
               borderRadius: '3px',
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               cursor: currentPage > 1 ? 'pointer' : 'default',
               opacity: currentPage > 1 ? 1 : 0.35,
               display: 'flex',
@@ -514,14 +531,14 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
                 padding: '2px 0',
                 fontSize: '11px',
                 fontWeight: 600,
-                border: '1px solid #DCDAD6',
+                border: isNightMode ? '1px solid #3F3F46' : '1px solid #DCDAD6',
                 borderRadius: '3px',
-                backgroundColor: '#FFFFFF',
-                color: '#191919',
+                backgroundColor: isNightMode ? '#18181B' : '#FFFFFF',
+                color: isNightMode ? '#F4F4F5' : '#191919',
                 outline: 'none',
               }}
             />
-            <span style={{ color: '#6B6966' }}>/ {numPages}</span>
+            <span style={{ color: isNightMode ? '#A1A1AA' : '#6B6966' }}>/ {numPages}</span>
           </div>
 
           {/* Next Page */}
@@ -534,7 +551,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               backgroundColor: 'transparent',
               border: 'none',
               borderRadius: '3px',
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               cursor: currentPage < numPages ? 'pointer' : 'default',
               opacity: currentPage < numPages ? 1 : 0.35,
               display: 'flex',
@@ -546,7 +563,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
           </button>
 
           {/* Divider */}
-          <div style={{ width: '1px', height: '16px', backgroundColor: '#DCDAD6', margin: '0 4px' }} />
+          <div style={{ width: '1px', height: '16px', backgroundColor: isNightMode ? '#333338' : '#DCDAD6', margin: '0 4px' }} />
 
           {/* Zoom Out */}
           <button
@@ -558,7 +575,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               backgroundColor: 'transparent',
               border: 'none',
               borderRadius: '3px',
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               cursor: scale > 0.6 ? 'pointer' : 'default',
               opacity: scale > 0.6 ? 1 : 0.35,
               display: 'flex',
@@ -574,7 +591,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             style={{
               fontSize: '11px',
               fontWeight: 600,
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               minWidth: '40px',
               textAlign: 'center',
             }}
@@ -592,7 +609,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               backgroundColor: 'transparent',
               border: 'none',
               borderRadius: '3px',
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               cursor: scale < 3.0 ? 'pointer' : 'default',
               opacity: scale < 3.0 ? 1 : 0.35,
               display: 'flex',
@@ -609,12 +626,12 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             onClick={handleFitWidth}
             style={{
               padding: '3px 7px',
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #DCDAD6',
+              backgroundColor: isNightMode ? '#242428' : '#FFFFFF',
+              border: isNightMode ? '1px solid #3F3F46' : '1px solid #DCDAD6',
               borderRadius: '3px',
               fontSize: '10px',
               fontWeight: 600,
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               cursor: 'pointer',
               marginLeft: '2px',
             }}
@@ -624,7 +641,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
           </button>
 
           {/* Divider */}
-          <div style={{ width: '1px', height: '16px', backgroundColor: '#DCDAD6', margin: '0 4px' }} />
+          <div style={{ width: '1px', height: '16px', backgroundColor: isNightMode ? '#333338' : '#DCDAD6', margin: '0 4px' }} />
 
           {/* Rotate */}
           <button
@@ -635,7 +652,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               backgroundColor: 'transparent',
               border: 'none',
               borderRadius: '3px',
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -646,16 +663,16 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
           </button>
         </div>
 
-        {/* Right: View Mode & Search */}
+        {/* Right: View Mode, Night Mode, Highlights & Search */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           {/* Continuous vs Single page toggle */}
           <div
             style={{
               display: 'flex',
-              backgroundColor: '#F7F6F5',
+              backgroundColor: isNightMode ? '#242428' : '#F7F6F5',
               padding: '2px',
               borderRadius: '4px',
-              border: '1px solid #E3E1DE',
+              border: isNightMode ? '1px solid #333338' : '1px solid #E3E1DE',
             }}
           >
             <button
@@ -663,10 +680,10 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               onClick={() => setViewMode('continuous')}
               style={{
                 padding: '3px 7px',
-                backgroundColor: viewMode === 'continuous' ? '#FFFFFF' : 'transparent',
+                backgroundColor: viewMode === 'continuous' ? (isNightMode ? '#3F3F46' : '#FFFFFF') : 'transparent',
                 border: 'none',
                 borderRadius: '3px',
-                color: viewMode === 'continuous' ? '#000000' : '#6B6966',
+                color: viewMode === 'continuous' ? (isNightMode ? '#FFFFFF' : '#000000') : (isNightMode ? '#A1A1AA' : '#6B6966'),
                 cursor: 'pointer',
                 fontSize: '10px',
                 fontWeight: 600,
@@ -681,10 +698,10 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               onClick={() => setViewMode('single')}
               style={{
                 padding: '3px 7px',
-                backgroundColor: viewMode === 'single' ? '#FFFFFF' : 'transparent',
+                backgroundColor: viewMode === 'single' ? (isNightMode ? '#3F3F46' : '#FFFFFF') : 'transparent',
                 border: 'none',
                 borderRadius: '3px',
-                color: viewMode === 'single' ? '#000000' : '#6B6966',
+                color: viewMode === 'single' ? (isNightMode ? '#FFFFFF' : '#000000') : (isNightMode ? '#A1A1AA' : '#6B6966'),
                 cursor: 'pointer',
                 fontSize: '10px',
                 fontWeight: 600,
@@ -702,11 +719,11 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               style={{
                 fontSize: '10px',
                 fontWeight: 600,
-                color: '#6B6966',
-                backgroundColor: '#F7F6F5',
+                color: isNightMode ? '#A1A1AA' : '#6B6966',
+                backgroundColor: isNightMode ? '#242428' : '#F7F6F5',
                 padding: '2px 6px',
                 borderRadius: '3px',
-                border: '1px solid #E3E1DE',
+                border: isNightMode ? '1px solid #333338' : '1px solid #E3E1DE',
               }}
               title={`${highlights.length} saved highlight${highlights.length > 1 ? 's' : ''}`}
             >
@@ -720,11 +737,11 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             onClick={() => setIsSearchOpen(!isSearchOpen)}
             style={{
               padding: '3px 8px',
-              backgroundColor: isSearchOpen ? '#F0EEEB' : '#FFFFFF',
+              backgroundColor: isSearchOpen ? (isNightMode ? '#27272A' : '#F0EEEB') : (isNightMode ? '#18181B' : '#FFFFFF'),
               border: '1px solid',
-              borderColor: isSearchOpen ? '#191919' : '#DCDAD6',
+              borderColor: isSearchOpen ? (isNightMode ? '#52525B' : '#191919') : (isNightMode ? '#3F3F46' : '#DCDAD6'),
               borderRadius: '4px',
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -737,6 +754,31 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             <Search size={12} />
             <span>Find</span>
           </button>
+
+          {/* Night Mode Toggle Button (Eye Care) */}
+          <button
+            type="button"
+            onClick={toggleNightMode}
+            style={{
+              padding: '3px 8px',
+              backgroundColor: isNightMode ? '#27272A' : '#F7F6F5',
+              border: '1px solid',
+              borderColor: isNightMode ? '#3F3F46' : '#E3E1DE',
+              borderRadius: '4px',
+              color: isNightMode ? '#FBBF24' : '#191919',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              fontSize: '11px',
+              fontWeight: 600,
+              transition: 'all 0.15s ease',
+            }}
+            title={isNightMode ? 'Switch to Light Mode' : 'Switch to Night Mode (Eye Care)'}
+          >
+            {isNightMode ? <Sun size={12} color="#FBBF24" /> : <Moon size={12} />}
+            <span>{isNightMode ? 'Night' : 'Night'}</span>
+          </button>
         </div>
       </div>
 
@@ -748,10 +790,10 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             top: '52px',
             right: '20px',
             zIndex: 100,
-            backgroundColor: '#FFFFFF',
-            border: '1px solid #DCDAD6',
+            backgroundColor: isNightMode ? '#1E1E22' : '#FFFFFF',
+            border: isNightMode ? '1px solid #3F3F46' : '1px solid #DCDAD6',
             borderRadius: '6px',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0,0,0,0.06)',
+            boxShadow: isNightMode ? '0 8px 24px rgba(0, 0, 0, 0.6)' : '0 8px 24px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0,0,0,0.06)',
             padding: '6px 10px',
             display: 'flex',
             alignItems: 'center',
@@ -759,7 +801,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             animation: 'fadeIn 0.15s ease',
           }}
         >
-          <Search size={13} color="#6B6966" />
+          <Search size={13} color={isNightMode ? '#A1A1AA' : '#6B6966'} />
           <input
             type="text"
             value={searchQuery}
@@ -784,14 +826,14 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               border: 'none',
               outline: 'none',
               fontSize: '12px',
-              color: '#191919',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               fontWeight: 500,
               backgroundColor: 'transparent',
             }}
           />
-          {isSearching && <Loader2 size={12} className="animate-spin" color="#191919" />}
+          {isSearching && <Loader2 size={12} className="animate-spin" color={isNightMode ? '#FFFFFF' : '#191919'} />}
           {searchMatches.length > 0 && !isSearching && (
-            <span style={{ fontSize: '11px', color: '#6B6966', whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '11px', color: isNightMode ? '#A1A1AA' : '#6B6966', whiteSpace: 'nowrap' }}>
               {currentMatchIndex + 1} of {searchMatches.length} pages
             </span>
           )}
@@ -814,7 +856,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               border: 'none',
               cursor: searchMatches.length > 0 ? 'pointer' : 'default',
               padding: '2px',
-              color: searchMatches.length > 0 ? '#191919' : '#DCDAD6',
+              color: searchMatches.length > 0 ? (isNightMode ? '#F4F4F5' : '#191919') : (isNightMode ? '#52525B' : '#DCDAD6'),
               display: 'flex',
               alignItems: 'center',
             }}
@@ -836,7 +878,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               border: 'none',
               cursor: searchMatches.length > 0 ? 'pointer' : 'default',
               padding: '2px',
-              color: searchMatches.length > 0 ? '#191919' : '#DCDAD6',
+              color: searchMatches.length > 0 ? (isNightMode ? '#F4F4F5' : '#191919') : (isNightMode ? '#52525B' : '#DCDAD6'),
               display: 'flex',
               alignItems: 'center',
             }}
@@ -844,7 +886,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
           >
             <ChevronDown size={14} />
           </button>
-          <div style={{ width: '1px', height: '14px', backgroundColor: '#E3E1DE' }} />
+          <div style={{ width: '1px', height: '14px', backgroundColor: isNightMode ? '#3F3F46' : '#E3E1DE' }} />
           <button
             type="button"
             onClick={() => {
@@ -857,7 +899,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               border: 'none',
               cursor: 'pointer',
               padding: '2px',
-              color: '#6B6966',
+              color: isNightMode ? '#A1A1AA' : '#6B6966',
               display: 'flex',
               alignItems: 'center',
             }}
@@ -876,22 +918,22 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             style={{
               width: '180px',
               height: '100%',
-              backgroundColor: '#FFFFFF',
-              borderRight: '1px solid #DCDAD6',
+              backgroundColor: isNightMode ? '#18181B' : '#FFFFFF',
+              borderRight: isNightMode ? '1px solid #27272A' : '1px solid #DCDAD6',
               overflowY: 'auto',
               padding: '14px 10px',
               display: 'flex',
               flexDirection: 'column',
               gap: '12px',
               flexShrink: 0,
-              boxShadow: '1px 0 4px rgba(0,0,0,0.03)',
+              boxShadow: isNightMode ? '1px 0 4px rgba(0,0,0,0.4)' : '1px 0 4px rgba(0,0,0,0.03)',
             }}
           >
             <div
               style={{
                 fontSize: '10px',
                 fontWeight: 700,
-                color: '#6B6966',
+                color: isNightMode ? '#A1A1AA' : '#6B6966',
                 textTransform: 'uppercase',
                 letterSpacing: '0.04em',
                 marginBottom: '2px',
@@ -907,6 +949,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
                 pdfDoc={pdfDoc}
                 pageNumber={pNum}
                 isSelected={currentPage === pNum}
+                isNightMode={isNightMode}
                 onClick={() => scrollToPage(pNum)}
               />
             ))}
@@ -928,7 +971,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             flexDirection: 'column',
             alignItems: 'center',
             gap: '24px',
-            backgroundColor: '#EAE7E3',
+            backgroundColor: isNightMode ? '#0F0F11' : '#EAE7E3',
           }}
         >
           {viewMode === 'continuous' ? (
@@ -944,6 +987,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
                 scale={scale}
                 rotation={rotation}
                 isCurrentPage={currentPage === pageNum}
+                isNightMode={isNightMode}
               />
             ))
           ) : (
@@ -957,6 +1001,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               scale={scale}
               rotation={rotation}
               isCurrentPage={true}
+              isNightMode={isNightMode}
             />
           )}
         </div>
@@ -1119,8 +1164,9 @@ const PdfThumbnailItem: React.FC<{
   pdfDoc: any;
   pageNumber: number;
   isSelected: boolean;
+  isNightMode?: boolean;
   onClick: () => void;
-}> = ({ pdfDoc, pageNumber, isSelected, onClick }) => {
+}> = ({ pdfDoc, pageNumber, isSelected, isNightMode, onClick }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [rendered, setRendered] = useState<boolean>(false);
 
@@ -1191,26 +1237,27 @@ const PdfThumbnailItem: React.FC<{
         style={{
           width: '128px',
           minHeight: '166px',
-          backgroundColor: '#FFFFFF',
+          backgroundColor: isNightMode ? '#1C1C1F' : '#FFFFFF',
           border: '2px solid',
-          borderColor: isSelected ? '#000000' : '#E3E1DE',
+          borderColor: isSelected
+            ? (isNightMode ? '#60A5FA' : '#000000')
+            : (isNightMode ? '#2E2E33' : '#E3E1DE'),
           borderRadius: '4px',
           boxShadow: isSelected
-            ? '0 4px 14px rgba(0, 0, 0, 0.16)'
+            ? '0 4px 14px rgba(0, 0, 0, 0.25)'
             : '0 1px 3px rgba(0, 0, 0, 0.05)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           overflow: 'hidden',
           transition: 'all 0.15s ease',
-          backgroundColor: '#FAFAF9',
           position: 'relative',
         }}
         onMouseEnter={(e) => {
-          if (!isSelected) e.currentTarget.style.borderColor = '#999692';
+          if (!isSelected) e.currentTarget.style.borderColor = isNightMode ? '#52525B' : '#999692';
         }}
         onMouseLeave={(e) => {
-          if (!isSelected) e.currentTarget.style.borderColor = '#E3E1DE';
+          if (!isSelected) e.currentTarget.style.borderColor = isNightMode ? '#2E2E33' : '#E3E1DE';
         }}
       >
         <canvas
@@ -1219,11 +1266,12 @@ const PdfThumbnailItem: React.FC<{
             display: rendered ? 'block' : 'none',
             maxWidth: '100%',
             height: 'auto',
+            filter: isNightMode ? 'invert(0.92) hue-rotate(180deg) brightness(0.95) contrast(0.95)' : 'none',
           }}
         />
         {!rendered && (
-          <div style={{ textAlign: 'center', color: '#999692' }}>
-            <FileText size={22} color={isSelected ? '#000000' : '#999692'} />
+          <div style={{ textAlign: 'center', color: isNightMode ? '#71717A' : '#999692' }}>
+            <FileText size={22} color={isSelected ? (isNightMode ? '#60A5FA' : '#000000') : (isNightMode ? '#71717A' : '#999692')} />
             <div style={{ fontSize: '9px', marginTop: '3px', fontWeight: 600 }}>Page {pageNumber}</div>
           </div>
         )}
@@ -1232,7 +1280,9 @@ const PdfThumbnailItem: React.FC<{
         style={{
           fontSize: '10px',
           fontWeight: 600,
-          color: isSelected ? '#000000' : '#6B6966',
+          color: isSelected
+            ? (isNightMode ? '#60A5FA' : '#000000')
+            : (isNightMode ? '#A1A1AA' : '#6B6966'),
         }}
       >
         {pageNumber}
@@ -1250,10 +1300,11 @@ interface PdfPageItemProps {
   scale: number;
   rotation: number;
   isCurrentPage: boolean;
+  isNightMode?: boolean;
 }
 
 const PdfPageItem = React.forwardRef<HTMLDivElement, PdfPageItemProps>(
-  ({ pdfDoc, pageNumber, scale, rotation, isCurrentPage }, ref) => {
+  ({ pdfDoc, pageNumber, scale, rotation, isCurrentPage, isNightMode }, ref) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const textLayerRef = useRef<HTMLDivElement>(null);
     const renderTaskRef = useRef<any>(null);
@@ -1337,12 +1388,14 @@ const PdfPageItem = React.forwardRef<HTMLDivElement, PdfPageItemProps>(
         data-page-number={pageNumber}
         style={{
           position: 'relative',
-          backgroundColor: '#FFFFFF',
+          backgroundColor: isNightMode ? '#18181A' : '#FFFFFF',
           width: `${pageDimensions.width}px`,
           minHeight: `${pageDimensions.height}px`,
-          boxShadow: '0 4px 20px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)',
+          boxShadow: isNightMode
+            ? '0 6px 28px rgba(0, 0, 0, 0.6), 0 1px 4px rgba(0, 0, 0, 0.4)'
+            : '0 4px 20px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)',
           borderRadius: '3px',
-          border: '1px solid #DCDAD6',
+          border: isNightMode ? '1px solid #27272A' : '1px solid #DCDAD6',
           marginBottom: '16px',
         }}
       >
@@ -1354,15 +1407,22 @@ const PdfPageItem = React.forwardRef<HTMLDivElement, PdfPageItemProps>(
             right: '4px',
             fontSize: '10px',
             fontWeight: 600,
-            color: '#6B6966',
+            color: isNightMode ? '#71717A' : '#6B6966',
             userSelect: 'none',
           }}
         >
           Page {pageNumber}
         </div>
 
-        {/* Crisp vector canvas */}
-        <canvas ref={canvasRef} style={{ display: 'block' }} />
+        {/* Crisp vector canvas with Eye-Care Night Mode Filter */}
+        <canvas
+          ref={canvasRef}
+          style={{
+            display: 'block',
+            filter: isNightMode ? 'invert(0.92) hue-rotate(180deg) brightness(0.95) contrast(0.95)' : 'none',
+            borderRadius: '3px',
+          }}
+        />
 
         {/* Selectable transparent text layer */}
         <div
