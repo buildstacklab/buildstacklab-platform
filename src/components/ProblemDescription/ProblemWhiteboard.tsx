@@ -9,8 +9,6 @@ import {
   Download,
   CheckCircle2,
   Loader2,
-  Maximize2,
-  Minimize2,
 } from 'lucide-react';
 import api, { ProblemDto } from '../../services/api';
 
@@ -50,16 +48,18 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Drawing state
+  // Drawing tools state
   const [activeTool, setActiveTool] = useState<'pen' | 'highlighter' | 'eraser'>('pen');
   const [selectedColor, setSelectedColor] = useState<string>('#191919');
   const [strokeWidth, setStrokeWidth] = useState<number>(2);
 
   // Strokes history & undo/redo
   const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const strokesRef = useRef<Stroke[]>([]);
   const [redoStack, setRedoStack] = useState<Stroke[][]>([]);
   const currentStrokeRef = useRef<Stroke | null>(null);
   const isDrawingRef = useRef<boolean>(false);
+  const rafIdRef = useRef<number | null>(null);
 
   // Cloud sync status
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
@@ -69,8 +69,8 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     return `learning_whiteboard_${problem?.id || 'scratchpad'}`;
   }, [problem?.id]);
 
-  // Redraw the entire canvas
-  const redrawCanvas = useCallback(() => {
+  // Redraw the entire canvas: draws finalized strokes + any in-flight active stroke
+  const redrawCanvas = useCallback((explicitStrokes?: Stroke[]) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -78,6 +78,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
 
     const width = canvas.width;
     const height = canvas.height;
+    if (width === 0 || height === 0) return;
 
     // Reset transform & clear
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -104,11 +105,12 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
       }
     }
 
-    // 2. Draw all finalized strokes
-    const allStrokes = currentStrokeRef.current ? [...strokes, currentStrokeRef.current] : strokes;
+    // 2. Draw all finalized strokes + active in-progress stroke
+    const strokeList = explicitStrokes ?? strokesRef.current;
+    const allStrokes = currentStrokeRef.current ? [...strokeList, currentStrokeRef.current] : strokeList;
 
     allStrokes.forEach((stroke) => {
-      if (stroke.points.length === 0) return;
+      if (!stroke.points || stroke.points.length === 0) return;
 
       ctx.save();
       ctx.beginPath();
@@ -117,7 +119,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
 
       if (stroke.isEraser) {
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = stroke.width * 2;
+        ctx.lineWidth = stroke.width * 3;
       } else if (stroke.isHighlighter) {
         ctx.strokeStyle = stroke.color;
         ctx.lineWidth = stroke.width * 2.5;
@@ -147,7 +149,13 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
 
       ctx.restore();
     });
-  }, [strokes]);
+  }, []);
+
+  // Sync strokesRef and trigger redraw whenever strokes state changes
+  useEffect(() => {
+    strokesRef.current = strokes;
+    redrawCanvas(strokes);
+  }, [strokes, redrawCanvas]);
 
   // Handle ResizeObserver for responsive full-size canvas
   useEffect(() => {
@@ -184,13 +192,15 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     let isCancelled = false;
     const key = getStorageKey();
 
-    // 1. Instant local load
+    // 1. Instant local storage load
     try {
       const local = localStorage.getItem(key);
       if (local) {
         const parsed = JSON.parse(local);
-        if (Array.isArray(parsed)) {
+        if (Array.isArray(parsed) && parsed.length > 0) {
           setStrokes(parsed);
+          strokesRef.current = parsed;
+          redrawCanvas(parsed);
         }
       }
     } catch (e) {
@@ -204,8 +214,10 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
           if (isCancelled || !res || !res.data) return;
           try {
             const parsed = JSON.parse(res.data);
-            if (Array.isArray(parsed) && parsed.length > 0) {
+            if (Array.isArray(parsed)) {
               setStrokes(parsed);
+              strokesRef.current = parsed;
+              redrawCanvas(parsed);
               try {
                 localStorage.setItem(key, res.data);
               } catch {}
@@ -222,7 +234,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     return () => {
       isCancelled = true;
     };
-  }, [problem?.id, getStorageKey]);
+  }, [problem?.id, getStorageKey, redrawCanvas]);
 
   // Debounced DB persistence whenever strokes change
   const persistStrokes = useCallback(
@@ -269,7 +281,6 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    // Only primary button or touch/pen
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -296,8 +307,23 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     e.preventDefault();
 
     const p = getPointerPos(e);
-    currentStrokeRef.current.points.push(p);
-    redrawCanvas();
+    const points = currentStrokeRef.current.points;
+    const lastP = points[points.length - 1];
+
+    // Threshold filtering to reduce noise & improve curve smoothness
+    if (lastP && Math.hypot(p.x - lastP.x, p.y - lastP.y) < 1.2) {
+      return;
+    }
+
+    points.push(p);
+
+    // Throttled 60fps render
+    if (rafIdRef.current === null) {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        redrawCanvas();
+      });
+    }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -307,24 +333,39 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {}
 
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+
     isDrawingRef.current = false;
+
     if (currentStrokeRef.current && currentStrokeRef.current.points.length > 0) {
-      const nextStrokes = [...strokes, currentStrokeRef.current];
+      const finishedStroke = currentStrokeRef.current;
+      currentStrokeRef.current = null;
+      const nextStrokes = [...strokesRef.current, finishedStroke];
+
+      // CRUCIAL: Immediately update synchronous ref BEFORE asynchronous state & redraw!
+      strokesRef.current = nextStrokes;
       setStrokes(nextStrokes);
       setRedoStack([]);
-      currentStrokeRef.current = null;
       persistStrokes(nextStrokes);
+      redrawCanvas(nextStrokes);
+    } else {
+      currentStrokeRef.current = null;
+      redrawCanvas();
     }
-    redrawCanvas();
   };
 
   const handleUndo = () => {
     if (strokes.length === 0) return;
     const last = strokes[strokes.length - 1];
     const remaining = strokes.slice(0, strokes.length - 1);
+    strokesRef.current = remaining;
     setStrokes(remaining);
     setRedoStack((prev) => [...prev, [last]]);
     persistStrokes(remaining);
+    redrawCanvas(remaining);
   };
 
   const handleRedo = () => {
@@ -332,17 +373,21 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({ problem })
     const lastRedo = redoStack[redoStack.length - 1];
     const newRedoStack = redoStack.slice(0, redoStack.length - 1);
     const nextStrokes = [...strokes, ...lastRedo];
+    strokesRef.current = nextStrokes;
     setStrokes(nextStrokes);
     setRedoStack(newRedoStack);
     persistStrokes(nextStrokes);
+    redrawCanvas(nextStrokes);
   };
 
   const handleClearAll = () => {
     if (strokes.length === 0) return;
     if (window.confirm('Clear all whiteboard notes for this problem?')) {
       setRedoStack((prev) => [...prev, strokes]);
+      strokesRef.current = [];
       setStrokes([]);
       persistStrokes([]);
+      redrawCanvas([]);
     }
   };
 
