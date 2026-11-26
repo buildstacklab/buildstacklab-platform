@@ -15,13 +15,24 @@ import {
   BookOpen,
   Clipboard,
   Lightbulb,
+  Highlighter,
+  Trash2,
 } from 'lucide-react';
 import api, { AiWordExplanationDto } from '../../services/api';
+
+interface HighlightItem {
+  id: string;
+  text: string;
+  page: number;
+  color: string;
+  createdAt: number;
+}
 
 interface GroqWordExplainerSidebarProps {
   isOpen: boolean;
   onToggle: () => void;
   documentTitle?: string;
+  documentId?: string;
   extractedText?: string;
   selectedTrigger?: { word: string; context?: string; id: number } | null;
   externalSelectedWord?: string;
@@ -43,10 +54,12 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
   isOpen,
   onToggle,
   documentTitle,
+  documentId,
   extractedText,
   selectedTrigger,
   externalSelectedWord,
 }) => {
+  const [activeTab, setActiveTab] = useState<'copilot' | 'highlights'>('copilot');
   const [currentWord, setCurrentWord] = useState<string>('');
   const [contextSentence, setContextSentence] = useState<string>('');
   const [explanation, setExplanation] = useState<AiWordExplanationDto | null>(null);
@@ -57,6 +70,63 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
   const [isPlayingAudio, setIsPlayingAudio] = useState<boolean>(false);
   const [history, setHistory] = useState<AiWordExplanationDto[]>([]);
   const [showHistory, setShowHistory] = useState<boolean>(false);
+
+  // Saved Highlights State
+  const [highlights, setHighlights] = useState<HighlightItem[]>([]);
+  const [copiedHighlightId, setCopiedHighlightId] = useState<string | null>(null);
+
+  // Sync highlights from localStorage & event listener
+  const loadHighlights = useCallback(() => {
+    if (!documentId || typeof window === 'undefined') return;
+    try {
+      const stored = localStorage.getItem(`pdf_highlights_${documentId}`);
+      if (stored) {
+        setHighlights(JSON.parse(stored));
+      } else {
+        setHighlights([]);
+      }
+    } catch {
+      setHighlights([]);
+    }
+  }, [documentId]);
+
+  useEffect(() => {
+    loadHighlights();
+    const handleSync = () => loadHighlights();
+    window.addEventListener('pdf-highlights-updated', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('pdf-highlights-updated', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
+  }, [loadHighlights]);
+
+  const handleDeleteHighlight = (id: string) => {
+    if (!documentId) return;
+    const updated = highlights.filter((h) => h.id !== id);
+    setHighlights(updated);
+    try {
+      localStorage.setItem(`pdf_highlights_${documentId}`, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent('pdf-highlights-updated'));
+    } catch {}
+  };
+
+  const handleClearAllHighlights = () => {
+    if (!documentId) return;
+    setHighlights([]);
+    try {
+      localStorage.removeItem(`pdf_highlights_${documentId}`);
+      window.dispatchEvent(new CustomEvent('pdf-highlights-updated'));
+    } catch {}
+  };
+
+  const handleCopyHighlight = async (h: HighlightItem) => {
+    try {
+      await navigator.clipboard.writeText(`"${h.text}" (Page ${h.page})`);
+      setCopiedHighlightId(h.id);
+      setTimeout(() => setCopiedHighlightId(null), 1800);
+    } catch {}
+  };
 
   // Extract key terms that exist in the document text or title
   const detectedKeyTerms = useMemo(() => {
@@ -116,8 +186,10 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
   // Respond to external selected words passed from parent (with unique trigger ID)
   useEffect(() => {
     if (selectedTrigger && selectedTrigger.word.trim().length >= 2) {
+      setActiveTab('copilot');
       lookupWord(selectedTrigger.word.trim(), selectedTrigger.context);
     } else if (externalSelectedWord && externalSelectedWord.trim().length >= 2) {
+      setActiveTab('copilot');
       lookupWord(externalSelectedWord.trim());
     }
   }, [selectedTrigger, externalSelectedWord, lookupWord]);
@@ -302,8 +374,229 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
         </div>
       </div>
 
-      {/* Word Search / Input Bar */}
-      <div style={{ padding: '10px 14px', borderBottom: '1px solid #E3E1DE', backgroundColor: '#FFFFFF' }}>
+      {/* Segmented Tab Switcher (Cognition AI Theme) */}
+      <div
+        style={{
+          display: 'flex',
+          padding: '6px 14px',
+          backgroundColor: '#F7F6F5',
+          borderBottom: '1px solid #E3E1DE',
+          gap: '6px',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab('copilot')}
+          style={{
+            flex: 1,
+            padding: '5px 8px',
+            backgroundColor: activeTab === 'copilot' ? '#FFFFFF' : 'transparent',
+            color: activeTab === 'copilot' ? '#000000' : '#6B6966',
+            border: '1px solid',
+            borderColor: activeTab === 'copilot' ? '#DCDAD6' : 'transparent',
+            borderRadius: '4px',
+            fontSize: '11px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '5px',
+            boxShadow: activeTab === 'copilot' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+            transition: 'all 0.15s ease',
+          }}
+        >
+          <Sparkles size={12} color={activeTab === 'copilot' ? '#000000' : '#6B6966'} />
+          <span>AI Definition</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('highlights')}
+          style={{
+            flex: 1,
+            padding: '5px 8px',
+            backgroundColor: activeTab === 'highlights' ? '#FFFFFF' : 'transparent',
+            color: activeTab === 'highlights' ? '#000000' : '#6B6966',
+            border: '1px solid',
+            borderColor: activeTab === 'highlights' ? '#DCDAD6' : 'transparent',
+            borderRadius: '4px',
+            fontSize: '11px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '5px',
+            boxShadow: activeTab === 'highlights' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+            transition: 'all 0.15s ease',
+          }}
+        >
+          <Highlighter size={12} color={activeTab === 'highlights' ? '#EAB308' : '#6B6966'} />
+          <span>Highlights {highlights.length > 0 ? `(${highlights.length})` : ''}</span>
+        </button>
+      </div>
+
+      {activeTab === 'highlights' ? (
+        <div style={{ flex: 1, overflowY: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+            <span style={{ fontSize: '11px', fontWeight: 700, color: '#191919', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Saved Highlights ({highlights.length})
+            </span>
+            {highlights.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearAllHighlights}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#DC2626',
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  padding: '2px 4px',
+                }}
+              >
+                Clear All
+              </button>
+            )}
+          </div>
+
+          {highlights.length === 0 ? (
+            <div
+              style={{
+                padding: '40px 16px',
+                textAlign: 'center',
+                backgroundColor: '#F7F6F5',
+                borderRadius: '6px',
+                border: '1px dashed #DCDAD6',
+                color: '#6B6966',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <Highlighter size={28} color="#999692" />
+              <div style={{ fontSize: '12px', fontWeight: 600, color: '#191919' }}>
+                No highlighted quotes yet
+              </div>
+              <div style={{ fontSize: '11px', lineHeight: 1.4, maxWidth: '240px' }}>
+                Select any sentence or word in the PDF, then click <strong>Highlight</strong> on the floating toolbar to save it here for fast revision.
+              </div>
+            </div>
+          ) : (
+            highlights.map((h) => (
+              <div
+                key={h.id}
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #E3E1DE',
+                  borderRadius: '6px',
+                  padding: '10px 12px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                  borderLeft: '4px solid #FDE047',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      backgroundColor: '#F7F6F5',
+                      border: '1px solid #E3E1DE',
+                      padding: '1px 6px',
+                      borderRadius: '3px',
+                      color: '#191919',
+                    }}
+                  >
+                    Page {h.page}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyHighlight(h)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: copiedHighlightId === h.id ? '#16A34A' : '#6B6966',
+                        cursor: 'pointer',
+                        padding: '3px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '2px',
+                        fontSize: '10px',
+                      }}
+                      title="Copy quote"
+                    >
+                      {copiedHighlightId === h.id ? <Check size={12} /> : <Copy size={12} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteHighlight(h.id)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#6B6966',
+                        cursor: 'pointer',
+                        padding: '3px',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.color = '#DC2626')}
+                      onMouseLeave={(e) => (e.currentTarget.style.color = '#6B6966')}
+                      title="Delete quote"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    fontSize: '12px',
+                    color: '#191919',
+                    lineHeight: 1.5,
+                    fontStyle: 'italic',
+                    backgroundColor: '#FEF9C3',
+                    padding: '6px 8px',
+                    borderRadius: '4px',
+                  }}
+                >
+                  "{h.text}"
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '9px', color: '#999692' }}>
+                  <span>{new Date(h.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('copilot');
+                      lookupWord(h.text);
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#000000',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      fontSize: '10px',
+                    }}
+                  >
+                    Define with AI →
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Word Search / Input Bar */}
+          <div style={{ padding: '10px 14px', borderBottom: '1px solid #E3E1DE', backgroundColor: '#FFFFFF' }}>
         <form onSubmit={handleFormSubmit} style={{ display: 'flex', gap: '6px' }}>
           <div style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
             <Search
@@ -925,6 +1218,8 @@ export const GroqWordExplainerSidebar: React.FC<GroqWordExplainerSidebarProps> =
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* Sidebar Footer Badge */}
       <div

@@ -12,6 +12,8 @@ import {
   AlertCircle,
   FileCode,
   Sparkles,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import api, { CourseDocumentDto } from '../../services/api';
 import { GroqWordExplainerSidebar } from './GroqWordExplainerSidebar';
@@ -38,6 +40,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isAiPanelOpen, setIsAiPanelOpen] = useState<boolean>(true);
   const [selectedWord, setSelectedWord] = useState<string>('');
   const [selectedTrigger, setSelectedTrigger] = useState<{ word: string; context?: string; id: number } | null>(null);
@@ -55,6 +58,11 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   }, []);
 
   const handleViewerMouseUp = useCallback((e: React.MouseEvent) => {
+    // If in interactive PDF mode, InteractivePdfViewer manages selection & micro-toolbar directly
+    if (pdfViewerMode === 'interactive' && activeTab === 'pdf') {
+      return;
+    }
+
     // Check if user selected any text inside the reader
     setTimeout(() => {
       const sel = window.getSelection();
@@ -142,13 +150,27 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
+      if (!isOpen) return;
+
+      if (e.key === 'Escape') {
+        if (isFullscreen) {
+          setIsFullscreen(false);
+        } else {
+          onClose();
+        }
+      }
+
+      if (e.key === 'f' || e.key === 'F') {
+        const target = e.target as HTMLElement;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+          return;
+        }
+        setIsFullscreen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, isFullscreen, onClose]);
 
   if (!isOpen || !document) return null;
 
@@ -188,22 +210,22 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '24px',
+        padding: isFullscreen ? '0' : '16px',
         boxSizing: 'border-box',
       }}
       onClick={onClose}
     >
       <div
         style={{
-          width: '92vw',
-          height: '92vh',
+          width: isFullscreen ? '100vw' : '96vw',
+          height: isFullscreen ? '100vh' : '96vh',
           backgroundColor: '#FFFFFF',
-          borderRadius: '8px',
-          border: '1px solid #E2E8F0',
+          borderRadius: isFullscreen ? '0' : '8px',
+          border: isFullscreen ? 'none' : '1px solid #DCDAD6',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          boxShadow: '0 20px 45px rgba(0, 86, 210, 0.15)',
+          boxShadow: isFullscreen ? 'none' : '0 25px 50px rgba(0, 0, 0, 0.25)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -411,6 +433,30 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             >
               <Sparkles size={14} color="#000000" />
               <span>AI Meaning</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(!isFullscreen)}
+              style={{
+                backgroundColor: isFullscreen ? '#F0EEEB' : '#FFFFFF',
+                color: '#191919',
+                border: '1px solid',
+                borderColor: isFullscreen ? '#191919' : '#E3E1DE',
+                borderRadius: '4px',
+                padding: '6px 11px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                transition: 'all 0.15s ease',
+              }}
+              title={isFullscreen ? 'Exit Fullscreen Reading Mode (F / Esc)' : 'Enter Edge-to-Edge Fullscreen Reading Mode (F)'}
+            >
+              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              <span>{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
             </button>
 
             <a
@@ -630,6 +676,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                     blobUrl={blobUrl}
                     onWordSelected={handleWordSelect}
                     documentTitle={document.title}
+                    documentId={document.id}
                   />
                 ) : (
                   <object
@@ -856,6 +903,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             isOpen={isAiPanelOpen}
             onToggle={() => setIsAiPanelOpen(!isAiPanelOpen)}
             documentTitle={document.title}
+            documentId={document.id}
             extractedText={document.extractedText}
             selectedTrigger={selectedTrigger}
             externalSelectedWord={selectedWord}

@@ -1,18 +1,32 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   ZoomIn,
   ZoomOut,
   Maximize2,
+  Minimize2,
+  RotateCw,
+  Search,
+  X,
+  Copy,
+  Check,
+  Highlighter,
+  Volume2,
+  BookOpen,
+  Sparkles,
   Loader2,
   AlertCircle,
-  Sparkles,
+  LayoutGrid,
+  Layers,
+  SlidersHorizontal,
+  FileText,
 } from 'lucide-react';
 
-// Configure local high-performance Web Worker
 if (typeof window !== 'undefined') {
   pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
 }
@@ -21,25 +35,64 @@ interface InteractivePdfViewerProps {
   blobUrl: string;
   onWordSelected: (word: string, context?: string) => void;
   documentTitle?: string;
+  documentId?: string;
+}
+
+interface FloatingSelectionState {
+  text: string;
+  context: string;
+  x: number;
+  y: number;
+}
+
+interface HighlightItem {
+  id: string;
+  text: string;
+  page: number;
+  color: string;
+  createdAt: number;
 }
 
 export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
   blobUrl,
   onWordSelected,
   documentTitle,
+  documentId,
 }) => {
   const [pdfDoc, setPdfDoc] = useState<any>(null);
   const [numPages, setNumPages] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [scale, setScale] = useState<number>(1.25);
+  const [scale, setScale] = useState<number>(1.2);
+  const [rotation, setRotation] = useState<number>(0);
+  const [viewMode, setViewMode] = useState<'continuous' | 'single'>('continuous');
+  const [showThumbnails, setShowThumbnails] = useState<boolean>(true);
   const [isLoadingPdf, setIsLoadingPdf] = useState<boolean>(true);
-  const [isRenderingPage, setIsRenderingPage] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const textLayerRef = useRef<HTMLDivElement>(null);
-  const renderTaskRef = useRef<any>(null);
+  // Floating Micro-Toolbar on text selection
+  const [floatingSelection, setFloatingSelection] = useState<FloatingSelectionState | null>(null);
+  const [copiedText, setCopiedText] = useState<boolean>(false);
+
+  // In-document Search
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchMatches, setSearchMatches] = useState<{ page: number; count: number }[]>([]);
+  const [currentMatchIndex, setCurrentMatchIndex] = useState<number>(0);
+  const [isSearching, setIsSearching] = useState<boolean>(false);
+
+  // Highlights persistence
+  const [highlights, setHighlights] = useState<HighlightItem[]>(() => {
+    if (!documentId || typeof window === 'undefined') return [];
+    try {
+      const stored = localStorage.getItem(`pdf_highlights_${documentId}`);
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   // Load PDF Document
   useEffect(() => {
@@ -76,125 +129,221 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
     };
   }, [blobUrl]);
 
-  // Render current page canvas + selectable text layer
-  const renderCurrentPage = useCallback(async () => {
-    if (!pdfDoc || !canvasRef.current || !textLayerRef.current) return;
-
-    // Cancel in-flight render task if user switched page or zoomed quickly
-    if (renderTaskRef.current) {
-      try {
-        renderTaskRef.current.cancel();
-      } catch {}
-      renderTaskRef.current = null;
-    }
-
-    setIsRenderingPage(true);
-
-    try {
-      const page = await pdfDoc.getPage(currentPage);
-      const viewport = page.getViewport({ scale });
-
-      const canvas = canvasRef.current;
-      const context = canvas.getContext('2d');
-      if (!context) return;
-
-      // Handle HiDPI / Retina displays crisply
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
-
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      // 1. Render PDF graphics to Canvas
-      const renderTask = page.render({
-        canvasContext: context,
-        viewport,
-      });
-      renderTaskRef.current = renderTask;
-      await renderTask.promise;
-
-      // 2. Render Selectable HTML TextLayer
-      const textLayerDiv = textLayerRef.current;
-      textLayerDiv.innerHTML = '';
-      textLayerDiv.style.width = `${Math.floor(viewport.width)}px`;
-      textLayerDiv.style.height = `${Math.floor(viewport.height)}px`;
-      textLayerDiv.style.setProperty('--scale-factor', `${scale}`);
-
-      const textContent = await page.getTextContent();
-      const textLayerTask = pdfjsLib.renderTextLayer({
-        textContentSource: textContent,
-        container: textLayerDiv,
-        viewport,
-        textDivs: [],
-      });
-
-      await textLayerTask.promise;
-    } catch (err: any) {
-      if (err?.name !== 'RenderingCancelledException') {
-        console.warn('Page render error:', err);
-      }
-    } finally {
-      setIsRenderingPage(false);
-      renderTaskRef.current = null;
-    }
-  }, [pdfDoc, currentPage, scale]);
-
+  // Save highlights to localStorage & dispatch event
   useEffect(() => {
-    renderCurrentPage();
-  }, [renderCurrentPage]);
+    if (!documentId) return;
+    try {
+      localStorage.setItem(`pdf_highlights_${documentId}`, JSON.stringify(highlights));
+      window.dispatchEvent(new CustomEvent('pdf-highlights-updated'));
+    } catch {}
+  }, [highlights, documentId]);
 
-  // Handle Text Selection / Double Click on the PDF
-  const handleTextSelection = useCallback(() => {
+  // Two-way sync: listen to highlight changes from the sidebar
+  useEffect(() => {
+    if (!documentId || typeof window === 'undefined') return;
+    const handleSync = () => {
+      try {
+        const stored = localStorage.getItem(`pdf_highlights_${documentId}`);
+        if (stored) {
+          setHighlights(JSON.parse(stored));
+        } else {
+          setHighlights([]);
+        }
+      } catch {}
+    };
+    window.addEventListener('pdf-highlights-updated', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('pdf-highlights-updated', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
+  }, [documentId]);
+
+  // Track which page is currently in view during scroll
+  const handleScroll = useCallback(() => {
+    if (!scrollContainerRef.current || viewMode !== 'continuous') return;
+    const container = scrollContainerRef.current;
+    const containerTop = container.scrollTop;
+    const containerHeight = container.clientHeight;
+    const midPoint = containerTop + containerHeight * 0.35;
+
+    for (let i = 0; i < pageRefs.current.length; i++) {
+      const el = pageRefs.current[i];
+      if (el) {
+        const top = el.offsetTop;
+        const height = el.offsetHeight;
+        if (midPoint >= top && midPoint <= top + height) {
+          setCurrentPage(i + 1);
+          break;
+        }
+      }
+    }
+  }, [viewMode]);
+
+  // Smooth scroll to page
+  const scrollToPage = useCallback((pageNum: number) => {
+    const target = Math.max(1, Math.min(pageNum, numPages));
+    setCurrentPage(target);
+
+    if (viewMode === 'continuous') {
+      const el = pageRefs.current[target - 1];
+      if (el && scrollContainerRef.current) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [numPages, viewMode]);
+
+  // Execute in-document text search across all pages
+  const handleExecuteSearch = useCallback(
+    async (queryText?: string) => {
+      const q = (queryText !== undefined ? queryText : searchQuery).trim().toLowerCase();
+      if (!q || !pdfDoc) {
+        setSearchMatches([]);
+        return;
+      }
+
+      setIsSearching(true);
+      const matches: { page: number; count: number }[] = [];
+
+      try {
+        for (let i = 1; i <= numPages; i++) {
+          const page = await pdfDoc.getPage(i);
+          const textContent = await page.getTextContent();
+          const pageString = textContent.items
+            .map((item: any) => item.str || '')
+            .join(' ')
+            .toLowerCase();
+
+          const count = pageString.split(q).length - 1;
+          if (count > 0) {
+            matches.push({ page: i, count });
+          }
+        }
+
+        setSearchMatches(matches);
+        setCurrentMatchIndex(0);
+        if (matches.length > 0) {
+          scrollToPage(matches[0].page);
+        }
+      } catch (err) {
+        console.warn('Search execution failed:', err);
+      } finally {
+        setIsSearching(false);
+      }
+    },
+    [pdfDoc, numPages, searchQuery, scrollToPage]
+  );
+
+  // In-document Ctrl+F shortcut
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setIsSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Handle Text Selection anywhere on the document
+  const handleMouseUp = useCallback(() => {
     setTimeout(() => {
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) return;
+      if (!sel || sel.isCollapsed) {
+        setFloatingSelection(null);
+        return;
+      }
 
       const raw = sel.toString().trim();
       const cleaned = raw.replace(/^[^\w]+|[^\w]+$/g, '').trim();
 
-      if (cleaned && cleaned.length >= 2 && cleaned.length <= 60 && !cleaned.includes('\n')) {
-        let context = '';
+      if (cleaned && cleaned.length >= 2 && cleaned.length <= 120 && !cleaned.includes('\n\n')) {
+        let ctx = '';
         try {
           const anchor = sel.anchorNode;
           if (anchor && anchor.textContent) {
-            context = anchor.textContent.slice(0, 150);
+            ctx = anchor.textContent.slice(0, 200);
           }
         } catch {}
-        onWordSelected(cleaned, context);
+
+        const range = sel.getRangeAt(0);
+        const rect = range.getBoundingClientRect();
+
+        if (rect && rect.top > 0) {
+          setFloatingSelection({
+            text: cleaned,
+            context: ctx,
+            x: Math.min(window.innerWidth - 280, Math.max(20, rect.left + rect.width / 2 - 120)),
+            y: Math.max(10, rect.top - 46),
+          });
+
+          // Trigger AI reading copilot automatically
+          onWordSelected(cleaned, ctx);
+        }
+      } else {
+        setFloatingSelection(null);
       }
-    }, 30);
+    }, 40);
   }, [onWordSelected]);
 
-  // Page Navigation Handlers
-  const handlePrevPage = () => {
-    if (currentPage > 1) {
-      setCurrentPage((prev) => prev - 1);
-    }
+  // Floating Toolbar Actions
+  const handleCopySelectedText = async () => {
+    if (!floatingSelection) return;
+    try {
+      await navigator.clipboard.writeText(floatingSelection.text);
+      setCopiedText(true);
+      setTimeout(() => setCopiedText(false), 1800);
+    } catch {}
   };
 
-  const handleNextPage = () => {
-    if (currentPage < numPages) {
-      setCurrentPage((prev) => prev + 1);
-    }
+  const handleHighlightSelectedText = () => {
+    if (!floatingSelection) return;
+    const newHighlight: HighlightItem = {
+      id: `hl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      text: floatingSelection.text,
+      page: currentPage,
+      color: '#FEF08A', // soft pastel yellow
+      createdAt: Date.now(),
+    };
+    setHighlights((prev) => [newHighlight, ...prev]);
+    setFloatingSelection(null);
   };
 
+  const handlePronounceSelectedText = () => {
+    if (!floatingSelection || typeof window === 'undefined' || !window.speechSynthesis) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(floatingSelection.text);
+      utter.rate = 0.95;
+      window.speechSynthesis.speak(utter);
+    } catch {}
+  };
+
+  // Zoom Helpers
   const handleZoomIn = () => {
-    setScale((prev) => Math.min(2.5, Math.round((prev + 0.15) * 100) / 100));
+    setScale((prev) => Math.min(3.0, Math.round((prev + 0.15) * 100) / 100));
   };
 
   const handleZoomOut = () => {
-    setScale((prev) => Math.max(0.7, Math.round((prev - 0.15) * 100) / 100));
+    setScale((prev) => Math.max(0.6, Math.round((prev - 0.15) * 100) / 100));
   };
 
   const handleFitWidth = () => {
-    if (containerRef.current) {
-      const availableWidth = containerRef.current.clientWidth - 48;
+    if (scrollContainerRef.current) {
+      const availableWidth = scrollContainerRef.current.clientWidth - (showThumbnails ? 220 : 64);
       if (availableWidth > 300) {
         setScale(Math.round((availableWidth / 620) * 100) / 100);
       }
     }
+  };
+
+  const handleFitPage = () => {
+    setScale(1.0);
+  };
+
+  const handleRotate = () => {
+    setRotation((prev) => (prev + 90) % 360);
   };
 
   if (isLoadingPdf) {
@@ -212,9 +361,9 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
           backgroundColor: '#F7F6F5',
         }}
       >
-        <Loader2 size={32} className="animate-spin" color="#000000" />
+        <Loader2 size={34} className="animate-spin" color="#000000" />
         <span style={{ fontSize: '13px', fontWeight: 600, color: '#191919' }}>
-          Initializing Interactive PDF Reader...
+          Loading document in high-fidelity reader...
         </span>
       </div>
     );
@@ -237,7 +386,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
         }}
       >
         <AlertCircle size={40} color="#DC2626" />
-        <div style={{ fontSize: '15px', fontWeight: 700 }}>Unable to render interactive PDF</div>
+        <div style={{ fontSize: '15px', fontWeight: 700 }}>Unable to render PDF</div>
         <div style={{ fontSize: '12px', color: '#6B6966', maxWidth: '400px', textAlign: 'center' }}>
           {error}
         </div>
@@ -252,105 +401,166 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        backgroundColor: '#F7F6F5',
+        backgroundColor: '#EAE7E3', // Signature Adobe Reader canvas backdrop
         overflow: 'hidden',
         position: 'relative',
+        fontFamily: 'var(--font-sans, "Inter", sans-serif)',
       }}
     >
-      {/* Top Toolbar (Page Controls & Zoom) */}
+      {/* 1. ADOBE-GRADE TOP TOOLBAR */}
       <div
         style={{
-          height: '42px',
+          height: '46px',
           padding: '0 16px',
           backgroundColor: '#FFFFFF',
-          borderBottom: '1px solid #E3E1DE',
+          borderBottom: '1px solid #DCDAD6',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexShrink: 0,
           gap: '12px',
           userSelect: 'none',
+          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
+          zIndex: 15,
         }}
       >
-        {/* Left: Page Navigation */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        {/* Left: Sidebar Toggle & Document Title */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
           <button
             type="button"
-            onClick={handlePrevPage}
-            disabled={currentPage <= 1 || isRenderingPage}
+            onClick={() => setShowThumbnails(!showThumbnails)}
             style={{
-              padding: '4px 8px',
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #E3E1DE',
+              padding: '6px',
+              backgroundColor: showThumbnails ? '#F0EEEB' : 'transparent',
+              border: '1px solid',
+              borderColor: showThumbnails ? '#191919' : '#E3E1DE',
               borderRadius: '4px',
-              cursor: currentPage > 1 ? 'pointer' : 'default',
-              opacity: currentPage > 1 ? 1 : 0.4,
               color: '#191919',
+              cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'all 0.15s ease',
             }}
-            title="Previous page"
+            title={showThumbnails ? 'Hide page thumbnails' : 'Show page thumbnails'}
           >
-            <ChevronLeft size={15} />
+            <LayoutGrid size={15} />
           </button>
 
-          <span style={{ fontSize: '12px', fontWeight: 600, color: '#191919' }}>
-            Page {currentPage} of {numPages}
-          </span>
-
-          <button
-            type="button"
-            onClick={handleNextPage}
-            disabled={currentPage >= numPages || isRenderingPage}
-            style={{
-              padding: '4px 8px',
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #E3E1DE',
-              borderRadius: '4px',
-              cursor: currentPage < numPages ? 'pointer' : 'default',
-              opacity: currentPage < numPages ? 1 : 0.4,
-              color: '#191919',
-              display: 'flex',
-              alignItems: 'center',
-            }}
-            title="Next page"
-          >
-            <ChevronRight size={15} />
-          </button>
+          <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <FileText size={15} color="#6B6966" />
+            <span
+              style={{
+                fontSize: '12px',
+                fontWeight: 600,
+                color: '#191919',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                maxWidth: '260px',
+              }}
+              title={documentTitle}
+            >
+              {documentTitle || 'Document'}
+            </span>
+          </div>
         </div>
 
-        {/* Center: Live Text Selection Hint */}
+        {/* Center: Floating Adobe-style Page Navigation Capsule */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
-            fontSize: '11px',
-            color: '#6B6966',
+            gap: '4px',
             backgroundColor: '#F7F6F5',
-            padding: '3px 10px',
-            borderRadius: '12px',
+            padding: '3px 8px',
+            borderRadius: '6px',
             border: '1px solid #E3E1DE',
           }}
         >
-          <Sparkles size={11} color="#000000" />
-          <span>Select any text or double-click to get instant meaning</span>
-        </div>
+          {/* Previous Page */}
+          <button
+            type="button"
+            onClick={() => scrollToPage(currentPage - 1)}
+            disabled={currentPage <= 1}
+            style={{
+              padding: '4px 6px',
+              backgroundColor: 'transparent',
+              border: 'none',
+              borderRadius: '3px',
+              color: '#191919',
+              cursor: currentPage > 1 ? 'pointer' : 'default',
+              opacity: currentPage > 1 ? 1 : 0.35,
+              display: 'flex',
+              alignItems: 'center',
+            }}
+            title="Previous page (Up arrow)"
+          >
+            <ChevronUp size={14} />
+          </button>
 
-        {/* Right: Zoom Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {/* Direct Page Input */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 600 }}>
+            <input
+              type="text"
+              value={currentPage}
+              onChange={(e) => {
+                const val = parseInt(e.target.value, 10);
+                if (!isNaN(val)) scrollToPage(val);
+              }}
+              style={{
+                width: '32px',
+                textAlign: 'center',
+                padding: '2px 0',
+                fontSize: '11px',
+                fontWeight: 600,
+                border: '1px solid #DCDAD6',
+                borderRadius: '3px',
+                backgroundColor: '#FFFFFF',
+                color: '#191919',
+                outline: 'none',
+              }}
+            />
+            <span style={{ color: '#6B6966' }}>/ {numPages}</span>
+          </div>
+
+          {/* Next Page */}
+          <button
+            type="button"
+            onClick={() => scrollToPage(currentPage + 1)}
+            disabled={currentPage >= numPages}
+            style={{
+              padding: '4px 6px',
+              backgroundColor: 'transparent',
+              border: 'none',
+              borderRadius: '3px',
+              color: '#191919',
+              cursor: currentPage < numPages ? 'pointer' : 'default',
+              opacity: currentPage < numPages ? 1 : 0.35,
+              display: 'flex',
+              alignItems: 'center',
+            }}
+            title="Next page (Down arrow)"
+          >
+            <ChevronDown size={14} />
+          </button>
+
+          {/* Divider */}
+          <div style={{ width: '1px', height: '16px', backgroundColor: '#DCDAD6', margin: '0 4px' }} />
+
+          {/* Zoom Out */}
           <button
             type="button"
             onClick={handleZoomOut}
-            disabled={scale <= 0.7 || isRenderingPage}
+            disabled={scale <= 0.6}
             style={{
-              padding: '4px 8px',
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #E3E1DE',
-              borderRadius: '4px',
-              cursor: scale > 0.7 ? 'pointer' : 'default',
-              opacity: scale > 0.7 ? 1 : 0.4,
+              padding: '4px 6px',
+              backgroundColor: 'transparent',
+              border: 'none',
+              borderRadius: '3px',
               color: '#191919',
+              cursor: scale > 0.6 ? 'pointer' : 'default',
+              opacity: scale > 0.6 ? 1 : 0.35,
               display: 'flex',
               alignItems: 'center',
             }}
@@ -359,22 +569,32 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             <ZoomOut size={13} />
           </button>
 
-          <span style={{ fontSize: '11px', fontWeight: 600, color: '#191919', minWidth: '38px', textAlign: 'center' }}>
+          {/* Zoom Percentage */}
+          <span
+            style={{
+              fontSize: '11px',
+              fontWeight: 600,
+              color: '#191919',
+              minWidth: '40px',
+              textAlign: 'center',
+            }}
+          >
             {Math.round(scale * 100)}%
           </span>
 
+          {/* Zoom In */}
           <button
             type="button"
             onClick={handleZoomIn}
-            disabled={scale >= 2.5 || isRenderingPage}
+            disabled={scale >= 3.0}
             style={{
-              padding: '4px 8px',
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #E3E1DE',
-              borderRadius: '4px',
-              cursor: scale < 2.5 ? 'pointer' : 'default',
-              opacity: scale < 2.5 ? 1 : 0.4,
+              padding: '4px 6px',
+              backgroundColor: 'transparent',
+              border: 'none',
+              borderRadius: '3px',
               color: '#191919',
+              cursor: scale < 3.0 ? 'pointer' : 'default',
+              opacity: scale < 3.0 ? 1 : 0.35,
               display: 'flex',
               alignItems: 'center',
             }}
@@ -383,95 +603,784 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             <ZoomIn size={13} />
           </button>
 
+          {/* Fit Width button */}
           <button
             type="button"
             onClick={handleFitWidth}
             style={{
-              padding: '4px 8px',
+              padding: '3px 7px',
               backgroundColor: '#FFFFFF',
-              border: '1px solid #E3E1DE',
-              borderRadius: '4px',
-              cursor: 'pointer',
+              border: '1px solid #DCDAD6',
+              borderRadius: '3px',
+              fontSize: '10px',
+              fontWeight: 600,
               color: '#191919',
+              cursor: 'pointer',
+              marginLeft: '2px',
+            }}
+            title="Fit to width"
+          >
+            Fit
+          </button>
+
+          {/* Divider */}
+          <div style={{ width: '1px', height: '16px', backgroundColor: '#DCDAD6', margin: '0 4px' }} />
+
+          {/* Rotate */}
+          <button
+            type="button"
+            onClick={handleRotate}
+            style={{
+              padding: '4px 6px',
+              backgroundColor: 'transparent',
+              border: 'none',
+              borderRadius: '3px',
+              color: '#191919',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+            }}
+            title="Rotate 90 degrees"
+          >
+            <RotateCw size={13} />
+          </button>
+        </div>
+
+        {/* Right: View Mode & Search */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {/* Continuous vs Single page toggle */}
+          <div
+            style={{
+              display: 'flex',
+              backgroundColor: '#F7F6F5',
+              padding: '2px',
+              borderRadius: '4px',
+              border: '1px solid #E3E1DE',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('continuous')}
+              style={{
+                padding: '3px 7px',
+                backgroundColor: viewMode === 'continuous' ? '#FFFFFF' : 'transparent',
+                border: 'none',
+                borderRadius: '3px',
+                color: viewMode === 'continuous' ? '#000000' : '#6B6966',
+                cursor: 'pointer',
+                fontSize: '10px',
+                fontWeight: 600,
+                boxShadow: viewMode === 'continuous' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+              }}
+              title="Continuous vertical scroll (all pages)"
+            >
+              Scroll
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('single')}
+              style={{
+                padding: '3px 7px',
+                backgroundColor: viewMode === 'single' ? '#FFFFFF' : 'transparent',
+                border: 'none',
+                borderRadius: '3px',
+                color: viewMode === 'single' ? '#000000' : '#6B6966',
+                cursor: 'pointer',
+                fontSize: '10px',
+                fontWeight: 600,
+                boxShadow: viewMode === 'single' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+              }}
+              title="Single page view"
+            >
+              Single
+            </button>
+          </div>
+
+          {/* Quick Highlight Counter */}
+          {highlights.length > 0 && (
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 600,
+                color: '#6B6966',
+                backgroundColor: '#F7F6F5',
+                padding: '2px 6px',
+                borderRadius: '3px',
+                border: '1px solid #E3E1DE',
+              }}
+              title={`${highlights.length} saved highlight${highlights.length > 1 ? 's' : ''}`}
+            >
+              {highlights.length} highlights
+            </span>
+          )}
+
+          {/* Find in Document Button */}
+          <button
+            type="button"
+            onClick={() => setIsSearchOpen(!isSearchOpen)}
+            style={{
+              padding: '3px 8px',
+              backgroundColor: isSearchOpen ? '#F0EEEB' : '#FFFFFF',
+              border: '1px solid',
+              borderColor: isSearchOpen ? '#191919' : '#DCDAD6',
+              borderRadius: '4px',
+              color: '#191919',
+              cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '4px',
               fontSize: '11px',
               fontWeight: 600,
             }}
-            title="Fit to width"
+            title="Find in document (Ctrl+F)"
           >
-            <Maximize2 size={12} />
-            <span>Fit</span>
+            <Search size={12} />
+            <span>Find</span>
           </button>
         </div>
       </div>
 
-      {/* Main PDF Scrollable Document Canvas View */}
-      <div
-        ref={containerRef}
-        onMouseUp={handleTextSelection}
-        onDoubleClick={handleTextSelection}
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          overflowX: 'auto',
-          padding: '24px',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          backgroundColor: '#F7F6F5',
-        }}
-      >
-        {/* Rendered PDF Page with Overlay TextLayer */}
+      {/* Floating In-Document Search Dialog (Adobe Acrobat / Chrome style) */}
+      {isSearchOpen && (
         <div
           style={{
-            position: 'relative',
+            position: 'absolute',
+            top: '52px',
+            right: '20px',
+            zIndex: 100,
             backgroundColor: '#FFFFFF',
-            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.08)',
-            border: '1px solid #E3E1DE',
-            borderRadius: '2px',
+            border: '1px solid #DCDAD6',
+            borderRadius: '6px',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0,0,0,0.06)',
+            padding: '6px 10px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            animation: 'fadeIn 0.15s ease',
           }}
         >
-          {/* PDF Visual Canvas */}
-          <canvas ref={canvasRef} style={{ display: 'block' }} />
-
-          {/* Selectable Transparent HTML Text Layer Overlay */}
-          <div
-            ref={textLayerRef}
-            className="textLayer"
+          <Search size={13} color="#6B6966" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                if (e.shiftKey && searchMatches.length > 0) {
+                  const nextIdx = (currentMatchIndex - 1 + searchMatches.length) % searchMatches.length;
+                  setCurrentMatchIndex(nextIdx);
+                  scrollToPage(searchMatches[nextIdx].page);
+                } else {
+                  handleExecuteSearch();
+                }
+              } else if (e.key === 'Escape') {
+                setIsSearchOpen(false);
+              }
+            }}
+            placeholder="Find in document..."
+            autoFocus
             style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              overflow: 'hidden',
-              pointerEvents: 'auto',
+              width: '180px',
+              border: 'none',
+              outline: 'none',
+              fontSize: '12px',
+              color: '#191919',
+              fontWeight: 500,
+              backgroundColor: 'transparent',
             }}
           />
+          {isSearching && <Loader2 size={12} className="animate-spin" color="#191919" />}
+          {searchMatches.length > 0 && !isSearching && (
+            <span style={{ fontSize: '11px', color: '#6B6966', whiteSpace: 'nowrap' }}>
+              {currentMatchIndex + 1} of {searchMatches.length} pages
+            </span>
+          )}
+          {searchMatches.length === 0 && searchQuery.trim() && !isSearching && (
+            <span style={{ fontSize: '11px', color: '#DC2626', whiteSpace: 'nowrap' }}>
+              0 matches
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (searchMatches.length === 0) return;
+              const nextIdx = (currentMatchIndex - 1 + searchMatches.length) % searchMatches.length;
+              setCurrentMatchIndex(nextIdx);
+              scrollToPage(searchMatches[nextIdx].page);
+            }}
+            disabled={searchMatches.length === 0}
+            style={{
+              background: 'none',
+              border: 'none',
+              cursor: searchMatches.length > 0 ? 'pointer' : 'default',
+              padding: '2px',
+              color: searchMatches.length > 0 ? '#191919' : '#DCDAD6',
+              display: 'flex',
+              alignItems: 'center',
+            }}
+            title="Previous match (Shift+Enter)"
+          >
+            <ChevronUp size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (searchMatches.length === 0) return;
+              const nextIdx = (currentMatchIndex + 1) % searchMatches.length;
+              setCurrentMatchIndex(nextIdx);
+              scrollToPage(searchMatches[nextIdx].page);
+            }}
+            disabled={searchMatches.length === 0}
+            style={{
+              background: 'none',
+              border: 'none',
+              cursor: searchMatches.length > 0 ? 'pointer' : 'default',
+              padding: '2px',
+              color: searchMatches.length > 0 ? '#191919' : '#DCDAD6',
+              display: 'flex',
+              alignItems: 'center',
+            }}
+            title="Next match (Enter)"
+          >
+            <ChevronDown size={14} />
+          </button>
+          <div style={{ width: '1px', height: '14px', backgroundColor: '#E3E1DE' }} />
+          <button
+            type="button"
+            onClick={() => {
+              setIsSearchOpen(false);
+              setSearchQuery('');
+              setSearchMatches([]);
+            }}
+            style={{
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              padding: '2px',
+              color: '#6B6966',
+              display: 'flex',
+              alignItems: 'center',
+            }}
+            title="Close find bar (Esc)"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
-          {/* Subtle loading spinner when switching pages */}
-          {isRenderingPage && (
+      {/* 2. ADOBE-LEVEL SPLIT VIEW (Thumbnails Drawer + Main Document Canvas) */}
+      <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+        {/* Left: Collapsible Page Thumbnails Rail */}
+        {showThumbnails && (
+          <div
+            style={{
+              width: '180px',
+              height: '100%',
+              backgroundColor: '#FFFFFF',
+              borderRight: '1px solid #DCDAD6',
+              overflowY: 'auto',
+              padding: '14px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+              flexShrink: 0,
+              boxShadow: '1px 0 4px rgba(0,0,0,0.03)',
+            }}
+          >
             <div
               style={{
-                position: 'absolute',
-                top: '12px',
-                right: '12px',
-                backgroundColor: 'rgba(255, 255, 255, 0.85)',
-                borderRadius: '50%',
-                padding: '4px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 1px 4px rgba(0,0,0,0.1)',
+                fontSize: '10px',
+                fontWeight: 700,
+                color: '#6B6966',
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                marginBottom: '2px',
+                paddingLeft: '4px',
               }}
             >
-              <Loader2 size={16} className="animate-spin" color="#000000" />
+              Thumbnails ({numPages})
             </div>
+
+            {Array.from({ length: numPages }, (_, i) => i + 1).map((pNum) => (
+              <PdfThumbnailItem
+                key={pNum}
+                pdfDoc={pdfDoc}
+                pageNumber={pNum}
+                isSelected={currentPage === pNum}
+                onClick={() => scrollToPage(pNum)}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Center: Main Scrollable PDF Viewport */}
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          onMouseUp={handleMouseUp}
+          style={{
+            flex: 1,
+            height: '100%',
+            overflowY: 'auto',
+            overflowX: 'auto',
+            padding: '28px 24px 60px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '24px',
+            backgroundColor: '#EAE7E3',
+          }}
+        >
+          {viewMode === 'continuous' ? (
+            // Continuous Scroll Mode (All pages in sequence)
+            Array.from({ length: numPages }, (_, i) => i + 1).map((pageNum) => (
+              <PdfPageItem
+                key={pageNum}
+                ref={(el) => {
+                  pageRefs.current[pageNum - 1] = el;
+                }}
+                pdfDoc={pdfDoc}
+                pageNumber={pageNum}
+                scale={scale}
+                rotation={rotation}
+                isCurrentPage={currentPage === pageNum}
+              />
+            ))
+          ) : (
+            // Single Page Mode
+            <PdfPageItem
+              ref={(el) => {
+                pageRefs.current[currentPage - 1] = el;
+              }}
+              pdfDoc={pdfDoc}
+              pageNumber={currentPage}
+              scale={scale}
+              rotation={rotation}
+              isCurrentPage={true}
+            />
           )}
         </div>
       </div>
+
+      {/* 3. SIGNATURE ADOBE FLOATING SELECTION ACTION BAR */}
+      {floatingSelection && (
+        <div
+          style={{
+            position: 'fixed',
+            left: floatingSelection.x,
+            top: floatingSelection.y,
+            zIndex: 10000,
+            backgroundColor: '#191919',
+            color: '#FFFFFF',
+            borderRadius: '6px',
+            padding: '3px 6px',
+            fontSize: '11px',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.15)',
+            border: '1px solid #333333',
+            userSelect: 'none',
+            animation: 'fadeIn 0.12s ease',
+          }}
+        >
+          {/* Action 1: Define with AI Copilot */}
+          <button
+            type="button"
+            onClick={() => {
+              onWordSelected(floatingSelection.text, floatingSelection.context);
+              setFloatingSelection(null);
+            }}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#FFFFFF',
+              borderRadius: '4px',
+              padding: '4px 8px',
+              fontSize: '11px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#333333')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+            title="Look up instant technical meaning"
+          >
+            <Sparkles size={12} color="#FFFFFF" />
+            <span>Define</span>
+          </button>
+
+          <div style={{ width: '1px', height: '14px', backgroundColor: '#333333' }} />
+
+          {/* Action 2: Highlight */}
+          <button
+            type="button"
+            onClick={handleHighlightSelectedText}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#FFFFFF',
+              borderRadius: '4px',
+              padding: '4px 7px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              fontSize: '11px',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#333333')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+            title="Highlight quote in document"
+          >
+            <Highlighter size={12} color="#FDE047" />
+            <span>Highlight</span>
+          </button>
+
+          <div style={{ width: '1px', height: '14px', backgroundColor: '#333333' }} />
+
+          {/* Action 3: Copy */}
+          <button
+            type="button"
+            onClick={handleCopySelectedText}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#FFFFFF',
+              borderRadius: '4px',
+              padding: '4px 7px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              fontSize: '11px',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#333333')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+            title="Copy to clipboard"
+          >
+            {copiedText ? <Check size={12} color="#4ADE80" /> : <Copy size={12} />}
+            <span>{copiedText ? 'Copied' : 'Copy'}</span>
+          </button>
+
+          <div style={{ width: '1px', height: '14px', backgroundColor: '#333333' }} />
+
+          {/* Action 4: Pronounce */}
+          <button
+            type="button"
+            onClick={handlePronounceSelectedText}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#FFFFFF',
+              borderRadius: '4px',
+              padding: '4px 7px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#333333')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+            title="Pronounce aloud"
+          >
+            <Volume2 size={12} />
+          </button>
+
+          {/* Close */}
+          <button
+            type="button"
+            onClick={() => setFloatingSelection(null)}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#999999',
+              borderRadius: '4px',
+              padding: '4px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+            }}
+            title="Dismiss"
+          >
+            <X size={11} />
+          </button>
+        </div>
+      )}
     </div>
   );
 };
+
+// -----------------------------------------------------------------------------
+// Sub-component: High-Fidelity Miniature Page Thumbnail with Crisp Canvas
+// -----------------------------------------------------------------------------
+const PdfThumbnailItem: React.FC<{
+  pdfDoc: any;
+  pageNumber: number;
+  isSelected: boolean;
+  onClick: () => void;
+}> = ({ pdfDoc, pageNumber, isSelected, onClick }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [rendered, setRendered] = useState<boolean>(false);
+
+  useEffect(() => {
+    let isCancelled = false;
+    let renderTask: any = null;
+
+    const renderThumbnail = async () => {
+      if (!pdfDoc || !canvasRef.current || rendered) return;
+      try {
+        const page = await pdfDoc.getPage(pageNumber);
+        if (isCancelled) return;
+
+        const unscaledViewport = page.getViewport({ scale: 1.0 });
+        const targetWidth = 120;
+        const thumbScale = targetWidth / unscaledViewport.width;
+        const viewport = page.getViewport({ scale: thumbScale });
+
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const context = canvas.getContext('2d');
+        if (!context) return;
+
+        // Render at 1.5x DPR for razor-sharp thumbnail rendering
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        context.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        renderTask = page.render({ canvasContext: context, viewport });
+        await renderTask.promise;
+        if (!isCancelled) {
+          setRendered(true);
+        }
+      } catch (e: any) {
+        if (e?.name !== 'RenderingCancelledException') {
+          // ignore thumbnail errors gracefully
+        }
+      }
+    };
+
+    renderThumbnail();
+
+    return () => {
+      isCancelled = true;
+      if (renderTask) {
+        try {
+          renderTask.cancel();
+        } catch {}
+      }
+    };
+  }, [pdfDoc, pageNumber, rendered]);
+
+  return (
+    <div
+      onClick={onClick}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: '4px',
+        cursor: 'pointer',
+      }}
+    >
+      <div
+        style={{
+          width: '128px',
+          minHeight: '166px',
+          backgroundColor: '#FFFFFF',
+          border: '2px solid',
+          borderColor: isSelected ? '#000000' : '#E3E1DE',
+          borderRadius: '4px',
+          boxShadow: isSelected
+            ? '0 4px 14px rgba(0, 0, 0, 0.16)'
+            : '0 1px 3px rgba(0, 0, 0, 0.05)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          transition: 'all 0.15s ease',
+          backgroundColor: '#FAFAF9',
+          position: 'relative',
+        }}
+        onMouseEnter={(e) => {
+          if (!isSelected) e.currentTarget.style.borderColor = '#999692';
+        }}
+        onMouseLeave={(e) => {
+          if (!isSelected) e.currentTarget.style.borderColor = '#E3E1DE';
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          style={{
+            display: rendered ? 'block' : 'none',
+            maxWidth: '100%',
+            height: 'auto',
+          }}
+        />
+        {!rendered && (
+          <div style={{ textAlign: 'center', color: '#999692' }}>
+            <FileText size={22} color={isSelected ? '#000000' : '#999692'} />
+            <div style={{ fontSize: '9px', marginTop: '3px', fontWeight: 600 }}>Page {pageNumber}</div>
+          </div>
+        )}
+      </div>
+      <span
+        style={{
+          fontSize: '10px',
+          fontWeight: 600,
+          color: isSelected ? '#000000' : '#6B6966',
+        }}
+      >
+        {pageNumber}
+      </span>
+    </div>
+  );
+};
+
+// -----------------------------------------------------------------------------
+// Sub-component: High-DPI Virtualized Page Item with Selectable HTML TextLayer
+// -----------------------------------------------------------------------------
+interface PdfPageItemProps {
+  pdfDoc: any;
+  pageNumber: number;
+  scale: number;
+  rotation: number;
+  isCurrentPage: boolean;
+}
+
+const PdfPageItem = React.forwardRef<HTMLDivElement, PdfPageItemProps>(
+  ({ pdfDoc, pageNumber, scale, rotation, isCurrentPage }, ref) => {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const textLayerRef = useRef<HTMLDivElement>(null);
+    const renderTaskRef = useRef<any>(null);
+
+    const [isRendered, setIsRendered] = useState<boolean>(false);
+    const [pageDimensions, setPageDimensions] = useState<{ width: number; height: number }>({
+      width: 612 * scale,
+      height: 792 * scale,
+    });
+
+    const renderPage = useCallback(async () => {
+      if (!pdfDoc || !canvasRef.current || !textLayerRef.current) return;
+
+      if (renderTaskRef.current) {
+        try {
+          renderTaskRef.current.cancel();
+        } catch {}
+        renderTaskRef.current = null;
+      }
+
+      try {
+        const page = await pdfDoc.getPage(pageNumber);
+        const viewport = page.getViewport({ scale, rotation });
+
+        setPageDimensions({ width: viewport.width, height: viewport.height });
+
+        const canvas = canvasRef.current;
+        const context = canvas.getContext('2d');
+        if (!context) return;
+
+        // Retina / Hi-DPI scaling: 1.5x devicePixelRatio for razor-sharp math & code rendering
+        const dpr = Math.min(2.5, (window.devicePixelRatio || 1) * 1.5);
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+        context.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // 1. Render PDF Canvas
+        const renderTask = page.render({
+          canvasContext: context,
+          viewport,
+        });
+        renderTaskRef.current = renderTask;
+        await renderTask.promise;
+
+        // 2. Render TextLayer
+        const textLayerDiv = textLayerRef.current;
+        textLayerDiv.innerHTML = '';
+        textLayerDiv.style.width = `${Math.floor(viewport.width)}px`;
+        textLayerDiv.style.height = `${Math.floor(viewport.height)}px`;
+        textLayerDiv.style.setProperty('--scale-factor', `${scale}`);
+
+        const textContent = await page.getTextContent();
+        const textLayerTask = pdfjsLib.renderTextLayer({
+          textContentSource: textContent,
+          container: textLayerDiv,
+          viewport,
+          textDivs: [],
+        });
+
+        await textLayerTask.promise;
+        setIsRendered(true);
+      } catch (err: any) {
+        if (err?.name !== 'RenderingCancelledException') {
+          console.warn(`Error rendering page ${pageNumber}:`, err);
+        }
+      } finally {
+        renderTaskRef.current = null;
+      }
+    }, [pdfDoc, pageNumber, scale, rotation]);
+
+    useEffect(() => {
+      renderPage();
+    }, [renderPage]);
+
+    return (
+      <div
+        ref={ref}
+        data-page-number={pageNumber}
+        style={{
+          position: 'relative',
+          backgroundColor: '#FFFFFF',
+          width: `${pageDimensions.width}px`,
+          minHeight: `${pageDimensions.height}px`,
+          boxShadow: '0 4px 20px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)',
+          borderRadius: '3px',
+          border: '1px solid #DCDAD6',
+          marginBottom: '16px',
+        }}
+      >
+        {/* Subtle Adobe-style page number watermark badge */}
+        <div
+          style={{
+            position: 'absolute',
+            top: '-18px',
+            right: '4px',
+            fontSize: '10px',
+            fontWeight: 600,
+            color: '#6B6966',
+            userSelect: 'none',
+          }}
+        >
+          Page {pageNumber}
+        </div>
+
+        {/* Crisp vector canvas */}
+        <canvas ref={canvasRef} style={{ display: 'block' }} />
+
+        {/* Selectable transparent text layer */}
+        <div
+          ref={textLayerRef}
+          className="textLayer"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            overflow: 'hidden',
+            pointerEvents: 'auto',
+          }}
+        />
+      </div>
+    );
+  }
+);
+
+PdfPageItem.displayName = 'PdfPageItem';
 
 export default InteractivePdfViewer;
