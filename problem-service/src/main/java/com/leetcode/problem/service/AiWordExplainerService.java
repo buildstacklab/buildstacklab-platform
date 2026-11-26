@@ -6,6 +6,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.leetcode.problem.dto.AiWordExplanationDto;
 import com.leetcode.problem.dto.AiWordExplanationRequest;
+import com.leetcode.problem.dto.AiDoubtChatRequest;
+import com.leetcode.problem.dto.AiDoubtChatResponse;
+import com.leetcode.problem.dto.ChatMessageDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -98,6 +101,117 @@ public class AiWordExplainerService {
         AiWordExplanationDto fallback = generateFallbackExplanation(cleanedWord, request.getContext());
         cache.put(cacheKey, fallback);
         return fallback;
+    }
+
+    public AiDoubtChatResponse answerDoubt(AiDoubtChatRequest request) {
+        String question = request != null && request.getQuestion() != null ? request.getQuestion().trim() : "";
+        if (question.isEmpty()) {
+            return new AiDoubtChatResponse("Please ask a specific question or doubt about this term.");
+        }
+
+        String word = request.getWord() != null ? request.getWord().trim() : "";
+        String context = request.getContext() != null ? request.getContext().trim() : "";
+        String docTitle = request.getDocumentTitle() != null ? request.getDocumentTitle().trim() : "";
+        List<ChatMessageDto> history = request.getHistory() != null ? request.getHistory() : Collections.emptyList();
+
+        try {
+            String reply = callGroqChat(word, context, docTitle, question, history, groqModel);
+            if (reply != null && !reply.isBlank()) {
+                return new AiDoubtChatResponse(reply);
+            }
+        } catch (Exception e1) {
+            log.warn("AiWordExplainerService: Primary model {} chat failed for '{}': {}", groqModel, word, e1.getMessage());
+            try {
+                String backupReply = callGroqChat(word, context, docTitle, question, history, groqBackupModel);
+                if (backupReply != null && !backupReply.isBlank()) {
+                    return new AiDoubtChatResponse(backupReply);
+                }
+            } catch (Exception e2) {
+                log.warn("AiWordExplainerService: Backup model {} chat also failed for '{}': {}", groqBackupModel, word, e2.getMessage());
+            }
+        }
+
+        return new AiDoubtChatResponse(
+                "Regarding \"" + word + "\": " + question +
+                "\n\nIn computer systems, this concept is fundamental to ensuring performance, consistency, and correctness. " +
+                "Try checking the paper's section on implementation details, or ask a more specific question about its tradeoffs."
+        );
+    }
+
+    private String callGroqChat(String word, String context, String docTitle, String question, List<ChatMessageDto> history, String model) throws Exception {
+        ObjectNode reqBody = objectMapper.createObjectNode();
+        reqBody.put("model", model);
+        reqBody.put("temperature", 0.4);
+        reqBody.put("max_tokens", 800);
+
+        String systemPrompt = String.format(
+                """
+                You are a top-tier Computer Science professor, systems engineer, and interactive reading copilot.
+                The developer is currently reading an engineering paper or technical book: "%s".
+                They selected the technical concept: "%s".
+                Document context: "%s".
+
+                They are asking questions/doubts to deeply understand this concept and accelerate their learning.
+                Directly and thoroughly answer their question in clean, concise, plain English.
+                Provide intuition, practical trade-offs, and short code/pseudocode examples where helpful.
+                Format clearly using clean paragraphs, bullet points, or code formatting.
+                """,
+                docTitle.isBlank() ? "Computer Systems Document" : docTitle,
+                word.isBlank() ? "Computer Science Term" : word,
+                context.isBlank() ? "N/A" : context
+        );
+
+        ArrayNode messages = reqBody.putArray("messages");
+        ObjectNode sysMsg = messages.addObject();
+        sysMsg.put("role", "system");
+        sysMsg.put("content", systemPrompt);
+
+        // Append recent conversation history (up to last 10 turns to avoid token overflow)
+        if (history != null && !history.isEmpty()) {
+            int startIdx = Math.max(0, history.size() - 10);
+            for (int i = startIdx; i < history.size(); i++) {
+                ChatMessageDto msg = history.get(i);
+                if (msg != null && msg.getContent() != null && !msg.getContent().isBlank()) {
+                    ObjectNode hMsg = messages.addObject();
+                    hMsg.put("role", "user".equalsIgnoreCase(msg.getRole()) ? "user" : "assistant");
+                    hMsg.put("content", msg.getContent().trim());
+                }
+            }
+        }
+
+        // Append current question
+        ObjectNode usrMsg = messages.addObject();
+        usrMsg.put("role", "user");
+        usrMsg.put("content", question);
+
+        String requestJson = objectMapper.writeValueAsString(reqBody);
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(groqApiUrl))
+                .timeout(Duration.ofSeconds(groqTimeoutSeconds > 0 ? groqTimeoutSeconds : 20))
+                .header("Authorization", "Bearer " + groqApiKey.trim())
+                .header("Content-Type", "application/json")
+                .header("User-Agent", "BuildStackLab/1.0")
+                .POST(HttpRequest.BodyPublishers.ofString(requestJson, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (response.statusCode() != 200) {
+            throw new RuntimeException("HTTP " + response.statusCode() + ": " + response.body());
+        }
+
+        JsonNode root = objectMapper.readTree(response.body());
+        JsonNode choices = root.get("choices");
+        if (choices == null || !choices.isArray() || choices.isEmpty()) {
+            throw new RuntimeException("No choices returned from Groq");
+        }
+
+        String rawContent = choices.get(0).path("message").path("content").asText();
+        if (rawContent == null || rawContent.isBlank()) {
+            throw new RuntimeException("Empty response content from Groq");
+        }
+
+        return rawContent.trim();
     }
 
     private AiWordExplanationDto callGroq(String word, String context, String docTitle, String model) throws Exception {

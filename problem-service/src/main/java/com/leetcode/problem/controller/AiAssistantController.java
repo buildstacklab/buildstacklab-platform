@@ -2,6 +2,8 @@ package com.leetcode.problem.controller;
 
 import com.leetcode.problem.dto.AiWordExplanationDto;
 import com.leetcode.problem.dto.AiWordExplanationRequest;
+import com.leetcode.problem.dto.AiDoubtChatRequest;
+import com.leetcode.problem.dto.AiDoubtChatResponse;
 import com.leetcode.problem.service.AiWordExplainerService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -24,6 +26,15 @@ public class AiAssistantController {
         }
         AiWordExplanationDto explanation = explainerService.explainWord(request);
         return ResponseEntity.ok(explanation);
+    }
+
+    @PostMapping("/ask-doubt")
+    public ResponseEntity<AiDoubtChatResponse> askDoubt(@RequestBody AiDoubtChatRequest request) {
+        if (request == null || request.getQuestion() == null || request.getQuestion().isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+        AiDoubtChatResponse response = explainerService.answerDoubt(request);
+        return ResponseEntity.ok(response);
     }
 
     @GetMapping("/define-word")

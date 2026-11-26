@@ -52,6 +52,23 @@ export interface AiWordExplanationRequest {
   documentTitle?: string;
 }
 
+export interface ChatMessageDto {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiDoubtChatRequest {
+  word: string;
+  context?: string;
+  documentTitle?: string;
+  question: string;
+  history?: ChatMessageDto[];
+}
+
+export interface AiDoubtChatResponse {
+  reply: string;
+}
+
 export interface GameIntuitionData {
   gameTitle: string;
   gameArchetype: 'PLATFORMER' | 'CHESS' | 'CATERPILLAR' | 'CINEMA_QUEUE' | 'KNAPSACK' | 'RACETRACK' | 'HIGHER_LOWER' | 'PUZZLE' | string;
@@ -693,6 +710,20 @@ export const api = {
   defineWord: async (req: AiWordExplanationRequest): Promise<AiWordExplanationDto | null> => {
     try {
       const res = await fetch(`${API_BASE}/ai/define-word`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify(req),
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  askDoubt: async (req: AiDoubtChatRequest): Promise<AiDoubtChatResponse | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/ai/ask-doubt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(req),
