@@ -755,12 +755,14 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             <span>Find</span>
           </button>
 
-          {/* Night Mode Toggle Button (Eye Care) */}
+          {/* Night Mode Toggle Button (Eye Care) - Icon only to save space */}
           <button
             type="button"
             onClick={toggleNightMode}
             style={{
-              padding: '3px 8px',
+              width: '26px',
+              height: '24px',
+              padding: 0,
               backgroundColor: isNightMode ? '#27272A' : '#F7F6F5',
               border: '1px solid',
               borderColor: isNightMode ? '#3F3F46' : '#E3E1DE',
@@ -769,15 +771,13 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '4px',
-              fontSize: '11px',
-              fontWeight: 600,
+              justifyContent: 'center',
               transition: 'all 0.15s ease',
+              flexShrink: 0,
             }}
             title={isNightMode ? 'Switch to Light Mode' : 'Switch to Night Mode (Eye Care)'}
           >
-            {isNightMode ? <Sun size={12} color="#FBBF24" /> : <Moon size={12} />}
-            <span>{isNightMode ? 'Night' : 'Night'}</span>
+            {isNightMode ? <Sun size={13} color="#FBBF24" /> : <Moon size={13} />}
           </button>
         </div>
       </div>

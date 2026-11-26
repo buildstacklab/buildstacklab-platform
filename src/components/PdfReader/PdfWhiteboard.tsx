@@ -10,6 +10,7 @@ import {
   Download,
   CheckCircle2,
   Loader2,
+  AlertCircle,
   ZoomIn,
   ZoomOut,
   Maximize2,
@@ -952,12 +953,14 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
 
         {/* Right Actions: Night Mode Toggle, Undo, Redo, Clear, Save Status */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {/* Night Mode Toggle */}
+          {/* Night Mode Toggle - Icon only to save maximum horizontal space */}
           <button
             type="button"
             onClick={toggleNightMode}
             style={{
-              padding: '5px 9px',
+              width: '26px',
+              height: '26px',
+              padding: 0,
               backgroundColor: isNightMode ? '#27272A' : '#F7F6F5',
               border: '1px solid',
               borderColor: isNightMode ? '#3F3F46' : '#E3E1DE',
@@ -966,15 +969,13 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '5px',
-              fontSize: '11px',
-              fontWeight: 600,
+              justifyContent: 'center',
               transition: 'all 0.15s ease',
+              flexShrink: 0,
             }}
             title={isNightMode ? 'Switch to Light Mode' : 'Switch to Night Mode (Eye Care)'}
           >
             {isNightMode ? <Sun size={13} /> : <Moon size={13} />}
-            <span>{isNightMode ? 'Night Mode' : 'Light Mode'}</span>
           </button>
 
           {/* Undo */}
@@ -1045,18 +1046,58 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
             <Download size={14} />
           </button>
 
-          {/* Cloud Sync Status */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: '4px' }}>
+          {/* Cloud Sync Status Icon - Fixed 24x24 size, zero layout shift */}
+          <div
+            title={
+              saveStatus === 'saving'
+                ? 'Syncing whiteboard strokes to B2 Cloud & database...'
+                : saveStatus === 'error'
+                ? 'Cloud save failed (saved in local cache)'
+                : 'All whiteboard strokes safely saved to B2 Cloud'
+            }
+            style={{
+              width: '24px',
+              minWidth: '24px',
+              maxWidth: '24px',
+              height: '24px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '4px',
+              backgroundColor: isNightMode
+                ? saveStatus === 'saving'
+                  ? '#2D2817'
+                  : saveStatus === 'error'
+                  ? '#351B1B'
+                  : '#152E20'
+                : saveStatus === 'saving'
+                ? '#FFFBEB'
+                : saveStatus === 'error'
+                ? '#FEF2F2'
+                : '#F0FDF4',
+              border: '1px solid',
+              borderColor: isNightMode
+                ? saveStatus === 'saving'
+                  ? '#5B4715'
+                  : saveStatus === 'error'
+                  ? '#5C1D1D'
+                  : '#16532E'
+                : saveStatus === 'saving'
+                ? '#FDE68A'
+                : saveStatus === 'error'
+                ? '#FECACA'
+                : '#BBF7D0',
+              marginLeft: '2px',
+              flexShrink: 0,
+              transition: 'background-color 0.15s ease, border-color 0.15s ease',
+            }}
+          >
             {saveStatus === 'saving' ? (
-              <span style={{ fontSize: '10px', color: isNightMode ? '#A1A1AA' : '#6B6966', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                <Loader2 size={11} className="animate-spin" />
-                <span>Syncing</span>
-              </span>
+              <Loader2 size={12} className="animate-spin" color={isNightMode ? '#FBBF24' : '#D97706'} />
+            ) : saveStatus === 'error' ? (
+              <AlertCircle size={12} color="#DC2626" />
             ) : (
-              <span style={{ fontSize: '10px', color: '#16A34A', display: 'flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
-                <CheckCircle2 size={11} />
-                <span>B2 Cloud</span>
-              </span>
+              <CheckCircle2 size={12} color="#16A34A" />
             )}
           </div>
         </div>
