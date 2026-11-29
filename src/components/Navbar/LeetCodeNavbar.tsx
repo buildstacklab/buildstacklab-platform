@@ -7,6 +7,7 @@ import {
   User as UserIcon,
   PanelLeftClose,
   PanelLeftOpen,
+  Brain,
 } from 'lucide-react';
 import { UserStatsDto } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -17,6 +18,7 @@ interface LeetCodeNavbarProps {
   onSubmit: () => void;
   isRunning?: boolean;
   executionType?: 'run' | 'submit';
+  onOpenMindsEye?: () => void;
   onOpenProblemCatalog?: () => void;
   onPrevProblem?: () => void;
   onNextProblem?: () => void;
@@ -35,6 +37,7 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
   onSubmit,
   isRunning = false,
   executionType = 'run',
+  onOpenMindsEye,
   onOpenProblemCatalog,
   onPrevProblem,
   onNextProblem,
@@ -153,6 +156,41 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
       {/* Center Section: Run Code & Submit Assignment */}
       {hasActiveEditor && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {/* Mind's Eye Guided Simulation */}
+          {onOpenMindsEye && (
+            <button
+              type="button"
+              onClick={onOpenMindsEye}
+              title="Activate Guided Spatial Simulation (Mind's Eye)"
+              style={{
+                backgroundColor: '#FFFBEB',
+                color: '#92400E',
+                border: '1px solid #FDE68A',
+                borderRadius: '6px',
+                padding: '6px 14px',
+                fontSize: '12px',
+                fontWeight: 600,
+                letterSpacing: '-0.01em',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.15s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#FEF3C7';
+                e.currentTarget.style.borderColor = '#F59E0B';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#FFFBEB';
+                e.currentTarget.style.borderColor = '#FDE68A';
+              }}
+            >
+              <Brain size={13} color="#D97706" />
+              <span>Mind's Eye</span>
+            </button>
+          )}
+
           {/* Run Code Button (Cognition Secondary Button) */}
           <button
             type="button"

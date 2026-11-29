@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   PenTool,
   Highlighter,
@@ -19,6 +20,9 @@ import {
   Sun,
   FileText,
   Sparkles,
+  Move,
+  ExternalLink,
+  X,
 } from 'lucide-react';
 import api, { WhiteboardDto } from '../../services/api';
 
@@ -47,6 +51,9 @@ interface PdfWhiteboardProps {
   documentTitle?: string;
   isSplitView?: boolean;
   onToggleSplitView?: () => void;
+  isFloating?: boolean;
+  onToggleFloating?: () => void;
+  hidePlaceholder?: boolean;
 }
 
 const LIGHT_COLORS = [
@@ -128,11 +135,158 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
   documentTitle,
   isSplitView,
   onToggleSplitView,
+  isFloating: isFloatingProp,
+  onToggleFloating,
+  hidePlaceholder = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const baseCanvasRef = useRef<HTMLCanvasElement>(null);
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
   const cursorIndicatorRef = useRef<HTMLDivElement>(null);
+
+  // Floating Window State (Draggable, Resizable, Non-blocking)
+  const [internalFloating, setInternalFloating] = useState<boolean>(false);
+  const floating = isFloatingProp !== undefined ? isFloatingProp : internalFloating;
+  const setFloating = (val: boolean) => {
+    setInternalFloating(val);
+    if (onToggleFloating) onToggleFloating();
+  };
+
+  const [position, setPosition] = useState<{ x: number; y: number }>(() => {
+    if (typeof window === 'undefined') return { x: 80, y: 70 };
+    const defaultW = Math.min(740, Math.max(480, Math.round(window.innerWidth * 0.48)));
+    const defaultX = Math.max(20, window.innerWidth - defaultW - 30);
+    return { x: defaultX, y: 70 };
+  });
+
+  const [size, setSize] = useState<{ width: number; height: number }>(() => {
+    if (typeof window === 'undefined') return { width: 700, height: 560 };
+    return {
+      width: Math.min(740, Math.max(480, Math.round(window.innerWidth * 0.48))),
+      height: Math.min(680, Math.max(380, Math.round(window.innerHeight * 0.72))),
+    };
+  });
+
+  const [isMaximized, setIsMaximized] = useState<boolean>(false);
+  const [preMaximizeState, setPreMaximizeState] = useState<{ position: { x: number; y: number }; size: { width: number; height: number } } | null>(null);
+
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isResizing, setIsResizing] = useState<'se' | 'e' | 's' | null>(null);
+
+  const dragStartRef = useRef<{ mouseX: number; mouseY: number; startX: number; startY: number }>({
+    mouseX: 0,
+    mouseY: 0,
+    startX: 0,
+    startY: 0,
+  });
+
+  const resizeStartRef = useRef<{ mouseX: number; mouseY: number; startW: number; startH: number }>({
+    mouseX: 0,
+    mouseY: 0,
+    startW: 0,
+    startH: 0,
+  });
+
+  // Header Drag Handling
+  const handleHeaderMouseDown = (e: React.MouseEvent) => {
+    if (isMaximized) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('button') || target.closest('input') || target.closest('select') || target.closest('a')) {
+      return;
+    }
+
+    setIsDragging(true);
+    dragStartRef.current = {
+      mouseX: e.clientX,
+      mouseY: e.clientY,
+      startX: position.x,
+      startY: position.y,
+    };
+  };
+
+  useEffect(() => {
+    if (!isDragging) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const deltaX = e.clientX - dragStartRef.current.mouseX;
+      const deltaY = e.clientY - dragStartRef.current.mouseY;
+      const newX = Math.max(0, Math.min(window.innerWidth - 140, dragStartRef.current.startX + deltaX));
+      const newY = Math.max(0, Math.min(window.innerHeight - 60, dragStartRef.current.startY + deltaY));
+      setPosition({ x: newX, y: newY });
+    };
+
+    const handleMouseUp = () => {
+      setIsDragging(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isDragging]);
+
+  // Resizing Handling
+  const handleResizeMouseDown = (direction: 'se' | 'e' | 's') => (e: React.MouseEvent) => {
+    if (isMaximized) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsResizing(direction);
+    resizeStartRef.current = {
+      mouseX: e.clientX,
+      mouseY: e.clientY,
+      startW: size.width,
+      startH: size.height,
+    };
+  };
+
+  useEffect(() => {
+    if (!isResizing) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const deltaX = e.clientX - resizeStartRef.current.mouseX;
+      const deltaY = e.clientY - resizeStartRef.current.mouseY;
+
+      setSize((prev) => {
+        let newW = prev.width;
+        let newH = prev.height;
+
+        if (isResizing === 'se' || isResizing === 'e') {
+          newW = Math.max(440, Math.min(window.innerWidth - position.x - 10, resizeStartRef.current.startW + deltaX));
+        }
+        if (isResizing === 'se' || isResizing === 's') {
+          newH = Math.max(340, Math.min(window.innerHeight - position.y - 10, resizeStartRef.current.startH + deltaY));
+        }
+
+        return { width: newW, height: newH };
+      });
+    };
+
+    const handleMouseUp = () => {
+      setIsResizing(null);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isResizing, position]);
+
+  const handleToggleMaximize = () => {
+    if (!isMaximized) {
+      setPreMaximizeState({ position, size });
+      setIsMaximized(true);
+    } else {
+      if (preMaximizeState) {
+        setPosition(preMaximizeState.position);
+        setSize(preMaximizeState.size);
+      }
+      setIsMaximized(false);
+    }
+  };
 
   // Night Mode state (defaults to dark for comfortable reading/sketching)
   const [isNightMode, setIsNightMode] = useState<boolean>(() => {
@@ -298,34 +452,52 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
     [isNightMode]
   );
 
-  // Resize handler
-  const handleResize = useCallback(() => {
+  // Handle ResizeObserver for responsive full-size canvases
+  useEffect(() => {
     const container = containerRef.current;
     const baseCanvas = baseCanvasRef.current;
     const liveCanvas = liveCanvasRef.current;
     if (!container || !baseCanvas || !liveCanvas) return;
 
-    const rect = container.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const resize = () => {
+      const rect = container.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const targetW = Math.max(Math.floor(rect.width || container.clientWidth), 300);
+      const targetH = Math.max(Math.floor(rect.height || container.clientHeight), 300);
 
-    baseCanvas.width = rect.width * dpr;
-    baseCanvas.height = rect.height * dpr;
-    baseCanvas.style.width = `${rect.width}px`;
-    baseCanvas.style.height = `${rect.height}px`;
+      const pixelW = targetW * dpr;
+      const pixelH = targetH * dpr;
 
-    liveCanvas.width = rect.width * dpr;
-    liveCanvas.height = rect.height * dpr;
-    liveCanvas.style.width = `${rect.width}px`;
-    liveCanvas.style.height = `${rect.height}px`;
+      let changed = false;
+      if (baseCanvas.width !== pixelW || baseCanvas.height !== pixelH) {
+        baseCanvas.width = pixelW;
+        baseCanvas.height = pixelH;
+        changed = true;
+      }
+      if (liveCanvas.width !== pixelW || liveCanvas.height !== pixelH) {
+        liveCanvas.width = pixelW;
+        liveCanvas.height = pixelH;
+      }
 
-    redrawBaseCanvas();
-  }, [redrawBaseCanvas]);
+      if (changed) {
+        redrawBaseCanvas();
+      }
+    };
 
-  useEffect(() => {
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [handleResize]);
+    resize();
+    const rafId = requestAnimationFrame(resize);
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+
+    const onWinResize = () => resize();
+    window.addEventListener('resize', onWinResize);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer.disconnect();
+      window.removeEventListener('resize', onWinResize);
+    };
+  }, [redrawBaseCanvas, floating, isMaximized, size]);
 
   // Redraw when night mode toggles
   useEffect(() => {
@@ -700,21 +872,112 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
 
   const activeColors = isNightMode ? NIGHT_COLORS : LIGHT_COLORS;
 
-  return (
+  const whiteboardInner = (
     <div
       style={{
         flex: 1,
+        minHeight: 0,
         width: '100%',
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
         backgroundColor: isNightMode ? '#141416' : '#FFFFFF',
+        borderRadius: floating ? (isMaximized ? '0px' : '8px') : '0px',
         position: 'relative',
         overflow: 'hidden',
         userSelect: 'none',
         fontFamily: 'var(--font-sans, "Inter", sans-serif)',
       }}
     >
+      {/* If floating, Draggable Title Header */}
+      {floating && (
+        <div
+          onMouseDown={handleHeaderMouseDown}
+          style={{
+            padding: '7px 12px',
+            backgroundColor: isNightMode ? '#18181B' : '#1E293B',
+            color: '#FFFFFF',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            cursor: isMaximized ? 'default' : isDragging ? 'grabbing' : 'grab',
+            userSelect: 'none',
+            borderBottom: isNightMode ? '1px solid #27272A' : '1px solid #334155',
+            flexShrink: 0,
+          }}
+          title={isMaximized ? undefined : 'Click and drag anywhere on this header to reposition the window'}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <PenTool size={13} color="#38BDF8" />
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#F8FAFC' }}>
+              {documentTitle ? `${documentTitle} · Whiteboard` : 'PDF Study Whiteboard'}
+            </span>
+            {!isMaximized && (
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  padding: '1px 5px',
+                  borderRadius: '3px',
+                  backgroundColor: '#334155',
+                  color: '#94A3B8',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                }}
+              >
+                <Move size={10} /> Drag
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {/* Dock Back Button */}
+            <button
+              type="button"
+              onClick={() => setFloating(false)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px 8px',
+                borderRadius: '4px',
+                backgroundColor: '#334155',
+                border: '1px solid #475569',
+                color: '#E2E8F0',
+                fontSize: '11px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+              title="Dock whiteboard back into panel"
+            >
+              <Minimize2 size={11} />
+              <span>Dock</span>
+            </button>
+
+            {/* Maximize Toggle */}
+            <button
+              type="button"
+              onClick={handleToggleMaximize}
+              style={{
+                padding: '4px',
+                borderRadius: '4px',
+                backgroundColor: 'transparent',
+                border: 'none',
+                color: '#94A3B8',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              title={isMaximized ? 'Restore window size' : 'Maximize window'}
+            >
+              {isMaximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 1. TOP WHITEBOARD TOOLBAR */}
       <div
         style={{
@@ -1046,6 +1309,31 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
             <Download size={14} />
           </button>
 
+          {/* Pop Out / Dock Toggle Button */}
+          <button
+            type="button"
+            onClick={() => setFloating(!floating)}
+            title={floating ? 'Dock whiteboard into panel' : 'Pop out whiteboard into floating draggable window'}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '4px 8px',
+              borderRadius: '4px',
+              border: '1px solid',
+              borderColor: floating ? '#3B82F6' : (isNightMode ? '#3F3F46' : '#E3E1DE'),
+              backgroundColor: floating ? (isNightMode ? '#1E3A8A' : '#EFF6FF') : (isNightMode ? '#27272A' : '#FFFFFF'),
+              color: floating ? '#60A5FA' : (isNightMode ? '#E4E4E7' : '#4A4845'),
+              cursor: 'pointer',
+              fontSize: '11px',
+              fontWeight: 600,
+              transition: 'all 0.15s ease',
+            }}
+          >
+            {floating ? <Minimize2 size={12} /> : <ExternalLink size={12} />}
+            <span>{floating ? 'Dock' : 'Pop out'}</span>
+          </button>
+
           {/* Cloud Sync Status Icon - Fixed 24x24 size, zero layout shift */}
           <div
             title={
@@ -1108,8 +1396,8 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
         ref={containerRef}
         style={{
           flex: 1,
+          minHeight: 0,
           width: '100%',
-          height: '100%',
           position: 'relative',
           overflow: 'hidden',
           cursor: activeTool === 'pan' ? 'grab' : activeTool === 'eraser' ? 'none' : 'crosshair',
@@ -1167,9 +1455,179 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
             }}
           />
         )}
+
+        {/* Resize Handles (Active only when floating and not maximized) */}
+        {floating && !isMaximized && (
+          <>
+            {/* Right edge resize strip */}
+            <div
+              onMouseDown={handleResizeMouseDown('e')}
+              style={{
+                position: 'absolute',
+                right: 0,
+                top: '40px',
+                bottom: '16px',
+                width: '6px',
+                cursor: 'ew-resize',
+                zIndex: 40,
+              }}
+              title="Drag to resize width"
+            />
+            {/* Bottom edge resize strip */}
+            <div
+              onMouseDown={handleResizeMouseDown('s')}
+              style={{
+                position: 'absolute',
+                left: '16px',
+                right: '16px',
+                bottom: 0,
+                height: '6px',
+                cursor: 'ns-resize',
+                zIndex: 40,
+              }}
+              title="Drag to resize height"
+            />
+            {/* Bottom-right corner resize grip */}
+            <div
+              onMouseDown={handleResizeMouseDown('se')}
+              style={{
+                position: 'absolute',
+                right: '2px',
+                bottom: '2px',
+                width: '18px',
+                height: '18px',
+                cursor: 'nwse-resize',
+                display: 'flex',
+                alignItems: 'flex-end',
+                justifyContent: 'flex-end',
+                padding: '3px',
+                zIndex: 50,
+                opacity: 0.6,
+                transition: 'opacity 0.15s ease',
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.opacity = '1')}
+              onMouseLeave={(e) => (e.currentTarget.style.opacity = '0.6')}
+              title="Click and drag corner to resize"
+            >
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                <path d="M9 1L1 9M9 5L5 9M9 9L9 9" stroke={isNightMode ? '#94A3B8' : '#64748B'} strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
+
+  if (floating) {
+    const currentLeft = isMaximized ? 10 : position.x;
+    const currentTop = isMaximized ? 10 : position.y;
+    const currentWidth = isMaximized ? 'calc(100vw - 20px)' : `${size.width}px`;
+    const currentHeight = isMaximized ? 'calc(100vh - 20px)' : `${size.height}px`;
+
+    const floatingWindow = (
+      <div
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 99990,
+          pointerEvents: 'none',
+        }}
+      >
+        <div
+          style={{
+            position: 'fixed',
+            left: `${currentLeft}px`,
+            top: `${currentTop}px`,
+            width: currentWidth,
+            height: currentHeight,
+            pointerEvents: 'auto',
+            backgroundColor: isNightMode ? '#141416' : '#FFFFFF',
+            borderRadius: isMaximized ? '0px' : '8px',
+            boxShadow: isMaximized
+              ? '0 10px 40px rgba(0, 0, 0, 0.5)'
+              : '0 20px 50px -10px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(0, 0, 0, 0.15)',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            zIndex: 99991,
+            userSelect: isDragging ? 'none' : 'auto',
+          }}
+        >
+          {whiteboardInner}
+        </div>
+      </div>
+    );
+
+    return (
+      <>
+        {!hidePlaceholder && (
+          <div
+            style={{
+              height: '100%',
+              minHeight: '260px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: isNightMode ? '#18181B' : '#F8FAFC',
+              borderRadius: '6px',
+              border: isNightMode ? '2px dashed #27272A' : '2px dashed #CBD5E1',
+              padding: '24px',
+              textAlign: 'center',
+            }}
+          >
+            <div
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '50%',
+                backgroundColor: isNightMode ? '#27272A' : '#EFF6FF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: '12px',
+                color: '#38BDF8',
+              }}
+            >
+              <PenTool size={20} />
+            </div>
+            <h3 style={{ fontSize: '14px', fontWeight: 600, color: isNightMode ? '#F8FAFC' : '#0F172A', margin: '0 0 6px 0' }}>
+              Whiteboard is Floating
+            </h3>
+            <p style={{ fontSize: '12px', color: isNightMode ? '#94A3B8' : '#64748B', margin: '0 0 16px 0', maxWidth: '280px', lineHeight: '1.5' }}>
+              The whiteboard is floating freely so you can sketch notes while reading the PDF side-by-side.
+            </p>
+            <button
+              type="button"
+              onClick={() => setFloating(false)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 14px',
+                borderRadius: '5px',
+                backgroundColor: '#2563EB',
+                color: '#FFFFFF',
+                border: 'none',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(37, 99, 235, 0.2)',
+              }}
+            >
+              <Minimize2 size={13} />
+              <span>Dock Back</span>
+            </button>
+          </div>
+        )}
+
+        {typeof document !== 'undefined' && createPortal(floatingWindow, document.body)}
+      </>
+    );
+  }
+
+  return whiteboardInner;
 };
 
 export default PdfWhiteboard;

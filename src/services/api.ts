@@ -36,6 +36,19 @@ export interface WhiteboardDto {
   updatedAt: string;
 }
 
+export interface ProblemIllustrationDto {
+  id: string;
+  problemId: string;
+  userId: string;
+  title: string;
+  filename: string;
+  contentType: string;
+  fileSize: number;
+  s3Key: string;
+  createdAt: string;
+  url: string;
+}
+
 export interface AiWordExplanationDto {
   word: string;
   partOfSpeech?: string;
@@ -67,6 +80,64 @@ export interface AiDoubtChatRequest {
 
 export interface AiDoubtChatResponse {
   reply: string;
+}
+
+export interface SpatialComponentDto {
+  name: string;
+  symbol: string;
+  initialPosition: string;
+  color?: string;
+}
+
+export interface SpatialStageDto {
+  phase: string;
+  instruction: string;
+  durationSeconds: number;
+  actionHighlight?: string;
+}
+
+export interface SpatialPrimeDto {
+  visualAnchor: string;
+  geometrySummary: string;
+  targetOrConstraint: string;
+  components: SpatialComponentDto[];
+  initialElements?: string[];
+  svgVisual?: string;
+}
+
+export interface SpatialAudioScriptDto {
+  intro: string;
+  stages: SpatialStageDto[];
+  fullNarrationText: string;
+}
+
+export interface SpatialRealityProbeDto {
+  question: string;
+  options: string[];
+  correctOptionIndex: number;
+  explanation: string;
+}
+
+export interface SpatialCodeBridgeDto {
+  invariantSummary: string;
+  timeComplexity: string;
+  spaceComplexity: string;
+  starterSnippet: string;
+}
+
+export interface SpatialMentalModelDto {
+  topic: string;
+  archetype: 'ARRAY_TRACK' | 'STACK_VERTICAL' | 'TREE_HIERARCHY' | 'GRID_MATRIX' | 'GRAPH_NETWORK' | 'CONCURRENCY_PIPELINE' | string;
+  spatialPrime: SpatialPrimeDto;
+  audioScript: SpatialAudioScriptDto;
+  realityProbe: SpatialRealityProbeDto;
+  codeBridge: SpatialCodeBridgeDto;
+}
+
+export interface SpatialMentalModelRequest {
+  content: string;
+  context?: string;
+  documentTitle?: string;
 }
 
 export interface GameIntuitionData {
@@ -425,6 +496,26 @@ export const api = {
     return res.json();
   },
 
+  // Regenerate verified test cases alone for a problem with AI
+  regenerateProblemTestCases: async (problemId: string): Promise<TestCaseDto[]> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}/testcases/regenerate`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders() },
+    });
+    if (!res.ok) {
+      let msg = 'Failed to regenerate test cases';
+      try {
+        const errJson = await res.json();
+        msg = errJson.message || errJson.error || msg;
+      } catch {
+        const text = await res.text();
+        if (text) msg = text;
+      }
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
   // Run code against sample test cases (Fast debug, no database write)
   runCode: async (problemId: string, language: string, code: string): Promise<RunCodeResponseDto> => {
     const res = await fetch(`${API_BASE}/problems/${problemId}/run`, {
@@ -733,6 +824,87 @@ export const api = {
     } catch {
       return null;
     }
+  },
+
+  getSpatialMentalModel: async (req: SpatialMentalModelRequest): Promise<SpatialMentalModelDto | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/ai/mental-model`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify(req),
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  // Problem Illustrations & Diagrams Catalog (Persisted in DB & Backblaze B2)
+  getProblemIllustrations: async (problemId: string): Promise<ProblemIllustrationDto[]> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${problemId}/illustrations`, {
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok) return [];
+      return res.json();
+    } catch {
+      return [];
+    }
+  },
+
+  uploadProblemIllustration: async (problemId: string, file: File, title?: string): Promise<ProblemIllustrationDto> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (title) formData.append('title', title);
+
+    const res = await fetch(`${API_BASE}/problems/${problemId}/illustrations`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders() },
+      body: formData,
+    });
+    if (!res.ok) {
+      let errMessage = 'Failed to upload illustration';
+      try {
+        const errJson = await res.json();
+        errMessage = errJson.message || errJson.error || errMessage;
+      } catch {
+        try {
+          const errText = await res.text();
+          if (errText) errMessage = errText;
+        } catch {
+          // ignore
+        }
+      }
+      throw new Error(errMessage);
+    }
+    return res.json();
+  },
+
+  updateProblemIllustrationTitle: async (problemId: string, illustrationId: string, title: string): Promise<ProblemIllustrationDto> => {
+    const res = await fetch(`${API_BASE}/problems/${problemId}/illustrations/${illustrationId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify({ title }),
+    });
+    if (!res.ok) throw new Error('Failed to update illustration title');
+    return res.json();
+  },
+
+  deleteProblemIllustration: async (problemId: string, illustrationId: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${problemId}/illustrations/${illustrationId}`, {
+        method: 'DELETE',
+        headers: { ...getAuthHeaders() },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  getIllustrationRawUrl: (problemId: string, illustrationId: string): string => {
+    return `${API_BASE}/problems/${problemId}/illustrations/${illustrationId}/raw`;
   },
 };
 

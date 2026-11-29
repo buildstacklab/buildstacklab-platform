@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   XCircle,
   AlertTriangle,
+  RotateCcw,
 } from 'lucide-react';
 import { SubmissionResponseDto, RunCodeResponseDto, TestCaseDto } from '../../services/api';
 
@@ -20,6 +21,8 @@ interface TestcaseConsoleProps {
   executionType?: 'run' | 'submit';
   submissionResult?: SubmissionResponseDto | RunCodeResponseDto | null;
   testCases?: TestCaseDto[];
+  onRegenerateTestCases?: () => void;
+  isRegeneratingTestCases?: boolean;
 }
 
 const FALLBACK_CASES: TestCaseDto[] = [
@@ -36,6 +39,8 @@ export const TestcaseConsole: React.FC<TestcaseConsoleProps> = ({
   executionType = 'run',
   submissionResult,
   testCases = [],
+  onRegenerateTestCases,
+  isRegeneratingTestCases = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'testcase' | 'result'>('result');
   const [liveProgress, setLiveProgress] = useState<number>(0);
@@ -166,6 +171,40 @@ export const TestcaseConsole: React.FC<TestcaseConsoleProps> = ({
           <Terminal size={14} color={activeTab === 'result' ? '#000000' : '#6B6966'} />
           <span>Execution Output</span>
         </button>
+
+        {onRegenerateTestCases && (
+          <button
+            type="button"
+            onClick={onRegenerateTestCases}
+            disabled={isRegeneratingTestCases}
+            title="Verify problem constraints and regenerate accurate test cases with Groq AI"
+            style={{
+              marginLeft: 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '4px 10px',
+              borderRadius: '4px',
+              backgroundColor: '#FFFFFF',
+              color: '#191919',
+              border: '1px solid #E3E1DE',
+              fontSize: '11px',
+              fontWeight: 500,
+              cursor: isRegeneratingTestCases ? 'not-allowed' : 'pointer',
+              transition: 'all 0.15s ease',
+              marginRight: '4px',
+            }}
+            onMouseEnter={(e) => {
+              if (!isRegeneratingTestCases) e.currentTarget.style.backgroundColor = '#F7F6F5';
+            }}
+            onMouseLeave={(e) => {
+              if (!isRegeneratingTestCases) e.currentTarget.style.backgroundColor = '#FFFFFF';
+            }}
+          >
+            <RotateCcw size={11} className={isRegeneratingTestCases ? "animate-spin" : ""} color="#6B6966" />
+            <span>{isRegeneratingTestCases ? 'Regenerating...' : 'Regenerate Testcases'}</span>
+          </button>
+        )}
       </div>
 
       {/* Console Content Area */}

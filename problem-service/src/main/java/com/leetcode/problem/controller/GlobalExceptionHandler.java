@@ -41,4 +41,14 @@ public class GlobalExceptionHandler {
                 "message", ex.getMessage() != null ? ex.getMessage() : "Invalid email or password"
         ));
     }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleMaxUploadSize(org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(Map.of(
+                "timestamp", Instant.now().toString(),
+                "status", 413,
+                "error", "Payload Too Large",
+                "message", "Image file exceeds maximum upload size (50MB)"
+        ));
+    }
 }

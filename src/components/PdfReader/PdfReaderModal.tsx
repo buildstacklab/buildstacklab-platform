@@ -16,11 +16,13 @@ import {
   Minimize2,
   PenTool,
   Columns,
+  Brain,
 } from 'lucide-react';
 import api, { CourseDocumentDto } from '../../services/api';
 import { FloatingAiDefinitionCard, SelectedTextPosition } from './FloatingAiDefinitionCard';
 import { InteractivePdfViewer } from './InteractivePdfViewer';
 import { PdfWhiteboard } from './PdfWhiteboard';
+import { MindsEyeModal } from './MindsEyeModal';
 
 interface PdfReaderModalProps {
   isOpen: boolean;
@@ -54,6 +56,36 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
     context?: string;
     position: SelectedTextPosition | null;
   } | null>(null);
+
+  // Mind's Eye Guided Spatial Simulation Modal State
+  const [mindsEyeTarget, setMindsEyeTarget] = useState<{
+    content: string;
+    context?: string;
+  } | null>(null);
+
+  // Context-enriching Mind's Eye opener (Expands 2 sentences into the full problem statement)
+  const handleOpenMindsEye = useCallback((content: string, immediateContext?: string) => {
+    let enrichedContext = immediateContext || '';
+    if (document?.extractedText) {
+      const fullText = document.extractedText;
+      const cleanContent = content.trim();
+      const searchTarget = cleanContent.length > 40 ? cleanContent.slice(0, 40) : cleanContent;
+      const idx = fullText.toLowerCase().indexOf(searchTarget.toLowerCase());
+      if (idx !== -1) {
+        // Expand window: 1200 chars before (catches problem title/description) + 1800 chars after (examples/constraints)
+        const start = Math.max(0, idx - 1200);
+        const end = Math.min(fullText.length, idx + cleanContent.length + 1800);
+        enrichedContext = fullText.slice(start, end);
+      } else {
+        enrichedContext = (immediateContext ? immediateContext + '\n\n' : '') + fullText.slice(0, 2500);
+      }
+    }
+
+    setMindsEyeTarget({
+      content,
+      context: enrichedContext,
+    });
+  }, [document?.extractedText]);
 
   // Split View Resizer: Draggable split ratio (20% to 80%, default 50%)
   const [splitRatio, setSplitRatio] = useState<number>(() => {
@@ -485,6 +517,35 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               <FileCode size={13} color={activeTab === 'text' ? '#FFFFFF' : '#94A3B8'} />
               <span>Study Notes</span>
             </button>
+
+            {/* Mind's Eye Guided Spatial Simulation Tab Button */}
+            <button
+              type="button"
+              onClick={() => {
+                // If user selected a specific phrase or word, pass it;
+                // Otherwise pass empty string so MindsEyeModal opens the Topic Chooser for the user to pick any topic!
+                const topicContent = selectedWord ? selectedWord : '';
+                handleOpenMindsEye(topicContent, document.extractedText || '');
+              }}
+              style={{
+                backgroundColor: mindsEyeTarget ? 'rgba(56, 189, 248, 0.25)' : 'rgba(56, 189, 248, 0.12)',
+                color: '#38BDF8',
+                border: '1px solid rgba(56, 189, 248, 0.35)',
+                borderRadius: '4px',
+                padding: '6px 12px',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.15s ease',
+              }}
+              title="Launch Mind's Eye Guided Spatial Simulation for this problem/topic"
+            >
+              <Brain size={14} color="#38BDF8" />
+              <span>Mind's Eye</span>
+            </button>
           </div>
 
           {/* Right actions: View mode, AI Glossary, Split View, Fullscreen, Download, Open New Tab, Close */}
@@ -569,6 +630,35 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             >
               <Sparkles size={14} color={floatingCard ? '#FBBF24' : '#94A3B8'} />
               <span>AI Meaning</span>
+            </button>
+
+            {/* Mind's Eye Guided Spatial Simulation Button */}
+            <button
+              type="button"
+              onClick={() => {
+                const topicContent = selectedWord || document.title || 'Algorithmic Problem';
+                handleOpenMindsEye(topicContent, document.extractedText?.slice(0, 2500) || '');
+              }}
+              style={{
+                backgroundColor: '#1C1C22',
+                color: '#38BDF8',
+                border: '1px solid rgba(56, 189, 248, 0.4)',
+                borderRadius: '4px',
+                padding: '6px 12px',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.15s ease',
+              }}
+              title="Launch Mind's Eye Spatial Simulation for this topic / problem"
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#252530')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#1C1C22')}
+            >
+              <Brain size={14} color="#38BDF8" />
+              <span>Mind's Eye</span>
             </button>
 
             {/* Split Screen Toggle (Read PDF + Sketch on Whiteboard) */}
@@ -842,6 +932,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                       <InteractivePdfViewer
                         blobUrl={blobUrl}
                         onWordSelected={handleWordSelect}
+                        onOpenMindsEye={handleOpenMindsEye}
                         documentTitle={document.title}
                         documentId={document.id}
                       />
@@ -904,6 +995,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                     <InteractivePdfViewer
                       blobUrl={blobUrl}
                       onWordSelected={handleWordSelect}
+                      onOpenMindsEye={handleOpenMindsEye}
                       documentTitle={document.title}
                       documentId={document.id}
                     />
@@ -1186,6 +1278,19 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               position={floatingCard.position}
               onClose={() => setFloatingCard(null)}
               onHighlight={handleCardHighlight}
+              onOpenMindsEye={handleOpenMindsEye}
+            />
+          )}
+
+          {/* Mind's Eye Guided Spatial Simulation Modal */}
+          {mindsEyeTarget && (
+            <MindsEyeModal
+              selectedContent={mindsEyeTarget.content}
+              contextText={mindsEyeTarget.context}
+              documentTitle={document?.title}
+              documentText={document?.extractedText || ''}
+              isOpen={true}
+              onClose={() => setMindsEyeTarget(null)}
             />
           )}
         </div>

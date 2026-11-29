@@ -1,6 +1,7 @@
 package com.leetcode.problem.controller;
 
 import com.leetcode.problem.model.TestCase;
+import com.leetcode.problem.service.AiProblemGeneratorService;
 import com.leetcode.problem.service.TestCaseService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,9 +13,11 @@ import java.util.List;
 @CrossOrigin(origins = "*")
 public class TestCaseController {
     private final TestCaseService testCaseService;
+    private final AiProblemGeneratorService aiProblemGeneratorService;
 
-    public TestCaseController(TestCaseService testCaseService) {
+    public TestCaseController(TestCaseService testCaseService, AiProblemGeneratorService aiProblemGeneratorService) {
         this.testCaseService = testCaseService;
+        this.aiProblemGeneratorService = aiProblemGeneratorService;
     }
 
     @GetMapping("/api/problems/{problemId}/testcases")
@@ -31,6 +34,12 @@ public class TestCaseController {
     public ResponseEntity<TestCase> addTestCase(@PathVariable String problemId, @RequestBody TestCase testCase) {
         TestCase created = testCaseService.addTestCase(problemId, testCase);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @PostMapping("/api/problems/{problemId}/testcases/regenerate")
+    public ResponseEntity<List<TestCase>> regenerateTestCases(@PathVariable String problemId) {
+        List<TestCase> regenerated = aiProblemGeneratorService.regenerateTestCasesForProblem(problemId);
+        return ResponseEntity.ok(regenerated);
     }
 
     @GetMapping("/api/testcases/{id}")

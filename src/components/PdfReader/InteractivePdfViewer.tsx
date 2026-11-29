@@ -27,6 +27,7 @@ import {
   FileText,
   Moon,
   Sun,
+  Brain,
 } from 'lucide-react';
 
 if (typeof window !== 'undefined') {
@@ -49,6 +50,7 @@ export interface SelectedTextCoords {
 interface InteractivePdfViewerProps {
   blobUrl: string;
   onWordSelected: (word: string, context?: string, position?: SelectedTextCoords) => void;
+  onOpenMindsEye?: (content: string, context?: string) => void;
   documentTitle?: string;
   documentId?: string;
 }
@@ -71,6 +73,7 @@ interface HighlightItem {
 export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
   blobUrl,
   onWordSelected,
+  onOpenMindsEye,
   documentTitle,
   documentId,
 }) => {
@@ -288,12 +291,14 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
       const raw = sel.toString().trim();
       const cleaned = raw.replace(/^[^\w]+|[^\w]+$/g, '').trim();
 
-      if (cleaned && cleaned.length >= 2 && cleaned.length <= 120 && !cleaned.includes('\n\n')) {
+      if (cleaned && cleaned.length >= 2 && cleaned.length <= 2000) {
         let ctx = '';
         try {
           const anchor = sel.anchorNode;
-          if (anchor && anchor.textContent) {
-            ctx = anchor.textContent.slice(0, 200);
+          if (anchor && anchor.parentElement) {
+            ctx = anchor.parentElement.textContent?.slice(0, 1000) || '';
+          } else if (anchor && anchor.textContent) {
+            ctx = anchor.textContent.slice(0, 600);
           }
         } catch {}
 
@@ -304,23 +309,26 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
           setFloatingSelection({
             text: cleaned,
             context: ctx,
-            x: Math.min(window.innerWidth - 280, Math.max(20, rect.left + rect.width / 2 - 120)),
+            x: Math.min(window.innerWidth - 300, Math.max(20, rect.left + rect.width / 2 - 140)),
             y: Math.max(10, rect.top - 46),
           });
 
-          // Trigger AI reading copilot automatically with precise selection bounds
-          onWordSelected(cleaned, ctx, {
-            x: rect.left,
-            y: rect.top,
-            rect: {
-              left: rect.left,
-              top: rect.top,
-              right: rect.right,
-              bottom: rect.bottom,
-              width: rect.width,
-              height: rect.height,
-            },
-          });
+          // Trigger AI reading word copilot only for short words/terms (<= 60 chars)
+          // Long selections (paragraphs/problem statements) are handled via the floating action bar
+          if (cleaned.length <= 60 && !cleaned.includes('\n')) {
+            onWordSelected(cleaned, ctx, {
+              x: rect.left,
+              y: rect.top,
+              rect: {
+                left: rect.left,
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+                width: rect.width,
+                height: rect.height,
+              },
+            });
+          }
         }
       } else {
         setFloatingSelection(null);
@@ -755,6 +763,40 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             </span>
           )}
 
+          {/* Mind's Eye Guided Spatial Simulation Button directly on PDF Viewer Toolbar */}
+          {onOpenMindsEye && (
+            <button
+              type="button"
+              onClick={() => {
+                const textToUse = floatingSelection?.text || '';
+                const ctxToUse = floatingSelection?.context || '';
+                onOpenMindsEye(textToUse, ctxToUse);
+              }}
+              style={{
+                padding: '4px 10px',
+                backgroundColor: isNightMode ? '#1E293B' : '#191919',
+                border: '1px solid',
+                borderColor: isNightMode ? '#38BDF8' : '#000000',
+                borderRadius: '4px',
+                color: isNightMode ? '#38BDF8' : '#FFFFFF',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                fontSize: '11px',
+                fontWeight: 700,
+                boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
+                transition: 'opacity 0.15s ease',
+              }}
+              title="Launch Mind's Eye Guided Spatial Simulation for this page/problem"
+              onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.85')}
+              onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
+            >
+              <Brain size={13} color={isNightMode ? '#38BDF8' : '#FFFFFF'} />
+              <span>Mind's Eye</span>
+            </button>
+          )}
+
           {/* Find in Document Button */}
           <button
             type="button"
@@ -1085,6 +1127,44 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             <Sparkles size={12} color="#FFFFFF" />
             <span>Define</span>
           </button>
+
+          {/* Action: Mind's Eye Spatial Simulation */}
+          {onOpenMindsEye && (
+            <>
+              <div style={{ width: '1px', height: '14px', backgroundColor: '#333333' }} />
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenMindsEye(floatingSelection.text, floatingSelection.context);
+                  setFloatingSelection(null);
+                }}
+                style={{
+                  background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(99, 102, 241, 0.22))',
+                  border: '1px solid rgba(56, 189, 248, 0.45)',
+                  color: '#38BDF8',
+                  borderRadius: '4px',
+                  padding: '4px 8px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  transition: 'all 0.15s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.35)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.22)';
+                }}
+                title="Guided Spatial Simulation: close eyes and visualize this concept"
+              >
+                <Brain size={12} color="#38BDF8" />
+                <span>Mind's Eye</span>
+              </button>
+            </>
+          )}
 
           <div style={{ width: '1px', height: '14px', backgroundColor: '#333333' }} />
 

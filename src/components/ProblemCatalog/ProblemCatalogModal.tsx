@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, X, Plus, CheckCircle2, ChevronRight, Tag, Clock, Award } from 'lucide-react';
+import { Search, X, Plus, CheckCircle2, ChevronRight, Tag, Clock, Award, Brain } from 'lucide-react';
 import { ProblemDto, UserStatsDto } from '../../services/api';
 
 interface ProblemCatalogModalProps {
@@ -10,6 +10,7 @@ interface ProblemCatalogModalProps {
   userStats?: UserStatsDto | null;
   onSelectProblem: (id: string) => void;
   onOpenCreateModal: () => void;
+  onOpenMindsEye?: (problem: ProblemDto) => void;
 }
 
 export const ProblemCatalogModal: React.FC<ProblemCatalogModalProps> = ({
@@ -20,6 +21,7 @@ export const ProblemCatalogModal: React.FC<ProblemCatalogModalProps> = ({
   userStats,
   onSelectProblem,
   onOpenCreateModal,
+  onOpenMindsEye,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>('ALL');
@@ -642,6 +644,42 @@ export const ProblemCatalogModal: React.FC<ProblemCatalogModalProps> = ({
                         {p.difficulty?.charAt(0) + p.difficulty?.slice(1).toLowerCase()}
                       </span>
                     </div>
+
+                    {onOpenMindsEye && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenMindsEye(p);
+                        }}
+                        title={`Mind's Eye mental simulation for ${p.title}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                          color: '#fbbf24',
+                          border: '1px solid rgba(245, 158, 11, 0.3)',
+                          borderRadius: '4px',
+                          padding: '3px 8px',
+                          fontSize: '11px',
+                          fontWeight: 500,
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.backgroundColor = 'rgba(245, 158, 11, 0.25)';
+                          e.currentTarget.style.borderColor = '#fbbf24';
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.backgroundColor = 'rgba(245, 158, 11, 0.12)';
+                          e.currentTarget.style.borderColor = 'rgba(245, 158, 11, 0.3)';
+                        }}
+                      >
+                        <Brain size={12} color="#fbbf24" />
+                        <span>Mind's Eye</span>
+                      </button>
+                    )}
 
                     <ChevronRight size={15} color="#555555" />
                   </div>

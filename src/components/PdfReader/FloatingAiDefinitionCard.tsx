@@ -17,6 +17,7 @@ import {
   Send,
   BookOpen,
   RotateCcw,
+  Brain,
 } from 'lucide-react';
 import api, { AiWordExplanationDto, ChatMessageDto } from '../../services/api';
 
@@ -40,6 +41,7 @@ interface FloatingAiDefinitionCardProps {
   position: SelectedTextPosition | null;
   onClose: () => void;
   onHighlight?: (text: string) => void;
+  onOpenMindsEye?: (content: string, context?: string) => void;
 }
 
 export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> = ({
@@ -49,6 +51,7 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
   position,
   onClose,
   onHighlight,
+  onOpenMindsEye,
 }) => {
   const [currentWord, setCurrentWord] = useState<string>(word);
   const [cardMode, setCardMode] = useState<'definition' | 'chat'>('definition');
@@ -464,6 +467,36 @@ export const FloatingAiDefinitionCard: React.FC<FloatingAiDefinitionCardProps> =
           >
             {copied ? <Check size={14} color="#10B981" /> : <Copy size={14} />}
           </button>
+
+          {onOpenMindsEye && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenMindsEye(currentWord, context);
+                onClose();
+              }}
+              style={{
+                background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(99, 102, 241, 0.2))',
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                color: '#38BDF8',
+                padding: '4px 8px',
+                cursor: 'pointer',
+                borderRadius: '4px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                fontSize: '11px',
+                fontWeight: 600,
+                transition: 'all 0.12s',
+              }}
+              title="Visualize and simulate this concept with Mind's Eye"
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.35)')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.2)')}
+            >
+              <Brain size={12} color="#38BDF8" />
+              <span>Simulate</span>
+            </button>
+          )}
 
           {onHighlight && (
             <button

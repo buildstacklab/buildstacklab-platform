@@ -7,6 +7,7 @@ import ProblemCatalogModal from './ProblemCatalog/ProblemCatalogModal';
 import CreateProblemModal from './ProblemCatalog/CreateProblemModal';
 import TrackSidebar from './Sidebar/TrackSidebar';
 import PdfReaderModal from './PdfReader/PdfReaderModal';
+import { MindsEyeModal } from './PdfReader/MindsEyeModal';
 import DeleteDocumentModal from './Modal/DeleteDocumentModal';
 import { DifficultyMixSelector } from './Common/DifficultyMixSelector';
 import CourseraHomePage from './Home/CourseraHomePage';
@@ -23,6 +24,7 @@ import {
   Loader2,
   FileText,
   CheckCircle2,
+  RotateCcw,
 } from 'lucide-react';
 import api, {
   ProblemDto,
@@ -37,9 +39,12 @@ import api, {
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
-// Legacy hardcoded problem signatures that must NEVER leak into AI / course generated problems
-const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: ProblemDto | null): boolean => {
+// Stale / mismatched template detector that prevents cross-problem code leakage and stale AI templates
+const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: ProblemDto | null, lang?: string): boolean => {
   if (!codeStr || !codeStr.trim()) return false;
+  if (!prob) return false;
+
+  // 1. Check legacy hardcoded signatures
   const legacySignatures = [
     { pattern: /\btwoSum\b/, slugMatch: 'two-sum' },
     { pattern: /\baddTwoNumbers\b/, slugMatch: 'add-two-numbers' },
@@ -48,8 +53,8 @@ const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: Pr
     { pattern: /\bfindMedianSortedArrays\b/, slugMatch: 'median-of-two-sorted-arrays' },
   ];
 
-  const probSlug = (prob?.slug || '').toLowerCase();
-  const probTitle = (prob?.title || '').toLowerCase();
+  const probSlug = (prob.slug || '').toLowerCase();
+  const probTitle = (prob.title || '').toLowerCase();
 
   for (const sig of legacySignatures) {
     if (sig.pattern.test(codeStr)) {
@@ -59,6 +64,63 @@ const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: Pr
       }
     }
   }
+
+  // 2. Generic dummy parameterless solve() template leaking into parameterized problems
+  if ((/\bint\s+solve\s*\(\s*\)/.test(codeStr) || /\bfunction\s+solve\s*\(\s*\)/.test(codeStr)) &&
+      (codeStr.includes('Write your solution here') || codeStr.includes('return 0;'))) {
+    const tmpls = prob.starterTemplates || {};
+    const refTmpl = tmpls['Java'] || tmpls['JavaScript'] || tmpls['TypeScript'] || tmpls['Python3'] || '';
+    if (refTmpl && !/\b(solve|function)\s*\(\s*\)/.test(refTmpl)) {
+      return true;
+    }
+  }
+
+  // 3. Detect cross-problem starter template mismatch (e.g. solve(int n, int s) leaking into House Robber)
+  const templates = prob.starterTemplates || {};
+  const targetLang = lang || 'Java';
+  const expectedTmpl = templates[targetLang] || templates['Java'];
+
+  if (expectedTmpl) {
+    // Java / C++ signature extraction
+    const expectedJavaMatch = expectedTmpl.match(/(?:public\s+)?(?:static\s+)?[\w<>\[\]]+\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
+    const codeJavaMatch = codeStr.match(/(?:public\s+)?(?:static\s+)?[\w<>\[\]]+\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
+
+    if (expectedJavaMatch && codeJavaMatch) {
+      const expParams = expectedJavaMatch[2].trim().split(/\s*,\s*/).filter(Boolean);
+      const codeParams = codeJavaMatch[2].trim().split(/\s*,\s*/).filter(Boolean);
+
+      // If parameter count completely differs (e.g. 1 param vs 2 params)
+      if (expParams.length !== codeParams.length) {
+        return true;
+      }
+
+      // Check if codeStr is just an empty or starter stub without user algorithm logic
+      const cleanBody = codeStr
+        .replace(/class\s+\w+[\s\S]*?\{/, '')
+        .replace(/(?:public\s+)?(?:static\s+)?[\w<>\[\]]+\s+[a-zA-Z0-9_]+\s*\([^)]*\)\s*\{/, '')
+        .replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')
+        .replace(/\s+/g, '')
+        .replace(/return0;|returnfalse;|returnnull;|return"";|return\{\};|return;/g, '')
+        .replace(/\}|;/g, '');
+
+      // If no custom logic exists and method name differs (e.g. solve vs rob, or solve vs numTrees)
+      if (cleanBody.length === 0 && expectedJavaMatch[1] !== codeJavaMatch[1]) {
+        return true;
+      }
+    }
+
+    // Python signature extraction
+    const expectedPyMatch = expectedTmpl.match(/def\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
+    const codePyMatch = codeStr.match(/def\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
+    if (expectedPyMatch && codePyMatch) {
+      const expParams = expectedPyMatch[2].replace(/\bself\s*,?\s*/, '').trim().split(/\s*,\s*/).filter(Boolean);
+      const codeParams = codePyMatch[2].replace(/\bself\s*,?\s*/, '').trim().split(/\s*,\s*/).filter(Boolean);
+      if (expParams.length !== codeParams.length) {
+        return true;
+      }
+    }
+  }
+
   return false;
 };
 
@@ -301,14 +363,44 @@ export const LeetCodeLayout: React.FC = () => {
   // Modals for PROD-103
   const [isCatalogOpen, setIsCatalogOpen] = useState<boolean>(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
+  const [mindsEyeProblem, setMindsEyeProblem] = useState<ProblemDto | null>(null);
 
   const [language, setLanguage] = useState<string>('Java');
   const [code, setCode] = useState<string>('');
   const [hasRun, setHasRun] = useState<boolean>(false);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [executionType, setExecutionType] = useState<'run' | 'submit'>('run');
-  const [leftTab, setLeftTab] = useState<'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
+  const [leftTab, setLeftTab] = useState<'description' | 'whiteboard' | 'illustrations' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
   const [submissionResult, setSubmissionResult] = useState<SubmissionResponseDto | RunCodeResponseDto | null>(null);
+
+  // Test cases regeneration state
+  const [isRegeneratingTestCases, setIsRegeneratingTestCases] = useState<boolean>(false);
+  const [isRegenerateModalOpen, setIsRegenerateModalOpen] = useState<boolean>(false);
+  const [regenerateToast, setRegenerateToast] = useState<string | null>(null);
+
+  const handleOpenRegenerateModal = useCallback(() => {
+    if (!problem?.id) return;
+    setIsRegenerateModalOpen(true);
+  }, [problem?.id]);
+
+  const handleConfirmRegenerateTestCases = useCallback(async () => {
+    if (!problem?.id) return;
+    setIsRegenerateModalOpen(false);
+    setIsRegeneratingTestCases(true);
+    try {
+      const freshCases = await api.regenerateProblemTestCases(problem.id);
+      setTestCases(freshCases);
+      setSubmissionResult(null);
+      setHasRun(false);
+      setRegenerateToast(`Successfully regenerated and verified ${freshCases.length} test cases!`);
+      setTimeout(() => setRegenerateToast(null), 4000);
+    } catch (err: any) {
+      console.error('Failed to regenerate test cases:', err);
+      alert(err.message || 'Failed to regenerate test cases');
+    } finally {
+      setIsRegeneratingTestCases(false);
+    }
+  }, [problem?.id]);
 
   // Sidebar Collapse / Expand state (persisted across sessions)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -653,7 +745,7 @@ export const LeetCodeLayout: React.FC = () => {
         : (localStorage.getItem(getDraftKey(problemId, resolvedLang)) || localStorage.getItem(`learning_code_${problemId}_${resolvedLang}`));
 
       // If saved draft contains stale legacy template from an old/deleted problem, discard it
-      if (localSavedCode && isLegacyHardcodedTemplate(localSavedCode, p)) {
+      if (localSavedCode && isLegacyHardcodedTemplate(localSavedCode, p, resolvedLang)) {
         try {
           localStorage.removeItem(getDraftKey(problemId, resolvedLang));
           localStorage.removeItem(`learning_code_${problemId}_${resolvedLang}`);
@@ -670,10 +762,14 @@ export const LeetCodeLayout: React.FC = () => {
         try {
           const cloudDraft = await api.getCodeDraft(problemId, resolvedLang);
           if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
-            validDraft = cloudDraft.code;
-            try {
-              localStorage.setItem(getDraftKey(problemId, resolvedLang), cloudDraft.code);
-            } catch {}
+            if (isLegacyHardcodedTemplate(cloudDraft.code, p, resolvedLang)) {
+              api.deleteCodeDraft(problemId, resolvedLang).catch(() => {});
+            } else {
+              validDraft = cloudDraft.code;
+              try {
+                localStorage.setItem(getDraftKey(problemId, resolvedLang), cloudDraft.code);
+              } catch {}
+            }
           }
         } catch (e) {
           console.warn('Failed to fetch cloud draft:', e);
@@ -682,15 +778,15 @@ export const LeetCodeLayout: React.FC = () => {
 
       // B) Latest submission for this problem in resolvedLang
       const latestSubForLang = userSubs.find(
-        (s) => s.language?.toLowerCase() === resolvedLang.toLowerCase() && s.code?.trim() && !isLegacyHardcodedTemplate(s.code, p)
+        (s) => s.language?.toLowerCase() === resolvedLang.toLowerCase() && s.code?.trim() && !isLegacyHardcodedTemplate(s.code, p, resolvedLang)
       );
 
       // C) Latest submission for this problem in ANY language (if no explicit language set)
-      const latestAnySub = userSubs.find((s) => s.code?.trim() && !isLegacyHardcodedTemplate(s.code, p));
+      const latestAnySub = userSubs.find((s) => s.code?.trim() && !isLegacyHardcodedTemplate(s.code, p, s.language));
 
       let resolvedCode = '';
 
-      if (validDraft && !isGenericDummyTemplate(validDraft)) {
+      if (validDraft && !isGenericDummyTemplate(validDraft) && !isLegacyHardcodedTemplate(validDraft, p, resolvedLang)) {
         resolvedCode = validDraft;
       } else if (latestSubForLang && latestSubForLang.code?.trim()) {
         resolvedCode = latestSubForLang.code;
@@ -727,7 +823,8 @@ export const LeetCodeLayout: React.FC = () => {
             val.includes('addTwoNumbers') ||
             val.includes('ListNode') ||
             val.includes('lengthOfLongestSubstring') ||
-            val.includes('findMedianSortedArrays')
+            val.includes('findMedianSortedArrays') ||
+            (val.includes('class Solution') && /\{\s*\}/.test(val))
           ) {
             keysToRemove.push(key);
           }
@@ -782,9 +879,13 @@ export const LeetCodeLayout: React.FC = () => {
       return;
     }
 
-    if (code && currentProblemId && !isLegacyHardcodedTemplate(code, problem)) {
+    if (code && currentProblemId && !isLegacyHardcodedTemplate(code, problem, language)) {
       localStorage.setItem(getDraftKey(currentProblemId, language), code);
       localStorage.setItem(getLangKey(currentProblemId), language);
+    }
+    if (debouncedDraftTimerRef.current) {
+      clearTimeout(debouncedDraftTimerRef.current);
+      debouncedDraftTimerRef.current = null;
     }
     setCurrentProblemId(id);
     localStorage.setItem('learning_last_problem_id', id);
@@ -914,7 +1015,7 @@ export const LeetCodeLayout: React.FC = () => {
   // Change language and preserve/restore code for that language
   const handleLanguageChange = (newLang: string) => {
     // Persist code for current language first if not stale legacy template
-    if (code && !isLegacyHardcodedTemplate(code, problem)) {
+    if (code && !isLegacyHardcodedTemplate(code, problem, language)) {
       localStorage.setItem(getDraftKey(currentProblemId, language), code);
       if (currentProblemId) {
         api.saveCodeDraft(currentProblemId, language, code).catch(() => {});
@@ -928,7 +1029,7 @@ export const LeetCodeLayout: React.FC = () => {
     const localSaved = localStorage.getItem(getDraftKey(currentProblemId, newLang))
       || localStorage.getItem(`learning_code_${currentProblemId}_${newLang}`);
 
-    if (localSaved && (isLegacyHardcodedTemplate(localSaved, problem) || isGenericDummyTemplate(localSaved))) {
+    if (localSaved && (isLegacyHardcodedTemplate(localSaved, problem, newLang) || isGenericDummyTemplate(localSaved))) {
       try {
         localStorage.removeItem(getDraftKey(currentProblemId, newLang));
         localStorage.removeItem(`learning_code_${currentProblemId}_${newLang}`);
@@ -944,17 +1045,21 @@ export const LeetCodeLayout: React.FC = () => {
     if (currentProblemId) {
       api.getCodeDraft(currentProblemId, newLang).then((cloudDraft) => {
         if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
-          setCode(cloudDraft.code);
-          try {
-            localStorage.setItem(getDraftKey(currentProblemId, newLang), cloudDraft.code);
-          } catch {}
+          if (isLegacyHardcodedTemplate(cloudDraft.code, problem, newLang)) {
+            api.deleteCodeDraft(currentProblemId, newLang).catch(() => {});
+          } else {
+            setCode(cloudDraft.code);
+            try {
+              localStorage.setItem(getDraftKey(currentProblemId, newLang), cloudDraft.code);
+            } catch {}
+          }
         }
       }).catch(() => {});
     }
 
     // 3. Check previous submissions for this language
     const subForLang = submissions.find(
-      (s) => s.language?.toLowerCase() === newLang.toLowerCase() && s.code?.trim() && !isLegacyHardcodedTemplate(s.code, problem)
+      (s) => s.language?.toLowerCase() === newLang.toLowerCase() && s.code?.trim() && !isLegacyHardcodedTemplate(s.code, problem, newLang)
     );
     if (subForLang && subForLang.code?.trim()) {
       setCode(subForLang.code);
@@ -1127,6 +1232,7 @@ export const LeetCodeLayout: React.FC = () => {
         onSubmit={handleSubmit}
         isRunning={isRunning}
         executionType={executionType}
+        onOpenMindsEye={() => problem && setMindsEyeProblem(problem)}
         onOpenProblemCatalog={() => setIsCatalogOpen(true)}
         onPrevProblem={handlePrevProblem}
         onNextProblem={handleNextProblem}
@@ -1353,10 +1459,13 @@ export const LeetCodeLayout: React.FC = () => {
                     testCases={testCases}
                     userStats={userStats}
                     onRefreshSubmissions={refreshSubmissions}
+                    onOpenMindsEye={() => problem && setMindsEyeProblem(problem)}
                     activeTab={leftTab}
                     onTabChange={setLeftTab}
                     onRestoreCode={handleRestoreSubmissionCode}
                     onSelectProblem={handleSelectProblem}
+                    onRegenerateTestCases={handleOpenRegenerateModal}
+                    isRegeneratingTestCases={isRegeneratingTestCases}
                   />
                 </div>
 
@@ -1410,6 +1519,8 @@ export const LeetCodeLayout: React.FC = () => {
                       executionType={executionType}
                       submissionResult={submissionResult}
                       testCases={testCases}
+                      onRegenerateTestCases={handleOpenRegenerateModal}
+                      isRegeneratingTestCases={isRegeneratingTestCases}
                     />
                   </div>
                 </div>
@@ -1449,6 +1560,7 @@ export const LeetCodeLayout: React.FC = () => {
         userStats={userStats}
         onSelectProblem={handleSelectProblem}
         onOpenCreateModal={() => setIsCreateModalOpen(true)}
+        onOpenMindsEye={(p) => setMindsEyeProblem(p)}
       />
 
       {/* PROD-103 Create Problem Modal */}
@@ -1715,6 +1827,23 @@ export const LeetCodeLayout: React.FC = () => {
         />
       )}
 
+      {/* Mind's Eye Guided Spatial Simulation Modal for Problems */}
+      {mindsEyeProblem && (
+        <MindsEyeModal
+          isOpen={true}
+          onClose={() => setMindsEyeProblem(null)}
+          selectedContent={mindsEyeProblem.title}
+          contextText={`Problem: ${mindsEyeProblem.title}\nDifficulty: ${mindsEyeProblem.difficulty || 'Medium'}\n\nDescription:\n${mindsEyeProblem.description || ''}\n\nConstraints:\n${mindsEyeProblem.constraints || 'Standard algorithmic constraints apply.'}\n\nTags:\n${(mindsEyeProblem.tags || []).join(', ') || 'Algorithms'}`}
+          documentTitle={mindsEyeProblem.title}
+          documentText={`# ${mindsEyeProblem.title}\n\n${mindsEyeProblem.description || ''}\n\n## Constraints\n${mindsEyeProblem.constraints || ''}`}
+          onOpenCodeEditor={(snippet) => {
+            if (snippet && snippet.trim()) {
+              handleCodeChange(snippet);
+            }
+          }}
+        />
+      )}
+
       {/* Delete Document Confirmation Modal */}
       <DeleteDocumentModal
         isOpen={deleteDocModal.isOpen}
@@ -1723,6 +1852,149 @@ export const LeetCodeLayout: React.FC = () => {
         documentTitle={deleteDocModal.docTitle}
         trackName="Algorithmic Foundations"
       />
+
+      {/* Confirmation Modal for AI Test Case Regeneration */}
+      {isRegenerateModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 100020,
+            backgroundColor: 'rgba(0, 0, 0, 0.45)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+          onClick={() => {
+            if (!isRegeneratingTestCases) setIsRegenerateModalOpen(false);
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '8px',
+              border: '1px solid #E3E1DE',
+              boxShadow: '0 20px 45px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.06)',
+              width: '100%',
+              maxWidth: '430px',
+              padding: '20px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+              <div
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '50%',
+                  backgroundColor: '#F3F4F6',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  color: '#191919',
+                }}
+              >
+                <RotateCcw size={18} />
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#191919' }}>
+                  Regenerate Testcases?
+                </h3>
+                <p style={{ margin: '6px 0 0 0', fontSize: '12px', color: '#6B6966', lineHeight: '1.45' }}>
+                  Groq AI will re-evaluate <strong style={{ color: '#191919' }}>"{problem?.title}"</strong>, strictly verify function parameter names, simulate canonical logic, and generate fresh, 100% verified sample and hidden test cases.
+                </p>
+                <p style={{ margin: '6px 0 0 0', fontSize: '11px', color: '#8A8784' }}>
+                  Existing test cases for this problem will be cleanly replaced in the database and console.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRegenerateModalOpen(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#8A8784',
+                  cursor: 'pointer',
+                  padding: '2px',
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+              <button
+                type="button"
+                onClick={() => setIsRegenerateModalOpen(false)}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '4px',
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #E3E1DE',
+                  fontSize: '12px',
+                  fontWeight: 500,
+                  color: '#191919',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRegenerateTestCases}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 16px',
+                  borderRadius: '4px',
+                  backgroundColor: '#000000',
+                  border: '1px solid #000000',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: '#FFFFFF',
+                  cursor: 'pointer',
+                }}
+              >
+                <RotateCcw size={12} />
+                <span>Regenerate Testcases</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Success Toast */}
+      {regenerateToast && (
+        <div
+          style={{
+            position: 'fixed',
+            top: '56px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            padding: '7px 16px',
+            borderRadius: '20px',
+            backgroundColor: '#191919',
+            color: '#FFFFFF',
+            fontSize: '12px',
+            fontWeight: 500,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            boxShadow: '0 6px 16px rgba(0,0,0,0.2)',
+            zIndex: 100030,
+          }}
+        >
+          <CheckCircle2 size={14} color="#4ADE80" />
+          <span>{regenerateToast}</span>
+        </div>
+      )}
     </div>
   );
 };

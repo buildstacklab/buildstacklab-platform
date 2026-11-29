@@ -13,15 +13,21 @@ import {
   ChevronDown,
   ChevronRight,
   RotateCw,
+  RotateCcw,
   AlertTriangle,
   Copy,
   Check,
   Gamepad2,
   PenTool,
+  Brain,
+  ExternalLink,
+  Minimize2,
+  Image as ImageIcon,
 } from 'lucide-react';
-import { ProblemDto, SubmissionRecordDto, TestCaseDto, UserStatsDto } from '../../services/api';
+import api, { ProblemDto, SubmissionRecordDto, TestCaseDto, UserStatsDto } from '../../services/api';
 import { GameIntuitionView } from './GameIntuitionView';
 import { ProblemWhiteboard } from './ProblemWhiteboard';
+import { ProblemIllustrationsCatalog } from './ProblemIllustrationsCatalog';
 
 interface ProblemDescriptionProps {
   problem?: ProblemDto | null;
@@ -30,10 +36,13 @@ interface ProblemDescriptionProps {
   testCases?: TestCaseDto[];
   userStats?: UserStatsDto | null;
   onRefreshSubmissions?: () => void;
-  activeTab?: 'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions';
-  onTabChange?: (tab: 'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions') => void;
+  onOpenMindsEye?: () => void;
+  activeTab?: 'description' | 'whiteboard' | 'illustrations' | 'game' | 'editorial' | 'solutions' | 'submissions';
+  onTabChange?: (tab: 'description' | 'whiteboard' | 'illustrations' | 'game' | 'editorial' | 'solutions' | 'submissions') => void;
   onRestoreCode?: (code: string, language: string) => void;
   onSelectProblem?: (problemId: string) => void;
+  onRegenerateTestCases?: () => void;
+  isRegeneratingTestCases?: boolean;
 }
 
 export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
@@ -43,17 +52,100 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
   testCases = [],
   userStats,
   onRefreshSubmissions,
+  onOpenMindsEye,
   activeTab: controlledTab,
   onTabChange,
   onRestoreCode,
   onSelectProblem,
+  onRegenerateTestCases,
+  isRegeneratingTestCases = false,
 }) => {
-  const [internalTab, setInternalTab] = useState<'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
+  const [internalTab, setInternalTab] = useState<'description' | 'whiteboard' | 'illustrations' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
+  const [isWhiteboardFloating, setIsWhiteboardFloating] = useState<boolean>(false);
+  const [illustrationCount, setIllustrationCount] = useState<number>(0);
   const activeTab = controlledTab ?? internalTab;
-  const setActiveTab = (tab: 'description' | 'whiteboard' | 'game' | 'editorial' | 'solutions' | 'submissions') => {
+  const setActiveTab = (tab: 'description' | 'whiteboard' | 'illustrations' | 'game' | 'editorial' | 'solutions' | 'submissions') => {
     setInternalTab(tab);
     onTabChange?.(tab);
   };
+
+  // Load problem illustrations count for tab badge
+  useEffect(() => {
+    if (!problem?.id) {
+      setIllustrationCount(0);
+      return;
+    }
+    let isMounted = true;
+    api.getProblemIllustrations(problem.id)
+      .then((list) => {
+        if (isMounted) {
+          setIllustrationCount(list.length);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [problem?.id]);
+
+  // Global clipboard paste listener: if user copies an image and presses Ctrl+V anywhere on problem, upload it
+  useEffect(() => {
+    if (!problem?.id) return;
+
+    const handleGlobalPaste = async (e: ClipboardEvent) => {
+      // If currently on illustrations tab, ProblemIllustrationsCatalog handles its own paste
+      if (activeTab === 'illustrations') {
+        return;
+      }
+
+      const target = e.target as HTMLElement;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+
+      const rawFiles: File[] = [];
+      if (e.clipboardData?.files && e.clipboardData.files.length > 0) {
+        for (let i = 0; i < e.clipboardData.files.length; i++) {
+          const f = e.clipboardData.files[i];
+          if (f.type.startsWith('image/') || f.name.toLowerCase().endsWith('.svg')) {
+            rawFiles.push(f);
+          }
+        }
+      }
+      if (rawFiles.length === 0 && e.clipboardData?.items) {
+        for (let i = 0; i < e.clipboardData.items.length; i++) {
+          const item = e.clipboardData.items[i];
+          if (item.type.startsWith('image/')) {
+            const f = item.getAsFile();
+            if (f) rawFiles.push(f);
+          }
+        }
+      }
+
+      if (rawFiles.length > 0) {
+        e.preventDefault();
+        try {
+          for (let i = 0; i < rawFiles.length; i++) {
+            const f = rawFiles[i];
+            const ext = f.type ? f.type.split('/')[1]?.replace('+xml', '') : 'png';
+            const safeName = (!f.name || f.name === 'image.png' || f.name === 'blob')
+              ? `screenshot_${Date.now()}_${i + 1}.${ext || 'png'}`
+              : f.name;
+            const file = new File([f], safeName, { type: f.type || 'image/png' });
+            await api.uploadProblemIllustration(problem.id, file);
+          }
+          const updatedList = await api.getProblemIllustrations(problem.id);
+          setIllustrationCount(updatedList.length);
+          setActiveTab('illustrations');
+        } catch (err) {
+          console.error('Failed to paste image:', err);
+        }
+      }
+    };
+
+    window.addEventListener('paste', handleGlobalPaste);
+    return () => window.removeEventListener('paste', handleGlobalPaste);
+  }, [problem?.id, activeTab, setActiveTab]);
   const [expandedSubmissionId, setExpandedSubmissionId] = useState<string | null>(null);
   const [copiedSubId, setCopiedSubId] = useState<string | null>(null);
   const [showTopics, setShowTopics] = useState<boolean>(false);
@@ -345,27 +437,106 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
           <span>Instructions</span>
         </button>
 
+        <div style={{ display: 'flex', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab('whiteboard')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 10px',
+              fontSize: '12px',
+              fontWeight: activeTab === 'whiteboard' ? 600 : 500,
+              letterSpacing: '-0.01em',
+              color: activeTab === 'whiteboard' ? '#000000' : '#6B6966',
+              backgroundColor: 'transparent',
+              border: 'none',
+              borderBottom: activeTab === 'whiteboard' ? '2px solid #000000' : '2px solid transparent',
+              cursor: 'pointer',
+              transition: 'color 0.15s ease',
+            }}
+          >
+            <PenTool size={13} color={activeTab === 'whiteboard' ? '#000000' : '#6B6966'} />
+            <span>Whiteboard</span>
+            {isWhiteboardFloating && (
+              <span
+                style={{
+                  fontSize: '9px',
+                  fontWeight: 700,
+                  padding: '1px 5px',
+                  borderRadius: '3px',
+                  backgroundColor: '#DBEAFE',
+                  color: '#1D4ED8',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.02em',
+                }}
+              >
+                Float
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsWhiteboardFloating((prev) => !prev);
+            }}
+            title={isWhiteboardFloating ? 'Dock Whiteboard into panel' : 'Pop out Whiteboard into floating companion window'}
+            style={{
+              padding: '4px',
+              backgroundColor: 'transparent',
+              border: 'none',
+              cursor: 'pointer',
+              color: isWhiteboardFloating ? '#2563EB' : '#94A3B8',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '3px',
+              marginRight: '4px',
+            }}
+          >
+            {isWhiteboardFloating ? <Minimize2 size={11} /> : <ExternalLink size={11} />}
+          </button>
+        </div>
+
         <button
           type="button"
-          onClick={() => setActiveTab('whiteboard')}
+          onClick={() => setActiveTab('illustrations')}
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
             padding: '8px 12px',
             fontSize: '12px',
-            fontWeight: activeTab === 'whiteboard' ? 600 : 500,
+            fontWeight: activeTab === 'illustrations' ? 600 : 500,
             letterSpacing: '-0.01em',
-            color: activeTab === 'whiteboard' ? '#000000' : '#6B6966',
+            color: activeTab === 'illustrations' ? '#000000' : '#6B6966',
             backgroundColor: 'transparent',
             border: 'none',
-            borderBottom: activeTab === 'whiteboard' ? '2px solid #000000' : '2px solid transparent',
+            borderBottom: activeTab === 'illustrations' ? '2px solid #000000' : '2px solid transparent',
             cursor: 'pointer',
             transition: 'color 0.15s ease',
           }}
         >
-          <PenTool size={13} color={activeTab === 'whiteboard' ? '#000000' : '#6B6966'} />
-          <span>Whiteboard</span>
+          <ImageIcon size={13} color={activeTab === 'illustrations' ? '#000000' : '#6B6966'} />
+          <span>Illustrations</span>
+          {illustrationCount > 0 && (
+            <span
+              style={{
+                backgroundColor: '#EAE7E3',
+                color: '#191919',
+                border: '1px solid #E3E1DE',
+                fontSize: '10px',
+                padding: '1px 5px',
+                borderRadius: '10px',
+                fontWeight: 600,
+                fontFamily: "'JetBrains Mono', monospace",
+              }}
+            >
+              {illustrationCount}
+            </span>
+          )}
         </button>
 
         <button
@@ -390,6 +561,41 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
           <Gamepad2 size={13} color={activeTab === 'game' ? '#000000' : '#6B6966'} />
           <span>Game Intuition</span>
         </button>
+
+        {onOpenMindsEye && (
+          <button
+            type="button"
+            onClick={onOpenMindsEye}
+            title="Activate Guided Spatial Simulation (Mind's Eye)"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 12px',
+              fontSize: '12px',
+              fontWeight: 600,
+              letterSpacing: '-0.01em',
+              color: '#B45309',
+              backgroundColor: '#FEF3C7',
+              borderRadius: '4px',
+              border: '1px solid #FDE68A',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              marginLeft: '2px',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = '#FDE68A';
+              e.currentTarget.style.borderColor = '#F59E0B';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = '#FEF3C7';
+              e.currentTarget.style.borderColor = '#FDE68A';
+            }}
+          >
+            <Brain size={13} color="#D97706" />
+            <span>Mind's Eye</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -480,8 +686,8 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
       {/* Main Content Body */}
       <div style={{
         flex: 1,
-        overflowY: activeTab === 'whiteboard' ? 'hidden' : 'auto',
-        padding: activeTab === 'whiteboard' ? '0' : '20px 24px',
+        overflowY: (activeTab === 'whiteboard' || activeTab === 'illustrations') ? 'hidden' : 'auto',
+        padding: (activeTab === 'whiteboard' || activeTab === 'illustrations') ? '0' : '20px 24px',
         lineHeight: '1.6',
         backgroundColor: '#FFFFFF',
         color: '#191919',
@@ -552,6 +758,39 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
               }}>
                 Acceptance: <strong style={{ color: '#191919' }}>{problem?.acceptanceRate != null ? `${problem.acceptanceRate.toFixed(1)}%` : '—'}</strong>
               </span>
+
+              {onOpenMindsEye && (
+                <button
+                  type="button"
+                  onClick={onOpenMindsEye}
+                  title="Visualize spatial mental model and invariants before coding"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    backgroundColor: '#FFFBEB',
+                    color: '#B45309',
+                    border: '1px solid #FDE68A',
+                    borderRadius: '4px',
+                    padding: '3px 9px',
+                    fontSize: '11px',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                    transition: 'all 0.15s ease',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = '#FEF3C7';
+                    e.currentTarget.style.borderColor = '#F59E0B';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = '#FFFBEB';
+                    e.currentTarget.style.borderColor = '#FDE68A';
+                  }}
+                >
+                  <Brain size={12} color="#D97706" />
+                  <span>Mind's Eye Simulation</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -640,6 +879,40 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
             {/* Dynamic Examples from Sample Test Cases */}
             {displayExamples.length > 0 && (
               <div style={{ marginBottom: '24px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#191919' }}>Examples</span>
+                  {onRegenerateTestCases && (
+                    <button
+                      type="button"
+                      onClick={onRegenerateTestCases}
+                      disabled={isRegeneratingTestCases}
+                      title="Verify problem constraints and regenerate accurate test cases with Groq AI"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '3px 8px',
+                        borderRadius: '4px',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #E3E1DE',
+                        color: '#4A4845',
+                        fontSize: '11px',
+                        fontWeight: 500,
+                        cursor: isRegeneratingTestCases ? 'not-allowed' : 'pointer',
+                        transition: 'all 0.15s ease',
+                      }}
+                      onMouseEnter={(e) => {
+                        if (!isRegeneratingTestCases) e.currentTarget.style.backgroundColor = '#F7F6F5';
+                      }}
+                      onMouseLeave={(e) => {
+                        if (!isRegeneratingTestCases) e.currentTarget.style.backgroundColor = '#FFFFFF';
+                      }}
+                    >
+                      <RotateCcw size={11} className={isRegeneratingTestCases ? "animate-spin" : ""} color="#6B6966" />
+                      <span>{isRegeneratingTestCases ? 'Regenerating...' : 'Regenerate Testcases'}</span>
+                    </button>
+                  )}
+                </div>
                 {displayExamples.map((tc, idx) => (
                   <div key={tc.id || idx} style={{ marginBottom: '16px' }}>
                     <div style={{ fontWeight: 600, color: '#000000', marginBottom: '6px', fontSize: '12.5px' }}>
@@ -704,11 +977,28 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
           </div>
         )}
 
-        {activeTab === 'whiteboard' && (
-          <ProblemWhiteboard
-            key={problem?.id || 'empty'}
-            problem={problem}
-            onSelectProblem={onSelectProblem}
+        {/* Problem Whiteboard: remains mounted and interactive when floating across tab switches */}
+        {(activeTab === 'whiteboard' || isWhiteboardFloating) && (
+          <div style={{ display: activeTab === 'whiteboard' ? 'flex' : 'none', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
+            <ProblemWhiteboard
+              key={problem?.id || 'empty'}
+              problem={problem}
+              onSelectProblem={onSelectProblem}
+              isFloating={isWhiteboardFloating}
+              onToggleFloating={() => setIsWhiteboardFloating((prev) => !prev)}
+              hidePlaceholder={activeTab !== 'whiteboard'}
+              onOpenIllustrations={() => setActiveTab('illustrations')}
+            />
+          </div>
+        )}
+
+        {/* Problem Illustrations & Diagrams Catalog */}
+        {activeTab === 'illustrations' && problem && (
+          <ProblemIllustrationsCatalog
+            key={problem.id}
+            problemId={problem.id}
+            problemTitle={problem.title}
+            onCountChange={(cnt) => setIllustrationCount(cnt)}
           />
         )}
 

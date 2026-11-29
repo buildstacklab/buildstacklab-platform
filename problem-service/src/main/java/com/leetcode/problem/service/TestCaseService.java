@@ -81,4 +81,12 @@ public class TestCaseService {
         }
         return false;
     }
+
+    public void deleteAllTestCasesForProblem(String problemId) {
+        testCaseRepository.deleteByProblemId(problemId);
+        problemRepository.findById(problemId).ifPresent(p -> {
+            p.getTestCaseIds().clear();
+            problemRepository.save(p);
+        });
+    }
 }
