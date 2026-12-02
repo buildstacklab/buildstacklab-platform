@@ -653,12 +653,18 @@ export const api = {
   },
 
   // Cloud Code Drafts (Multi-device & Incognito persistence)
-  saveCodeDraft: async (problemId: string, language: string, code: string): Promise<CodeDraftDto | null> => {
+  saveCodeDraft: async (
+    problemId: string,
+    language: string,
+    code: string,
+    keepalive: boolean = false
+  ): Promise<CodeDraftDto | null> => {
     try {
       const res = await fetch(`${API_BASE}/problems/${problemId}/draft`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ language, code }),
+        keepalive,
       });
       if (!res.ok) return null;
       return res.json();
@@ -756,6 +762,37 @@ export const api = {
       return res.ok;
     } catch {
       return false;
+    }
+  },
+
+  // Per-user Revisit Tagging (Persisted in SQL DB & Backblaze B2 Cloud)
+  getRevisitProblemIds: async (): Promise<string[]> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/revisit`, {
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  },
+
+  setProblemRevisit: async (
+    problemId: string,
+    revisit: boolean
+  ): Promise<{ problemId: string; revisit: boolean; revisitProblemIds: string[] } | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${encodeURIComponent(problemId)}/revisit`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ revisit }),
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
     }
   },
 

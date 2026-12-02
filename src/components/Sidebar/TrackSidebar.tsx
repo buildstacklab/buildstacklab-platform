@@ -13,6 +13,7 @@ import {
   UploadCloud,
   PanelLeftClose,
   PanelLeftOpen,
+  Bookmark,
 } from 'lucide-react';
 
 export interface TrackSidebarItem {
@@ -21,6 +22,7 @@ export interface TrackSidebarItem {
   category?: string;
   difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | string;
   isSolved?: boolean;
+  isRevisit?: boolean;
   metaBadge?: string;
   subtitle?: string;
   documentId?: string;
@@ -83,6 +85,10 @@ export interface TrackSidebarProps {
   categories?: string[];
   selectedCategory?: string;
   onSelectCategory?: (category: string) => void;
+  revisitOnly?: boolean;
+  onToggleRevisitFilter?: () => void;
+  revisitCount?: number;
+  onToggleItemRevisit?: (id: string) => void;
 
   // 6. Challenges / Items List
   items: TrackSidebarItem[];
@@ -134,6 +140,10 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   categories = [],
   selectedCategory,
   onSelectCategory,
+  revisitOnly = false,
+  onToggleRevisitFilter,
+  revisitCount,
+  onToggleItemRevisit,
   items,
   selectedItemId,
   onSelectItem,
@@ -236,13 +246,22 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
     return `${matchedDocs.length} PDFs`;
   }, [documents, selectedDocIds]);
 
-  // Filter items by selected document(s)
+  // Filter items by selected document(s) and Revisit tag
   const displayedItems = useMemo(() => {
-    if (selectedDocIds.length === 0) {
-      return items;
+    let list = items;
+    if (selectedDocIds.length > 0) {
+      list = list.filter((item) => item.documentId && selectedDocIds.includes(item.documentId));
     }
-    return items.filter((item) => item.documentId && selectedDocIds.includes(item.documentId));
-  }, [items, selectedDocIds]);
+    if (revisitOnly) {
+      list = list.filter((item) => Boolean(item.isRevisit));
+    }
+    return list;
+  }, [items, selectedDocIds, revisitOnly]);
+
+  const effectiveRevisitCount = useMemo(
+    () => (typeof revisitCount === 'number' ? revisitCount : items.filter((item) => item.isRevisit).length),
+    [revisitCount, items]
+  );
 
   // Auto-select first item when filtered list changes and currently selected item is not in the filtered subset
   useEffect(() => {
@@ -894,16 +913,47 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           )}
         </div>
 
-        {/* Category Pills */}
-        {categories.length > 0 && onSelectCategory && (
+        {/* Category & Revisit Filter Pills */}
+        {((categories.length > 0 && onSelectCategory) || onToggleRevisitFilter) && (
           <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
+            {onToggleRevisitFilter && (
+              <button
+                type="button"
+                onClick={onToggleRevisitFilter}
+                title={revisitOnly ? 'Show all challenges' : 'Filter to Revisit-tagged challenges'}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  letterSpacing: '-0.01em',
+                  padding: '3px 9px',
+                  borderRadius: '12px',
+                  border: revisitOnly ? '1px solid #B45309' : '1px solid #FDE68A',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  backgroundColor: revisitOnly ? '#B45309' : '#FFFBEB',
+                  color: revisitOnly ? '#FFFFFF' : '#92400E',
+                  transition: 'all 0.15s ease',
+                  flexShrink: 0,
+                }}
+              >
+                <Bookmark
+                  size={11}
+                  fill={revisitOnly ? '#FFFFFF' : '#D97706'}
+                  color={revisitOnly ? '#FFFFFF' : '#D97706'}
+                />
+                <span>Revisit ({effectiveRevisitCount})</span>
+              </button>
+            )}
             {categories.map((cat) => {
               const active = selectedCategory === cat;
               return (
                 <button
                   key={cat}
                   type="button"
-                  onClick={() => onSelectCategory(cat)}
+                  onClick={() => onSelectCategory && onSelectCategory(cat)}
                   style={{
                     fontSize: '11px',
                     fontWeight: active ? 600 : 500,
@@ -992,7 +1042,31 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           </div>
         ) : displayedItems.length === 0 ? (
           <div style={{ padding: '24px 12px', textAlign: 'center', color: '#8A8784', fontSize: '12px' }}>
-            {selectedDocIds.length > 0 ? (
+            {revisitOnly ? (
+              <div>
+                <p style={{ margin: '0 0 8px 0', color: '#6B6966' }}>
+                  No challenges tagged for Revisit yet.
+                </p>
+                {onToggleRevisitFilter && (
+                  <button
+                    type="button"
+                    onClick={onToggleRevisitFilter}
+                    style={{
+                      backgroundColor: '#000000',
+                      color: '#FFFFFF',
+                      border: '1px solid #000000',
+                      borderRadius: '6px',
+                      padding: '5px 12px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Show All Challenges
+                  </button>
+                )}
+              </div>
+            ) : selectedDocIds.length > 0 ? (
               <div>
                 <p style={{ margin: '0 0 8px 0', color: '#6B6966' }}>
                   No challenges found for the selected PDF{selectedDocIds.length > 1 ? 's' : ''}.
@@ -1097,24 +1171,55 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
                   </div>
                 </div>
 
-                {/* Right: Difficulty badge */}
-                {item.difficulty && (
-                  <span
-                    style={{
-                      fontSize: '10px',
-                      fontWeight: 600,
-                      color: diffColor,
-                      backgroundColor: diffBg,
-                      border: `1px solid ${diffBorder}`,
-                      padding: '2px 6px',
-                      borderRadius: '4px',
-                      flexShrink: 0,
-                      letterSpacing: '-0.01em',
-                    }}
-                  >
-                    {item.difficulty}
-                  </span>
-                )}
+                {/* Right: Revisit toggle + Difficulty badge */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                  {onToggleItemRevisit && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleItemRevisit(item.id);
+                      }}
+                      title={item.isRevisit ? 'Remove Revisit tag' : 'Tag for Revisit'}
+                      aria-label={item.isRevisit ? 'Remove Revisit tag' : 'Tag for Revisit'}
+                      style={{
+                        background: item.isRevisit ? '#FFFBEB' : 'transparent',
+                        border: item.isRevisit ? '1px solid #FDE68A' : '1px solid transparent',
+                        borderRadius: '4px',
+                        padding: '2px 4px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        transition: 'all 0.12s ease',
+                      }}
+                    >
+                      <Bookmark
+                        size={12}
+                        fill={item.isRevisit ? '#D97706' : 'none'}
+                        color={item.isRevisit ? '#D97706' : '#A8A29E'}
+                      />
+                    </button>
+                  )}
+
+                  {item.difficulty && (
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 600,
+                        color: diffColor,
+                        backgroundColor: diffBg,
+                        border: `1px solid ${diffBorder}`,
+                        padding: '2px 6px',
+                        borderRadius: '4px',
+                        flexShrink: 0,
+                        letterSpacing: '-0.01em',
+                      }}
+                    >
+                      {item.difficulty}
+                    </span>
+                  )}
+                </div>
               </div>
             );
           })

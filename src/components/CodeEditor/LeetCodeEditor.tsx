@@ -19,6 +19,7 @@ import 'prismjs/components/prism-python';
 import 'prismjs/components/prism-javascript';
 import 'prismjs/components/prism-typescript';
 import 'prismjs/components/prism-sql';
+import { ResetCodeModal } from '../Modal/ResetCodeModal';
 
 export const LEETCODE_LANGUAGES = {
   Java: `class Solution {
@@ -56,6 +57,8 @@ interface LeetCodeEditorProps {
   language: string;
   setLanguage: (lang: string) => void;
   onResetToStarter?: () => void;
+  saveStatus?: string;
+  problemTitle?: string;
 }
 
 export const LeetCodeEditor: React.FC<LeetCodeEditorProps> = ({
@@ -64,9 +67,22 @@ export const LeetCodeEditor: React.FC<LeetCodeEditorProps> = ({
   language,
   setLanguage,
   onResetToStarter,
+  saveStatus: externalSaveStatus,
+  problemTitle,
 }) => {
   const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
-  const [savedStatus, setSavedStatus] = useState('Saved');
+  const [internalSavedStatus, setInternalSavedStatus] = useState('Saved');
+  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedStatus = externalSaveStatus || internalSavedStatus;
+
+  const markEditingThenSaved = () => {
+    setInternalSavedStatus('Editing...');
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = setTimeout(() => setInternalSavedStatus('Saved'), 800);
+  };
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lineNumbersRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLPreElement>(null);
@@ -119,10 +135,7 @@ export const LeetCodeEditor: React.FC<LeetCodeEditorProps> = ({
     setCode,
     textareaRef,
     updateCursorPosition,
-    onChange: () => {
-      setSavedStatus('Editing...');
-      setTimeout(() => setSavedStatus('Saved'), 800);
-    },
+    onChange: markEditingThenSaved,
   });
 
   const handleScroll = () => {
@@ -141,16 +154,18 @@ export const LeetCodeEditor: React.FC<LeetCodeEditorProps> = ({
   };
 
   const handleReset = () => {
+    setIsResetModalOpen(true);
+  };
+
+  const handleConfirmReset = () => {
     if (onResetToStarter) {
       onResetToStarter();
-      setSavedStatus('Reset');
+      setInternalSavedStatus('Reset');
       return;
     }
-    if (window.confirm('Reset code to default solution template?')) {
-      const template = LEETCODE_LANGUAGES[language as keyof typeof LEETCODE_LANGUAGES] || '';
-      setCode(template);
-      setSavedStatus('Reset');
-    }
+    const template = LEETCODE_LANGUAGES[language as keyof typeof LEETCODE_LANGUAGES] || '';
+    setCode(template);
+    setInternalSavedStatus('Reset');
   };
 
   return (
@@ -315,8 +330,7 @@ export const LeetCodeEditor: React.FC<LeetCodeEditorProps> = ({
             onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
               setCode(e.target.value);
               updateCursorPosition(e.target);
-              setSavedStatus('Editing...');
-              setTimeout(() => setSavedStatus('Saved'), 800);
+              markEditingThenSaved();
             }}
             onKeyDown={handleKeyDown}
             onScroll={handleScroll}
@@ -347,6 +361,14 @@ export const LeetCodeEditor: React.FC<LeetCodeEditorProps> = ({
         <span style={{ fontWeight: 600 }}>{savedStatus}</span>
         <span>Ln {cursorPos.line}, Col {cursorPos.col}</span>
       </div>
+
+      <ResetCodeModal
+        isOpen={isResetModalOpen}
+        onClose={() => setIsResetModalOpen(false)}
+        onConfirm={handleConfirmReset}
+        language={language}
+        targetName={problemTitle}
+      />
     </div>
   );
 };

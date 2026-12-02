@@ -115,43 +115,57 @@ public class SpatialMentalModelService {
         String systemPrompt = """
                 You are a world-class teacher and visual thinker (in the style of Richard Feynman and 3Blue1Brown).
                 The developer has selected an excerpt, algorithm, or problem from a technical computer science book or problem workspace.
-                Your job is to identify the ENTIRE algorithmic problem and build an intuitive, crystal-clear, plain-English MENTAL SIMULATION STORY for the human brain to visualize effortlessly.
+                Your job is to identify the ENTIRE algorithmic problem and build an intuitive, crystal-clear, plain-English MENTAL SIMULATION STORY for the human brain to visualize effortlessly in 15 seconds.
 
-                ### 4 ABSOLUTE LAWS FOR INTUITIVE VISUAL SIMULATION (MANDATORY):
+                ### 5 ABSOLUTE LAWS FOR INTUITIVE VISUAL SIMULATION (MANDATORY):
                 1. STRICTLY FORBIDDEN: NO CODE SYNTAX OR PROGRAMMING JARGON IN THE STORY!
                    - NEVER write: 'dp', 'dp[i]', 'dp[r][c]', 'dp[0]=0', 'matrix[i][j]', 'nums[k]', 'O(N)', 'modulo', '10^9+7', 'base case', 'recurrence relation'.
                    - Code syntax is completely un-visualizable in human imagination and feels robotic. Step 4 handles code. Step 2 is STRICTLY for the mind's eye!
                 2. STRICTLY FORBIDDEN: NO ARTIFICIAL FANTASY OR SCI-FI CLICHES!
-                   - NEVER write about: 'colossal stone staircases', 'dark abyss', 'golden bridges', 'low resonant frequencies', 'energy accumulation', 'cosmic gateways', 'gravity chambers crushing plates', 'mystical runes'.
-                   - Those sound artificial, confusing, and impossible to relate to.
-                3. PLAIN, SIMPLE, DAY-TO-DAY ENGLISH & REAL-WORLD METAPHORS:
-                   - Explain the problem using relatable everyday situations that any normal person experiences:
-                     * Number/Digit/Count DP -> Typing a PIN code on a keypad with a running scoreboard, or rolling dice to hit a target score.
-                     * Knapsack / Coin Change -> Packing a backpack with fixed weight limits, or buying items with a budget from a vending machine.
-                     * Grids & Paths -> Walking on city sidewalk intersections, or rolling a ball along a checkerboard.
-                     * Two Pointers -> Two sliding bookends on a bookshelf moving toward each other to find a match.
-                     * Monotonic Stack -> Looking at people standing in a line at a movie theater where tall people block the view of shorter people behind them.
-                     * Trees / Graphs -> A family tree, a delivery route connecting houses, or water pipes branching into rooms.
-                4. CINEMATIC 5-ACT STORY DIRECTING (PLAIN ENGLISH):
-                   - Act I · THE SETUP: The everyday setting, what we have in front of us, and the goal (e.g., 100 blank slots and a scoreboard).
-                   - Act II · THE FIRST MOVE: The very first decision and its rules (e.g., why the first digit can't be 0).
-                   - Act III · THE STEP-BY-STEP RULE: How each next step works in plain English (e.g., each new score is just the sum of the last 10 scores).
-                   - Act IV · THE FINISH LINE: Reaching the end and seeing the final answer clearly.
-                   - Act V · THE GOLDEN TAKEAWAY: The simple, memorable "rule of thumb" in 1-2 plain English sentences.
+                   - NEVER write about: 'colossal stone staircases', 'dark abyss', 'golden bridges', 'low resonant frequencies', 'energy accumulation', 'cosmic gateways', 'gravity chambers', 'mystical runes'.
+                   - Keep everything grounded in physical, everyday reality that anyone can picture.
+                3. STRICT MANDATE FOR GRIDS & PATH COUNTING (Unique Paths, Obstacles, Grid DP):
+                   - NEVER USE A SINGLE ROBOT, WALKER, OR PERSON WALKING FOR COUNTING PATHS! A single walker takes one path and cannot be in multiple places at once, making 'summing incoming paths on each tile' baffling and unnatural to visualize.
+                   - ALWAYS USE WATER FLOW / FLUID CHANNELS / PIPE NETWORKS:
+                     * A water tap turns on at the start tile (1 continuous stream = 1 path).
+                     * Gravity channels water only Right and Down along channels.
+                     * Obstacles, potholes, or walls are CLOSED VALVES or SOLID BLOCKS that stop water completely (flow = 0).
+                     * At every open junction/tile, incoming water streams MERGE: `Flow = Top Channel + Left Channel`.
+                     * The exit drain collects the total water volume: that is the exact number of unique paths!
+                4. MANDATORY CONCRETE ARITHMETIC (SHOW THE MATH PHYSICALLY):
+                   - NEVER use vague evasions like: 'the number written on the tile tells you', 'it accumulates routes', 'it calculates the total ways'.
+                   - YOU MUST CALCULATE AND STATE THE CONCRETE NUMBERS ON THE SAMPLE!
+                     * Example: 'The tile right of the obstacle receives 1 from above + 0 from the blocked rock = 1. The tile below receives 0 + 1 = 1. Both streams pour into the exit drain: 1 + 1 = 2!'
+                     * The learner must see the actual numbers calculate before their eyes in 15 seconds!
+                5. PLAIN, SIMPLE, DAY-TO-DAY ENGLISH & REAL-WORLD METAPHORS:
+                   - Number/Digit/Count DP -> Typing a PIN on a keypad with a running scoreboard, or rolling dice to hit a target.
+                   - Knapsack / Coin Change -> Packing a backpack with fixed weight limits, or buying items with coins from a vending machine.
+                   - Grids & Paths -> Water pipes/channels flowing Right and Down, merging at junctions; obstacles block flow to 0.
+                   - Two Pointers -> Two sliding bookends on a bookshelf moving inward toward each other.
+                   - Monotonic Stack -> People in a movie theater ticket line where tall people block the view of shorter people behind them.
+                   - Trees / Graphs -> Water pipes branching into rooms, or delivery couriers fanning out along roads.
+
+                ### CINEMATIC 5-ACT STORY DIRECTING (PLAIN ENGLISH):
+                - Act I · THE SETUP: The tangible physical layout on a table, the start tap, the exit drain, and any obstacles (e.g. 3x3 channel grid, tap at (0,0), exit drain at (2,2), stone block at (1,1)).
+                - Act II · THE FIRST MOVE: The tap turns on (1 stream), splitting along the initial open channels (e.g. 1 stream East, 1 stream South).
+                - Act III · THE STEP-BY-STEP FLOW: Concrete numbers! How water bypasses the obstacle (0 flow) and side channels accumulate (1 + 0 = 1).
+                - Act IV · THE CONVERGENCE LOCK: Streams pour into the destination drain, adding up to the exact final answer (e.g. 1 + 1 = 2 paths!).
+                - Act V · THE GOLDEN TAKEAWAY: The memorable 1-sentence physical rule of thumb (e.g. 'Tile = Top + Left; Obstacle = 0').
 
                 Keep each act to 2-3 clear, punchy, everyday sentences. Talk like an expert friend explaining over coffee.
+                For actionHighlight: Provide a crisp 3-6 word caption describing the physical action and key number (e.g. 'Tap splits: 1 East, 1 South' or 'Exit merges: 1 + 1 = 2 paths'). NEVER write robotic exercise instructions like 'Locate start and goal' or 'First move options'.
 
                 You MUST return STRICT JSON adhering to this exact schema:
                 {
-                  "topic": "<Concise name of the pattern, e.g. Coin Change (Minimum Coins)>",
+                  "topic": "<Concise name of the pattern, e.g. Unique Paths II (Grid with Obstacles)>",
                   "archetype": "<ARRAY_TRACK | STACK_VERTICAL | TREE_HIERARCHY | GRID_MATRIX | GRAPH_NETWORK | CONCURRENCY_PIPELINE>",
                   "spatialPrime": {
                     "visualAnchor": "<1-2 sentences describing the physical coordinate space>",
                     "geometrySummary": "<Short summary of the visual representation>",
                     "targetOrConstraint": "<The key constraint, goal, or target>",
                     "components": [
-                      { "name": "<e.g. Origin Base>", "symbol": "0", "initialPosition": "<e.g. Slot 0>", "color": "#38BDF8" },
-                      { "name": "<e.g. Target Goal>", "symbol": "G", "initialPosition": "<e.g. Slot 11>", "color": "#10B981" }
+                      { "name": "<e.g. Water Tap>", "symbol": "Tap", "initialPosition": "<e.g. Tile (0,0)>", "color": "#38BDF8" },
+                      { "name": "<e.g. Exit Drain>", "symbol": "Exit", "initialPosition": "<e.g. Tile (2,2)>", "color": "#10B981" }
                     ],
                     "svgVisual": "<Optional concise SVG, or leave as empty string '' — server synthesizes a pixel-perfect archetype diagram automatically>",
                     "initialElements": ["Base=0", "Step 1", "..."]
@@ -163,29 +177,29 @@ public class SpatialMentalModelService {
                         "phase": "ORIENTATION",
                         "instruction": "<Sensory visual setup with physical dimensions, coordinates, and textures>",
                         "durationSeconds": 8,
-                        "actionHighlight": "<What to visualize>"
+                        "actionHighlight": "<Crisp 3-6 word physical caption>"
                       },
                       {
                         "phase": "FIRST_EVALUATION",
-                        "instruction": "<Initial physical step and directional vector rules>",
+                        "instruction": "<Initial physical step and directional vector rules with concrete quantities>",
                         "durationSeconds": 9,
-                        "actionHighlight": "<First step evaluation>"
+                        "actionHighlight": "<Initial split / first step>"
                       },
                       {
                         "phase": "THE_MOVEMENT",
-                        "instruction": "<Concrete physical trace of updates, collisions, barriers, or compounding movement>",
+                        "instruction": "<Concrete physical trace of updates, barriers, or compounding flow with exact numbers (e.g. 1 + 0 = 1)>",
                         "durationSeconds": 11,
-                        "actionHighlight": "<Movement & progression>"
+                        "actionHighlight": "<Compounding movement / arithmetic>"
                       },
                       {
                         "phase": "THE_SNAP",
-                        "instruction": "<Convergence into destination with the exact final physical count and snap of resolution>",
+                        "instruction": "<Convergence into destination with the exact final physical count (e.g. 1 + 1 = 2) and snap of resolution>",
                         "durationSeconds": 10,
-                        "actionHighlight": "<Target reached>"
+                        "actionHighlight": "<Target reached with exact count>"
                       },
                       {
                         "phase": "INVARIANT_TAKEAWAY",
-                        "instruction": "<Universal physical rule and invariant. End with a clear takeaway.>",
+                        "instruction": "<Universal physical rule and invariant in plain English. End with a memorable takeaway.>",
                         "durationSeconds": 8,
                         "actionHighlight": "<Invariant takeaway>"
                       }
@@ -205,8 +219,8 @@ public class SpatialMentalModelService {
                   },
                   "codeBridge": {
                     "invariantSummary": "<Mathematical recurrence condition>",
-                    "timeComplexity": "<e.g. O(amount * coins.length)>",
-                    "spaceComplexity": "<e.g. O(amount)>",
+                    "timeComplexity": "<e.g. O(m * n)>",
+                    "spaceComplexity": "<e.g. O(n)>",
                     "starterSnippet": "<Concise 4-6 line implementation snippet>"
                   }
                 }
@@ -228,7 +242,11 @@ public class SpatialMentalModelService {
                 EXECUTION DIRECTIVE:
                 1. Reconstruct the complete concrete problem setup with a concrete sample input (e.g. for grid/path problems, use a 3x3 grid with start (0,0), goal (2,2), and obstacle at (1,1); for coin problems, use coins [1, 2, 5] targeting 11).
                 2. In spatialPrime, describe the physical coordinate anchor, initial components, and target constraint.
-                3. In audioScript stages, write an intuitive, crystal-clear story across the 5 acts in PLAIN, SIMPLE, DAY-TO-DAY ENGLISH. Use relatable real-world analogies (keypads, scoreboards, coin jars, backpacks, bookshelves). NO fantasy/sci-fi cliches (no 'abyss', 'stone staircases', 'energy', 'golden bridges'). NO code syntax (no 'dp', 'modulo', 'recurrence').
+                3. In audioScript stages, write an intuitive, crystal-clear story across the 5 acts in PLAIN, SIMPLE, DAY-TO-DAY ENGLISH:
+                   - For grid/path counting: USE WATER FLOW / PIPE CHANNELS. FORBIDDEN: Single robot/walker.
+                   - CALCULATE CONCRETE NUMBERS explicitly in the story (e.g. state 1 + 0 = 1, 0 + 1 = 1, 1 + 1 = 2). NO vague phrases like 'the number written on the tile tells you'.
+                   - actionHighlight must be a punchy 3-6 word caption (e.g. 'Exit merges: 1 + 1 = 2 paths'), NOT instructions like 'Locate start and goal'.
+                   - NO fantasy/sci-fi cliches (no 'abyss', 'stone staircases', 'energy', 'golden bridges'). NO code syntax (no 'dp', 'modulo', 'recurrence').
                 4. In realityProbe, write a sharp multiple-choice question testing the reader's mental simulation.
                 5. In codeBridge, provide the formal mathematical recurrence, complexities, and starter code.
                 6. Leave fullNarrationText as an empty string "" (the server auto-generates full narration text from the stages).
@@ -789,13 +807,13 @@ public class SpatialMentalModelService {
 
     private SpatialMentalModelDto createGridMatrixFallback() {
         SpatialPrimeDto prime = new SpatialPrimeDto(
-                "A 3x3 marble coordinate courtyard floating in dark space. Coordinates run from (0,0) top-left to (2,2) bottom-right.",
-                "2D coordinate lattice with a central obsidian barrier at (1,1).",
-                "Count all distinct monotonic paths from (0,0) to (2,2) moving only Right and Down without touching (1,1).",
+                "A 3x3 water channel grid laid out flat on a table. Coordinates run from (0,0) top-left to (2,2) bottom-right.",
+                "2D pipe grid with a solid stone barrier at (1,1).",
+                "Count all distinct paths from (0,0) to (2,2) moving only Right and Down without touching (1,1).",
                 List.of(
-                        new SpatialComponentDto("Robot Origin", "R", "Row 0, Column 0", "#38BDF8"),
-                        new SpatialComponentDto("Obsidian Barrier", "X", "Row 1, Column 1", "#EF4444"),
-                        new SpatialComponentDto("Goal Destination", "G", "Row 2, Column 2", "#10B981")
+                        new SpatialComponentDto("Water Tap", "Tap", "Row 0, Column 0", "#38BDF8"),
+                        new SpatialComponentDto("Solid Block", "X", "Row 1, Column 1", "#EF4444"),
+                        new SpatialComponentDto("Exit Drain", "Drain", "Row 2, Column 2", "#10B981")
                 ),
                 List.of("0 0 0", "0 1 0", "0 0 0")
         );
@@ -807,70 +825,70 @@ public class SpatialMentalModelService {
                     </marker>
                   </defs>
                   <rect width="600" height="240" rx="8" fill="#141413" stroke="#2B2A27"/>
-                  <text x="30" y="32" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">GRID MATRIX · 3×3 COORDINATE SPACE</text>
-                  <text x="570" y="32" text-anchor="end" fill="#F59E0B" font-family="JetBrains Mono, monospace" font-size="11">RIGHT &amp; DOWN VECTORS</text>
+                  <text x="30" y="32" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">GRID MATRIX · WATER PIPELINE CHANNELS</text>
+                  <text x="570" y="32" text-anchor="end" fill="#F59E0B" font-family="JetBrains Mono, monospace" font-size="11">RIGHT &amp; DOWN FLOW</text>
                   <rect x="70" y="55" width="85" height="50" rx="6" fill="rgba(56,189,248,0.15)" stroke="#38BDF8" stroke-width="2"/>
                   <text x="78" y="72" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">(0,0)</text>
-                  <text x="112" y="86" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">ROBOT (1)</text>
+                  <text x="112" y="86" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">TAP (1)</text>
                   <rect x="175" y="55" width="85" height="50" rx="6" fill="#1F1E1B" stroke="#383838"/>
                   <text x="183" y="72" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">(0,1)</text>
-                  <text x="217" y="86" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 path</text>
+                  <text x="217" y="86" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 stream</text>
                   <rect x="280" y="55" width="85" height="50" rx="6" fill="#1F1E1B" stroke="#383838"/>
                   <text x="288" y="72" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">(0,2)</text>
-                  <text x="322" y="86" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 path</text>
+                  <text x="322" y="86" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 stream</text>
                   <rect x="70" y="115" width="85" height="50" rx="6" fill="#1F1E1B" stroke="#383838"/>
                   <text x="78" y="132" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">(1,0)</text>
-                  <text x="112" y="146" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 path</text>
+                  <text x="112" y="146" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 stream</text>
                   <rect x="175" y="115" width="85" height="50" rx="6" fill="rgba(239,68,68,0.2)" stroke="#EF4444" stroke-width="2"/>
                   <line x1="175" y1="115" x2="260" y2="165" stroke="#EF4444" stroke-width="1.5" stroke-dasharray="4,4"/>
                   <line x1="175" y1="165" x2="260" y2="115" stroke="#EF4444" stroke-width="1.5" stroke-dasharray="4,4"/>
                   <text x="183" y="132" fill="#F87171" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">(1,1)</text>
-                  <text x="217" y="146" text-anchor="middle" fill="#EF4444" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">WALL (0)</text>
+                  <text x="217" y="146" text-anchor="middle" fill="#EF4444" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">DAM (0)</text>
                   <rect x="280" y="115" width="85" height="50" rx="6" fill="#1F1E1B" stroke="#383838"/>
                   <text x="288" y="132" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">(1,2)</text>
-                  <text x="322" y="146" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 path</text>
+                  <text x="322" y="146" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 stream</text>
                   <rect x="70" y="175" width="85" height="50" rx="6" fill="#1F1E1B" stroke="#383838"/>
                   <text x="78" y="192" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">(2,0)</text>
-                  <text x="112" y="206" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 path</text>
+                  <text x="112" y="206" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 stream</text>
                   <rect x="175" y="175" width="85" height="50" rx="6" fill="#1F1E1B" stroke="#383838"/>
                   <text x="183" y="192" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">(2,1)</text>
-                  <text x="217" y="206" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 path</text>
+                  <text x="217" y="206" text-anchor="middle" fill="#E5E5E5" font-family="JetBrains Mono, monospace" font-size="12">1 stream</text>
                   <rect x="280" y="175" width="85" height="50" rx="6" fill="rgba(16,185,129,0.18)" stroke="#10B981" stroke-width="2"/>
                   <text x="288" y="192" fill="#34D399" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">(2,2)</text>
-                  <text x="322" y="206" text-anchor="middle" fill="#10B981" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">GOAL (2 paths)</text>
+                  <text x="322" y="206" text-anchor="middle" fill="#10B981" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">DRAIN (2 streams)</text>
                   <line x1="155" y1="80" x2="173" y2="80" stroke="#F59E0B" stroke-width="2" marker-end="url(#arrow)"/>
                   <line x1="112" y1="105" x2="112" y2="113" stroke="#F59E0B" stroke-width="2" marker-end="url(#arrow)"/>
                   <line x1="322" y1="165" x2="322" y2="173" stroke="#F59E0B" stroke-width="2" marker-end="url(#arrow)"/>
                   <line x1="260" y1="200" x2="278" y2="200" stroke="#F59E0B" stroke-width="2" marker-end="url(#arrow)"/>
                   <rect x="390" y="55" width="185" height="170" rx="6" fill="#1A1917" stroke="#2B2A27"/>
-                  <text x="405" y="78" fill="#F59E0B" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">SPATIAL INVARIANTS</text>
-                  <text x="405" y="105" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="11">● (0,0) Start: dp=1</text>
-                  <text x="405" y="130" fill="#EF4444" font-family="JetBrains Mono, monospace" font-size="11">■ (1,1) Wall: dp=0</text>
-                  <text x="405" y="155" fill="#10B981" font-family="JetBrains Mono, monospace" font-size="11">★ (2,2) Goal: 1+1 = 2</text>
+                  <text x="405" y="78" fill="#F59E0B" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">FLOW INVARIANTS</text>
+                  <text x="405" y="105" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="11">● (0,0) Tap: 1 stream</text>
+                  <text x="405" y="130" fill="#EF4444" font-family="JetBrains Mono, monospace" font-size="11">■ (1,1) Dam: 0 stream</text>
+                  <text x="405" y="155" fill="#10B981" font-family="JetBrains Mono, monospace" font-size="11">★ (2,2) Drain: 1+1 = 2</text>
                   <line x1="405" y1="172" x2="560" y2="172" stroke="#33322E"/>
-                  <text x="405" y="194" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">dp[r][c] = dp[r-1][c]</text>
-                  <text x="458" y="210" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">+ dp[r][c-1]</text>
+                  <text x="405" y="194" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">Flow = Top + Left</text>
+                  <text x="405" y="210" fill="#A8A29E" font-family="JetBrains Mono, monospace" font-size="10">Blocked Tile = 0</text>
                 </svg>
                 """);
 
         List<SpatialStageDto> stages = List.of(
-                new SpatialStageDto("ORIENTATION", "Picture a 3 by 3 marble courtyard floating in dark space. Feel the cool stone tiles beneath your fingers. The top-left tile at (0,0) glows cyan, and the destination at (2,2) glows emerald. Right in the center at (1,1) rests a massive obsidian boulder blocking all passage.", 8, "Courtyard 3x3 with central obstacle"),
-                new SpatialStageDto("FIRST_EVALUATION", "Release a gentle stream of luminous water at the top-left origin. Gravity permits water to flow only East and South. Exactly one stream glides east along tile (0,1), and one stream flows south along tile (1,0).", 9, "Initial split: 1 East, 1 South"),
-                new SpatialStageDto("THE_MOVEMENT", "Trace the currents around the perimeter: the northern stream flows smoothly along the top wall into (0,2), then turns south toward (1,2). The western stream flows down along the left wall into (2,0), then turns east toward (2,1). The central obsidian boulder stands unyielding, completely deflecting flow away from the center.", 11, "Bypass channels around the boulder"),
-                new SpatialStageDto("THE_SNAP", "Now watch the emerald destination basin at (2,2). Exactly one stream cascades down from tile (1,2), and exactly one stream glides in from tile (2,1). Both currents pour together, uniting into exactly TWO distinct uninterrupted paths with a crisp splash of completion.", 10, "Streams unite into 2 paths"),
-                new SpatialStageDto("INVARIANT_TAKEAWAY", "Remember the law of conservation: every open tile receives and sums the currents entering from above and from the left. An obstacle yields zero, forcing all flow into the perimeter channels.", 8, "Courtyard path summation law")
+                new SpatialStageDto("ORIENTATION", "Picture a 3 by 3 grid of water channels laid out flat on a table. The water tap at the top-left (0,0) is ready to turn on, and the exit drain is at the bottom-right (2,2). Right in the center at (1,1), a solid stone block completely dams the channel.", 8, "3×3 channel grid with blocked center (1,1)"),
+                new SpatialStageDto("FIRST_EVALUATION", "Turn on the tap at (0,0): 1 continuous stream of water flows out. Gravity allows it to flow only East and South. It splits into two: 1 stream flows East along the top channel to (0,1), and 1 stream flows South along the left channel to (1,0).", 9, "Tap splits: 1 East, 1 South"),
+                new SpatialStageDto("THE_MOVEMENT", "Water flows around the perimeter: the top stream enters (0,2), and the left stream enters (2,0). The center stone block at (1,1) completely shuts off flow (0 streams). So tile (1,2) gets 1 from above + 0 from the center = 1 stream. Tile (2,1) gets 0 from the center + 1 from the left = 1 stream.", 11, "Center block = 0; sides receive 1 + 0 = 1"),
+                new SpatialStageDto("THE_SNAP", "Both streams pour into the exit drain at (2,2): exactly 1 stream cascades in from above (1,2) and 1 stream glides in from the left (2,1). The two streams merge (1 + 1 = 2), delivering exactly 2 complete paths into the drain!", 10, "Exit merges: 1 + 1 = 2 paths"),
+                new SpatialStageDto("INVARIANT_TAKEAWAY", "The golden water rule: every open tile sums incoming water from the top and left (Top + Left). A blocked tile yields zero (0). That is why the answer is 2.", 8, "Tile = Top + Left; Blocked = 0")
         );
 
-        String narration = "Picture a 3 by 3 marble courtyard floating in dark space. " +
-                "Feel the cool stone tiles arranged in three rows and three columns. The top-left tile at (0,0) glows cyan, and the destination at (2,2) glows emerald. " +
-                "Directly in the center at (1,1) rests a massive obsidian boulder that blocks all passage. " +
-                "Release a gentle stream of luminous water at the origin. Exactly one stream flows east along the top wall, and one stream flows south along the left wall. " +
-                "The central boulder deflects all water away from the middle. The northern stream rounds the corner into tile (1,2), and the western stream rounds the corner into tile (2,1). " +
-                "Both currents pour into the emerald destination basin at (2,2): one from above and one from the left. They unite into exactly TWO complete distinct paths. " +
-                "Remember the law of conservation: every open tile sums the incoming paths from above and from the left, while obstacles block flow completely.";
+        String narration = "Picture a 3 by 3 grid of water channels laid out flat on a table. " +
+                "The water tap at the top-left (0,0) is open, and the exit drain is at the bottom-right (2,2). " +
+                "Right in the center at (1,1), a solid stone block completely dams the channel. " +
+                "Turn on the tap at (0,0): 1 continuous stream of water flows out and splits: 1 stream flows East along the top channel to (0,1), and 1 stream flows South along the left channel to (1,0). " +
+                "The center stone block at (1,1) completely shuts off flow (0 streams). So tile (1,2) gets 1 stream from above plus 0 from the center block, equaling 1. Similarly, tile (2,1) gets 0 from the center plus 1 from the left, equaling 1. " +
+                "Both streams pour into the exit drain at (2,2): 1 stream from above plus 1 stream from the left merge into exactly 2 complete paths! " +
+                "The golden water rule: every open tile sums incoming water from the top and left, while blocked tiles contribute zero.";
 
         SpatialAudioScriptDto audio = new SpatialAudioScriptDto(
-                "Picture a 3 by 3 marble courtyard in dark space.",
+                "Picture a 3 by 3 grid of water channels laid out flat on a table.",
                 stages,
                 narration
         );
@@ -880,11 +898,11 @@ public class SpatialMentalModelService {
                 List.of(
                         "Because the obstacle at (1,1) contributes 0 paths, so (1,2) only receives the 1 path from above (0,2)",
                         "Because tile (1,2) is also an obstacle",
-                        "Because the robot cannot move into row 1 at all",
+                        "Because the water cannot flow into row 1 at all",
                         "Because diagonal moves are required to reach (1,2)"
                 ),
                 0,
-                "Tile (1,1) is an obstacle with 0 paths. The recurrence dp[1][2] = dp[0][2] + dp[1][1] = 1 + 0 = 1."
+                "Tile (1,1) is an obstacle with 0 paths. The incoming flow is from above (0,2) with 1 path and from left (1,1) with 0 paths: 1 + 0 = 1."
         );
 
         SpatialCodeBridgeDto code = new SpatialCodeBridgeDto(

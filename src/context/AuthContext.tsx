@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import api, { UserDto } from '../services/api';
+import { safeStorageSet } from '../utils/safeStorage';
 
 export interface AuthContextType {
   user: UserDto | null;
@@ -86,7 +87,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const freshUser = await api.getCurrentUser(storedToken);
         setUser(freshUser);
         setToken(storedToken);
-        localStorage.setItem('learning_auth_user', JSON.stringify(freshUser));
+        safeStorageSet('learning_auth_user', JSON.stringify(freshUser));
       } catch (err) {
         console.warn('Session expired or invalid, clearing local session:', err);
         clearUserLocalCache();
@@ -122,8 +123,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
       setToken(res.token);
       setUser(res.user);
-      localStorage.setItem('learning_auth_token', res.token);
-      localStorage.setItem('learning_auth_user', JSON.stringify(res.user));
+      safeStorageSet('learning_auth_token', res.token);
+      safeStorageSet('learning_auth_user', JSON.stringify(res.user));
       setIsAuthModalOpen(false);
     } finally {
       setIsAuthenticating(false);
@@ -140,8 +141,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
       setToken(res.token);
       setUser(res.user);
-      localStorage.setItem('learning_auth_token', res.token);
-      localStorage.setItem('learning_auth_user', JSON.stringify(res.user));
+      safeStorageSet('learning_auth_token', res.token);
+      safeStorageSet('learning_auth_user', JSON.stringify(res.user));
       setIsAuthModalOpen(false);
     } finally {
       setIsAuthenticating(false);

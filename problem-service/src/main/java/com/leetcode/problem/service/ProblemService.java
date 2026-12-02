@@ -14,6 +14,7 @@ import com.leetcode.problem.repository.CourseRepository;
 import com.leetcode.problem.repository.ProblemRepository;
 import com.leetcode.problem.repository.SubmissionRepository;
 import com.leetcode.problem.repository.TestCaseRepository;
+import com.leetcode.problem.repository.UserProblemTagRepository;
 import com.leetcode.problem.security.SecurityUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ public class ProblemService {
     private final CourseRepository courseRepository;
     private final CodeDraftRepository codeDraftRepository;
     private final GameIntuitionService gameIntuitionService;
+    private final UserProblemTagRepository userProblemTagRepository;
 
     public ProblemService(ProblemRepository problemRepository,
                           TestCaseRepository testCaseRepository,
@@ -38,7 +40,8 @@ public class ProblemService {
                           CodeExecutionJudge codeExecutionJudge,
                           CourseRepository courseRepository,
                           CodeDraftRepository codeDraftRepository,
-                          GameIntuitionService gameIntuitionService) {
+                          GameIntuitionService gameIntuitionService,
+                          UserProblemTagRepository userProblemTagRepository) {
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
         this.submissionRepository = submissionRepository;
@@ -46,6 +49,7 @@ public class ProblemService {
         this.courseRepository = courseRepository;
         this.codeDraftRepository = codeDraftRepository;
         this.gameIntuitionService = gameIntuitionService;
+        this.userProblemTagRepository = userProblemTagRepository;
     }
 
     @Transactional(readOnly = true)
@@ -340,6 +344,7 @@ public class ProblemService {
         testCaseRepository.deleteByProblemId(id);
         submissionRepository.deleteByProblemId(id);
         codeDraftRepository.deleteByProblemId(id);
+        userProblemTagRepository.deleteByProblemId(id);
         problemRepository.delete(existing);
     }
 

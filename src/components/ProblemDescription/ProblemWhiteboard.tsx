@@ -26,6 +26,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import api, { ProblemDto, WhiteboardDto } from '../../services/api';
+import { safeStorageSet } from '../../utils/safeStorage';
 
 export interface StrokePoint {
   x: number;
@@ -690,9 +691,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({
               autoFrameStrokes(payload.strokes);
             }
 
-            try {
-              localStorage.setItem(key, res.data);
-            } catch {}
+            safeStorageSet(key, res.data, { maxChars: 180_000 });
           }
         })
         .catch(() => {});
@@ -721,11 +720,7 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({
       };
       const json = JSON.stringify(payload);
 
-      try {
-        localStorage.setItem(key, json);
-      } catch (e) {
-        console.warn('LocalStorage whiteboard save failed:', e);
-      }
+      safeStorageSet(key, json, { maxChars: 180_000 });
 
       if (!problem?.id) return;
 

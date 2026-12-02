@@ -38,28 +38,34 @@ import api, {
   ProblemGenerationOptions,
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { safeStorageSet, evictWhiteboardCaches } from '../utils/safeStorage';
+import { useRevisitTags } from '../hooks/useRevisitTags';
 
-// Stale / mismatched template detector that prevents cross-problem code leakage and stale AI templates
+// Stale / mismatched template detector that prevents cross-problem code leakage without ever wiping real user code
 const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: ProblemDto | null, lang?: string): boolean => {
   if (!codeStr || !codeStr.trim()) return false;
   if (!prob) return false;
 
-  // 1. Check legacy hardcoded signatures
-  const legacySignatures = [
-    { pattern: /\btwoSum\b/, slugMatch: 'two-sum' },
-    { pattern: /\baddTwoNumbers\b/, slugMatch: 'add-two-numbers' },
-    { pattern: /\bListNode\b/, slugMatch: 'add-two-numbers' },
-    { pattern: /\blengthOfLongestSubstring\b/, slugMatch: 'longest-substring' },
-    { pattern: /\bfindMedianSortedArrays\b/, slugMatch: 'median-of-two-sorted-arrays' },
-  ];
-
   const probSlug = (prob.slug || '').toLowerCase();
   const probTitle = (prob.title || '').toLowerCase();
+  const templates = prob.starterTemplates || {};
+  const probContextText = `${probSlug} ${probTitle} ${(prob.description || '').toLowerCase()} ${JSON.stringify(templates).toLowerCase()}`;
+
+  // 1. Check legacy hardcoded signatures from old static seed problems
+  const legacySignatures = [
+    { pattern: /\btwoSum\b/, matchKey: 'two-sum', altKey: 'two sum' },
+    { pattern: /\baddTwoNumbers\b/, matchKey: 'add-two-numbers', altKey: 'add two numbers' },
+    { pattern: /\bListNode\b/, matchKey: 'listnode', altKey: 'linked list' },
+    { pattern: /\blengthOfLongestSubstring\b/, matchKey: 'longest-substring', altKey: 'longest substring' },
+    { pattern: /\bfindMedianSortedArrays\b/, matchKey: 'median-of-two-sorted-arrays', altKey: 'median of two sorted' },
+  ];
 
   for (const sig of legacySignatures) {
     if (sig.pattern.test(codeStr)) {
-      const isActuallyThisProblem = probSlug.includes(sig.slugMatch) || probTitle.includes(sig.slugMatch.replace(/-/g, ' '));
-      if (!isActuallyThisProblem) {
+      const isExpectedForProblem =
+        probContextText.includes(sig.matchKey) ||
+        probContextText.includes(sig.altKey);
+      if (!isExpectedForProblem) {
         return true;
       }
     }
@@ -68,55 +74,59 @@ const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: Pr
   // 2. Generic dummy parameterless solve() template leaking into parameterized problems
   if ((/\bint\s+solve\s*\(\s*\)/.test(codeStr) || /\bfunction\s+solve\s*\(\s*\)/.test(codeStr)) &&
       (codeStr.includes('Write your solution here') || codeStr.includes('return 0;'))) {
-    const tmpls = prob.starterTemplates || {};
-    const refTmpl = tmpls['Java'] || tmpls['JavaScript'] || tmpls['TypeScript'] || tmpls['Python3'] || '';
+    const refTmpl = templates['Java'] || templates['JavaScript'] || templates['TypeScript'] || templates['Python3'] || '';
     if (refTmpl && !/\b(solve|function)\s*\(\s*\)/.test(refTmpl)) {
       return true;
     }
   }
 
-  // 3. Detect cross-problem starter template mismatch (e.g. solve(int n, int s) leaking into House Robber)
-  const templates = prob.starterTemplates || {};
+  // 3. Detect cross-problem starter template mismatch ONLY when the code is an untouched empty starter stub
   const targetLang = lang || 'Java';
-  const expectedTmpl = templates[targetLang] || templates['Java'];
+  const expectedTmpl = templates[targetLang];
 
   if (expectedTmpl) {
-    // Java / C++ signature extraction
-    const expectedJavaMatch = expectedTmpl.match(/(?:public\s+)?(?:static\s+)?[\w<>\[\]]+\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
-    const codeJavaMatch = codeStr.match(/(?:public\s+)?(?:static\s+)?[\w<>\[\]]+\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
-
-    if (expectedJavaMatch && codeJavaMatch) {
-      const expParams = expectedJavaMatch[2].trim().split(/\s*,\s*/).filter(Boolean);
-      const codeParams = codeJavaMatch[2].trim().split(/\s*,\s*/).filter(Boolean);
-
-      // If parameter count completely differs (e.g. 1 param vs 2 params)
-      if (expParams.length !== codeParams.length) {
-        return true;
-      }
-
-      // Check if codeStr is just an empty or starter stub without user algorithm logic
+    if (targetLang === 'Java' || targetLang === 'C++') {
       const cleanBody = codeStr
+        .replace(/#include\s*<[^>]+>/g, '')
+        .replace(/using\s+namespace\s+\w+\s*;/g, '')
         .replace(/class\s+\w+[\s\S]*?\{/, '')
-        .replace(/(?:public\s+)?(?:static\s+)?[\w<>\[\]]+\s+[a-zA-Z0-9_]+\s*\([^)]*\)\s*\{/, '')
+        .replace(/(?:public:|private:|protected:)/g, '')
+        .replace(/(?:public\s+|private\s+|protected\s+)?(?:static\s+)?[\w<>\[\],\s]+\s+[a-zA-Z0-9_]+\s*\([^)]*\)\s*\{/, '')
         .replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')
         .replace(/\s+/g, '')
-        .replace(/return0;|returnfalse;|returnnull;|return"";|return\{\};|return;/g, '')
+        .replace(/return0;|returnfalse;|returntrue;|returnnull;|return"";|return\{\};|return\[\];|return;/g, '')
         .replace(/\}|;/g, '');
 
-      // If no custom logic exists and method name differs (e.g. solve vs rob, or solve vs numTrees)
-      if (cleanBody.length === 0 && expectedJavaMatch[1] !== codeJavaMatch[1]) {
-        return true;
-      }
-    }
+      if (cleanBody.length === 0) {
+        const expectedJavaMatch = expectedTmpl.match(/(?:public\s+)?(?:static\s+)?[\w<>\[\]]+\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
+        const codeJavaMatch = codeStr.match(/(?:public\s+)?(?:static\s+)?[\w<>\[\]]+\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
 
-    // Python signature extraction
-    const expectedPyMatch = expectedTmpl.match(/def\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
-    const codePyMatch = codeStr.match(/def\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
-    if (expectedPyMatch && codePyMatch) {
-      const expParams = expectedPyMatch[2].replace(/\bself\s*,?\s*/, '').trim().split(/\s*,\s*/).filter(Boolean);
-      const codeParams = codePyMatch[2].replace(/\bself\s*,?\s*/, '').trim().split(/\s*,\s*/).filter(Boolean);
-      if (expParams.length !== codeParams.length) {
-        return true;
+        if (expectedJavaMatch && codeJavaMatch) {
+          const expParams = expectedJavaMatch[2].trim().split(/\s*,\s*/).filter(Boolean);
+          const codeParams = codeJavaMatch[2].trim().split(/\s*,\s*/).filter(Boolean);
+          if (expParams.length !== codeParams.length || expectedJavaMatch[1] !== codeJavaMatch[1]) {
+            return true;
+          }
+        }
+      }
+    } else if (targetLang === 'Python3') {
+      const cleanPyBody = codeStr
+        .replace(/class\s+\w+.*?:/g, '')
+        .replace(/def\s+[a-zA-Z0-9_]+\s*\([^)]*\)\s*(?:->[^:]+)?:/g, '')
+        .replace(/#.*/g, '')
+        .replace(/\s+/g, '')
+        .replace(/pass|return0|returnNone|returnFalse|returnTrue|return\[\]|return\{\}|return""|return''/g, '');
+
+      if (cleanPyBody.length === 0) {
+        const expectedPyMatch = expectedTmpl.match(/def\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
+        const codePyMatch = codeStr.match(/def\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)/);
+        if (expectedPyMatch && codePyMatch) {
+          const expParams = expectedPyMatch[2].replace(/\bself\s*,?\s*/, '').trim().split(/\s*,\s*/).filter(Boolean);
+          const codeParams = codePyMatch[2].replace(/\bself\s*,?\s*/, '').trim().split(/\s*,\s*/).filter(Boolean);
+          if (expParams.length !== codeParams.length || expectedPyMatch[1] !== codePyMatch[1]) {
+            return true;
+          }
+        }
       }
     }
   }
@@ -268,6 +278,7 @@ export const LeetCodeLayout: React.FC = () => {
   });
 
   const handleViewModeChange = (mode: 'home' | 'workspace') => {
+    flushPendingDraft(false);
     setViewMode(mode);
     try {
       localStorage.setItem('learning_view_mode', mode);
@@ -287,6 +298,7 @@ export const LeetCodeLayout: React.FC = () => {
   const [isLoadingProblems, setIsLoadingProblems] = useState<boolean>(true);
 
   const handleSelectTrack = (track: EngineeringTrack) => {
+    flushPendingDraft(false);
     setActiveTrack(track);
     try {
       localStorage.setItem('learning_active_track', track);
@@ -383,6 +395,10 @@ export const LeetCodeLayout: React.FC = () => {
     setIsRegenerateModalOpen(true);
   }, [problem?.id]);
 
+  const handleOpenMindsEye = useCallback(() => {
+    if (problem) setMindsEyeProblem(problem);
+  }, [problem]);
+
   const handleConfirmRegenerateTestCases = useCallback(async () => {
     if (!problem?.id) return;
     setIsRegenerateModalOpen(false);
@@ -457,30 +473,72 @@ export const LeetCodeLayout: React.FC = () => {
     [userPrefix]
   );
 
-  // Debounced cloud draft timer ref
-  const debouncedDraftTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Debounced cloud draft timer & active request tracking
+  const debouncedDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDraftRef = useRef<{ problemId: string; language: string; code: string } | null>(null);
+  const loadRequestIdRef = useRef<number>(0);
+  const activeEditorRef = useRef<{ problemId: string; language: string }>({ problemId: currentProblemId, language });
+  const hasEditedCurrentRef = useRef<boolean>(false);
+  const [editorSaveStatus, setEditorSaveStatus] = useState<string>('Saved');
+
+  useEffect(() => {
+    activeEditorRef.current = { problemId: currentProblemId, language };
+  }, [currentProblemId, language]);
+
+  const flushPendingDraft = useCallback((useKeepalive: boolean = false) => {
+    if (debouncedDraftTimerRef.current) {
+      clearTimeout(debouncedDraftTimerRef.current);
+      debouncedDraftTimerRef.current = null;
+    }
+    const pending = pendingDraftRef.current;
+    if (pending && pending.problemId) {
+      pendingDraftRef.current = null;
+      api.saveCodeDraft(pending.problemId, pending.language, pending.code, useKeepalive).then((saved) => {
+        if (!useKeepalive) {
+          setEditorSaveStatus(saved ? 'Saved' : 'Saved locally');
+        }
+      }).catch(() => {
+        if (!useKeepalive) {
+          setEditorSaveStatus('Saved locally');
+        }
+      });
+    }
+  }, []);
+
+  // Flush pending cloud drafts when navigating away, closing tab, or refreshing
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      flushPendingDraft(true);
+    };
+    window.addEventListener('pagehide', handleBeforeUnload);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('pagehide', handleBeforeUnload);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      flushPendingDraft(true);
+    };
+  }, [flushPendingDraft]);
 
   // Auto-save code edits to localStorage on every change and persist debounced to cloud
   const handleCodeChange = (newCode: string) => {
+    hasEditedCurrentRef.current = true;
     setCode(newCode);
     if (currentProblemId) {
-      try {
-        localStorage.setItem(getDraftKey(currentProblemId, language), newCode);
-        localStorage.setItem(getLangKey(currentProblemId), language);
-        localStorage.setItem(`learning_code_${currentProblemId}_${language}`, newCode);
-        localStorage.setItem(`learning_last_lang_${currentProblemId}`, language);
-      } catch (e) {
-        console.warn('LocalStorage save failed:', e);
+      setEditorSaveStatus('Saving...');
+      safeStorageSet(getDraftKey(currentProblemId, language), newCode);
+      safeStorageSet(getLangKey(currentProblemId), language);
+      if (!user?.id) {
+        safeStorageSet(`learning_code_${currentProblemId}_${language}`, newCode);
+        safeStorageSet(`learning_last_lang_${currentProblemId}`, language);
       }
 
+      pendingDraftRef.current = { problemId: currentProblemId, language, code: newCode };
       if (debouncedDraftTimerRef.current) {
         clearTimeout(debouncedDraftTimerRef.current);
       }
       debouncedDraftTimerRef.current = setTimeout(() => {
-        api.saveCodeDraft(currentProblemId, language, newCode).catch((err) => {
-          console.warn('Cloud draft auto-save failed:', err);
-        });
-      }, 800);
+        flushPendingDraft(false);
+      }, 600);
     }
   };
 
@@ -595,6 +653,13 @@ export const LeetCodeLayout: React.FC = () => {
     return problemsList.filter((p) => userStats.solvedProblemIds.includes(p.id)).length;
   }, [problemsList, userStats]);
 
+  const {
+    isRevisit,
+    toggleRevisit,
+    revisitOnly: algoRevisitOnly,
+    setRevisitOnly: setAlgoRevisitOnly,
+  } = useRevisitTags();
+
   // Fetch aggregated user stats (PROD-202)
   const fetchUserStats = useCallback(async () => {
     try {
@@ -659,6 +724,9 @@ export const LeetCodeLayout: React.FC = () => {
   // Load problem details, test cases, and submissions for a given problemId
   // Always prioritizes the user's latest saved/submitted code!
   const loadProblemData = useCallback(async (problemId: string, currentLang?: string) => {
+    const requestId = ++loadRequestIdRef.current;
+    hasEditedCurrentRef.current = false;
+
     if (!problemId) {
       setProblem(null);
       setTestCases([]);
@@ -677,6 +745,8 @@ export const LeetCodeLayout: React.FC = () => {
         api.getTestCases(problemId),
         api.getSubmissions(problemId),
       ]);
+
+      if (requestId !== loadRequestIdRef.current) return;
 
       let p: ProblemDto | null = null;
       if (probResult.status === 'fulfilled') {
@@ -740,9 +810,8 @@ export const LeetCodeLayout: React.FC = () => {
 
       // 2. Code Resolution:
       // A) Check user's localStorage draft/saved code for (problemId + resolvedLang)
-      let localSavedCode = user?.id
-        ? localStorage.getItem(getDraftKey(problemId, resolvedLang))
-        : (localStorage.getItem(getDraftKey(problemId, resolvedLang)) || localStorage.getItem(`learning_code_${problemId}_${resolvedLang}`));
+      let localSavedCode = localStorage.getItem(getDraftKey(problemId, resolvedLang))
+        || localStorage.getItem(`learning_code_${problemId}_${resolvedLang}`);
 
       // If saved draft contains stale legacy template from an old/deleted problem, discard it
       if (localSavedCode && isLegacyHardcodedTemplate(localSavedCode, p, resolvedLang)) {
@@ -761,20 +830,21 @@ export const LeetCodeLayout: React.FC = () => {
       if (!validDraft) {
         try {
           const cloudDraft = await api.getCodeDraft(problemId, resolvedLang);
+          if (requestId !== loadRequestIdRef.current) return;
           if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
             if (isLegacyHardcodedTemplate(cloudDraft.code, p, resolvedLang)) {
               api.deleteCodeDraft(problemId, resolvedLang).catch(() => {});
             } else {
               validDraft = cloudDraft.code;
-              try {
-                localStorage.setItem(getDraftKey(problemId, resolvedLang), cloudDraft.code);
-              } catch {}
+              safeStorageSet(getDraftKey(problemId, resolvedLang), cloudDraft.code);
             }
           }
         } catch (e) {
           console.warn('Failed to fetch cloud draft:', e);
         }
       }
+
+      if (requestId !== loadRequestIdRef.current) return;
 
       // B) Latest submission for this problem in resolvedLang
       const latestSubForLang = userSubs.find(
@@ -790,41 +860,49 @@ export const LeetCodeLayout: React.FC = () => {
         resolvedCode = validDraft;
       } else if (latestSubForLang && latestSubForLang.code?.trim()) {
         resolvedCode = latestSubForLang.code;
-        localStorage.setItem(getDraftKey(problemId, resolvedLang), latestSubForLang.code);
+        safeStorageSet(getDraftKey(problemId, resolvedLang), latestSubForLang.code);
       } else if (!currentLang && !savedLastLang && latestAnySub && latestAnySub.code?.trim()) {
         resolvedLang = latestAnySub.language || resolvedLang;
         resolvedCode = latestAnySub.code;
-        localStorage.setItem(getDraftKey(problemId, resolvedLang), latestAnySub.code);
+        safeStorageSet(getDraftKey(problemId, resolvedLang), latestAnySub.code);
       } else {
         resolvedCode = getAccurateStarterTemplate(p, resolvedLang);
       }
 
-      setLanguage(resolvedLang);
-      setCode(resolvedCode);
-      localStorage.setItem(`learning_last_lang_${problemId}`, resolvedLang);
-      localStorage.setItem('learning_last_problem_id', problemId);
+      if (!hasEditedCurrentRef.current) {
+        setLanguage(resolvedLang);
+        setCode(resolvedCode);
+        setEditorSaveStatus('Saved');
+        safeStorageSet(`learning_last_lang_${problemId}`, resolvedLang);
+        safeStorageSet(getLangKey(problemId), resolvedLang);
+      }
+      safeStorageSet('learning_last_problem_id', problemId);
     } catch (err) {
       console.error(`Failed to load problem ${problemId} data from backend:`, err);
     } finally {
-      setIsLoading(false);
+      if (requestId === loadRequestIdRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [language]);
+  }, [language, getDraftKey, getLangKey]);
 
-  // Initial mount: purge legacy drafts, load catalog, stats, and last active problem
+  const prevUserIdRef = useRef<string | undefined>(user?.id);
+
+  // Initial mount: prune oversized whiteboard caches, purge stale stubs, load catalog & last problem
   useEffect(() => {
+    evictWhiteboardCaches({ onlyOversized: true });
     try {
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key && (key.startsWith('learning_code_') || key.startsWith('learning_last_lang_'))) {
+        if (key && key.startsWith('learning_code_')) {
           const val = localStorage.getItem(key) || '';
+          // Only purge genuinely unedited generic parameterless dummy templates or old seed stubs
           if (
-            val.includes('twoSum') ||
-            val.includes('addTwoNumbers') ||
-            val.includes('ListNode') ||
-            val.includes('lengthOfLongestSubstring') ||
-            val.includes('findMedianSortedArrays') ||
-            (val.includes('class Solution') && /\{\s*\}/.test(val))
+            (val.includes('twoSum') && val.includes('Write your solution here')) ||
+            (val.includes('addTwoNumbers') && val.includes('Write your solution here')) ||
+            (val.includes('lengthOfLongestSubstring') && val.includes('Write your solution here')) ||
+            (val.includes('findMedianSortedArrays') && val.includes('Write your solution here'))
           ) {
             keysToRemove.push(key);
           }
@@ -846,8 +924,12 @@ export const LeetCodeLayout: React.FC = () => {
     }
   }, []);
 
-  // Re-fetch stats, catalog, and current problem whenever user login/logout state changes
+  // Re-fetch stats, catalog, and current problem ONLY when user login/logout state actually changes
   useEffect(() => {
+    if (prevUserIdRef.current === user?.id) {
+      return;
+    }
+    prevUserIdRef.current = user?.id;
     const uPrefix = user?.id ? user.id : 'guest';
     const savedCourseId = localStorage.getItem(`learning_selected_course_id_${uPrefix}`) || '';
     setSelectedCourseId(savedCourseId);
@@ -856,7 +938,7 @@ export const LeetCodeLayout: React.FC = () => {
     if (currentProblemId) {
       loadProblemData(currentProblemId);
     }
-  }, [user?.id, fetchCourses]);
+  }, [user?.id, fetchCourses, fetchUserStats, currentProblemId, loadProblemData]);
 
   // Sync problem catalog whenever courses list or active course changes
   useEffect(() => {
@@ -866,6 +948,7 @@ export const LeetCodeLayout: React.FC = () => {
   // Switch to selected problem
   const handleSelectProblem = (id: string) => {
     if (!id) {
+      flushPendingDraft(false);
       setCurrentProblemId('');
       setProblem(null);
       setTestCases([]);
@@ -880,15 +963,12 @@ export const LeetCodeLayout: React.FC = () => {
     }
 
     if (code && currentProblemId && !isLegacyHardcodedTemplate(code, problem, language)) {
-      localStorage.setItem(getDraftKey(currentProblemId, language), code);
-      localStorage.setItem(getLangKey(currentProblemId), language);
+      safeStorageSet(getDraftKey(currentProblemId, language), code);
+      safeStorageSet(getLangKey(currentProblemId), language);
     }
-    if (debouncedDraftTimerRef.current) {
-      clearTimeout(debouncedDraftTimerRef.current);
-      debouncedDraftTimerRef.current = null;
-    }
+    flushPendingDraft(false);
     setCurrentProblemId(id);
-    localStorage.setItem('learning_last_problem_id', id);
+    safeStorageSet('learning_last_problem_id', id);
     loadProblemData(id);
   };
 
@@ -1002,7 +1082,7 @@ export const LeetCodeLayout: React.FC = () => {
   };
 
   // Refresh submission records from database
-  const refreshSubmissions = async () => {
+  const refreshSubmissions = useCallback(async () => {
     if (!currentProblemId) return;
     try {
       const latest = await api.getSubmissions(currentProblemId);
@@ -1010,20 +1090,26 @@ export const LeetCodeLayout: React.FC = () => {
     } catch (err) {
       console.warn('Failed to refresh submissions:', err);
     }
-  };
+  }, [currentProblemId]);
 
   // Change language and preserve/restore code for that language
   const handleLanguageChange = (newLang: string) => {
     // Persist code for current language first if not stale legacy template
     if (code && !isLegacyHardcodedTemplate(code, problem, language)) {
-      localStorage.setItem(getDraftKey(currentProblemId, language), code);
+      safeStorageSet(getDraftKey(currentProblemId, language), code);
       if (currentProblemId) {
-        api.saveCodeDraft(currentProblemId, language, code).catch(() => {});
+        pendingDraftRef.current = { problemId: currentProblemId, language, code };
       }
     }
+    flushPendingDraft(false);
 
+    hasEditedCurrentRef.current = false;
+    activeEditorRef.current = { problemId: currentProblemId, language: newLang };
     setLanguage(newLang);
-    localStorage.setItem(getLangKey(currentProblemId), newLang);
+    safeStorageSet(getLangKey(currentProblemId), newLang);
+    if (!user?.id) {
+      safeStorageSet(`learning_last_lang_${currentProblemId}`, newLang);
+    }
 
     // 1. Check user-scoped localStorage for this language
     const localSaved = localStorage.getItem(getDraftKey(currentProblemId, newLang))
@@ -1038,20 +1124,28 @@ export const LeetCodeLayout: React.FC = () => {
       }
     } else if (localSaved && localSaved.trim()) {
       setCode(localSaved);
+      setEditorSaveStatus('Saved');
       return;
     }
 
     // 2. Query cloud draft if not in local storage (e.g. Incognito)
-    if (currentProblemId) {
-      api.getCodeDraft(currentProblemId, newLang).then((cloudDraft) => {
+    const targetProbId = currentProblemId;
+    if (targetProbId) {
+      api.getCodeDraft(targetProbId, newLang).then((cloudDraft) => {
+        if (
+          activeEditorRef.current.problemId !== targetProbId ||
+          activeEditorRef.current.language !== newLang ||
+          hasEditedCurrentRef.current
+        ) {
+          return;
+        }
         if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
           if (isLegacyHardcodedTemplate(cloudDraft.code, problem, newLang)) {
-            api.deleteCodeDraft(currentProblemId, newLang).catch(() => {});
+            api.deleteCodeDraft(targetProbId, newLang).catch(() => {});
           } else {
             setCode(cloudDraft.code);
-            try {
-              localStorage.setItem(getDraftKey(currentProblemId, newLang), cloudDraft.code);
-            } catch {}
+            setEditorSaveStatus('Saved');
+            safeStorageSet(getDraftKey(targetProbId, newLang), cloudDraft.code);
           }
         }
       }).catch(() => {});
@@ -1063,42 +1157,55 @@ export const LeetCodeLayout: React.FC = () => {
     );
     if (subForLang && subForLang.code?.trim()) {
       setCode(subForLang.code);
-      localStorage.setItem(getDraftKey(currentProblemId, newLang), subForLang.code);
+      setEditorSaveStatus('Saved');
+      safeStorageSet(getDraftKey(currentProblemId, newLang), subForLang.code);
       return;
     }
 
     // 4. Fallback to accurate starter template
     const template = getAccurateStarterTemplate(problem, newLang);
     setCode(template);
+    setEditorSaveStatus('Saved');
   };
 
-  // Reset code to clean starter template
+  // Reset code to clean starter template (confirmed via ResetCodeModal in LeetCodeEditor)
   const handleResetToStarter = () => {
-    if (window.confirm('Reset code to default solution template?')) {
-      const template = getAccurateStarterTemplate(problem, language);
-      setCode(template);
-      try {
-        localStorage.removeItem(getDraftKey(currentProblemId, language));
-        localStorage.removeItem(`learning_code_${currentProblemId}_${language}`);
-      } catch (e) {
-        console.warn('LocalStorage cleanup failed:', e);
-      }
-      if (currentProblemId) {
-        api.deleteCodeDraft(currentProblemId, language).catch(() => {});
-      }
+    if (debouncedDraftTimerRef.current) {
+      clearTimeout(debouncedDraftTimerRef.current);
+      debouncedDraftTimerRef.current = null;
+    }
+    if (
+      pendingDraftRef.current &&
+      pendingDraftRef.current.problemId === currentProblemId &&
+      pendingDraftRef.current.language === language
+    ) {
+      pendingDraftRef.current = null;
+    }
+    hasEditedCurrentRef.current = false;
+    const template = getAccurateStarterTemplate(problem, language);
+    setCode(template);
+    setEditorSaveStatus('Reset');
+    try {
+      localStorage.removeItem(getDraftKey(currentProblemId, language));
+      localStorage.removeItem(`learning_code_${currentProblemId}_${language}`);
+    } catch (e) {
+      console.warn('LocalStorage cleanup failed:', e);
+    }
+    if (currentProblemId) {
+      api.deleteCodeDraft(currentProblemId, language).catch(() => {});
     }
   };
 
   // Restore historical submission code into the active editor
-  const handleRestoreSubmissionCode = (subCode: string, subLang: string) => {
+  const handleRestoreSubmissionCode = useCallback((subCode: string, subLang: string) => {
     setLanguage(subLang);
     setCode(subCode);
-    localStorage.setItem(getDraftKey(currentProblemId, subLang), subCode);
-    localStorage.setItem(getLangKey(currentProblemId), subLang);
+    safeStorageSet(getDraftKey(currentProblemId, subLang), subCode);
+    safeStorageSet(getLangKey(currentProblemId), subLang);
     if (currentProblemId) {
       api.saveCodeDraft(currentProblemId, subLang, subCode).catch(() => {});
     }
-  };
+  }, [currentProblemId, getDraftKey, getLangKey]);
 
   // Trigger Run Code (PROD-102): Evaluates ONLY sample test cases. Zero database writes.
   const handleRun = async () => {
@@ -1107,8 +1214,12 @@ export const LeetCodeLayout: React.FC = () => {
     setHasRun(true);
     setSubmissionResult(null);
     try {
-      localStorage.setItem(getDraftKey(currentProblemId, language), code);
-      localStorage.setItem(getLangKey(currentProblemId), language);
+      safeStorageSet(getDraftKey(currentProblemId, language), code);
+      safeStorageSet(getLangKey(currentProblemId), language);
+      if (currentProblemId) {
+        pendingDraftRef.current = { problemId: currentProblemId, language, code };
+        flushPendingDraft(false);
+      }
       const response = await api.runCode(currentProblemId, language, code);
       setSubmissionResult(response);
     } catch (err) {
@@ -1142,8 +1253,12 @@ export const LeetCodeLayout: React.FC = () => {
     setHasRun(true);
     setSubmissionResult(null);
     try {
-      localStorage.setItem(getDraftKey(currentProblemId, language), code);
-      localStorage.setItem(getLangKey(currentProblemId), language);
+      safeStorageSet(getDraftKey(currentProblemId, language), code);
+      safeStorageSet(getLangKey(currentProblemId), language);
+      if (currentProblemId) {
+        pendingDraftRef.current = { problemId: currentProblemId, language, code };
+        flushPendingDraft(false);
+      }
       const response = await api.submitCode(currentProblemId, language, code);
       setSubmissionResult(response);
       await Promise.all([
@@ -1232,7 +1347,7 @@ export const LeetCodeLayout: React.FC = () => {
         onSubmit={handleSubmit}
         isRunning={isRunning}
         executionType={executionType}
-        onOpenMindsEye={() => problem && setMindsEyeProblem(problem)}
+        onOpenMindsEye={handleOpenMindsEye}
         onOpenProblemCatalog={() => setIsCatalogOpen(true)}
         onPrevProblem={handlePrevProblem}
         onNextProblem={handleNextProblem}
@@ -1308,12 +1423,17 @@ export const LeetCodeLayout: React.FC = () => {
               categories={algoCategories}
               selectedCategory={algoSelectedCategory}
               onSelectCategory={setAlgoSelectedCategory}
+              revisitOnly={algoRevisitOnly}
+              onToggleRevisitFilter={() => setAlgoRevisitOnly((prev) => !prev)}
+              revisitCount={problemsList.filter((p) => isRevisit(p.id)).length}
+              onToggleItemRevisit={toggleRevisit}
               items={filteredAlgoProblems.map((p) => ({
                 id: p.id,
                 title: p.title,
                 category: p.category,
                 difficulty: p.difficulty,
                 isSolved: userStats?.solvedProblemIds?.includes(p.id),
+                isRevisit: isRevisit(p.id),
                 documentId: p.documentId,
               }))}
               selectedItemId={currentProblemId}
@@ -1459,13 +1579,15 @@ export const LeetCodeLayout: React.FC = () => {
                     testCases={testCases}
                     userStats={userStats}
                     onRefreshSubmissions={refreshSubmissions}
-                    onOpenMindsEye={() => problem && setMindsEyeProblem(problem)}
+                    onOpenMindsEye={handleOpenMindsEye}
                     activeTab={leftTab}
                     onTabChange={setLeftTab}
                     onRestoreCode={handleRestoreSubmissionCode}
                     onSelectProblem={handleSelectProblem}
                     onRegenerateTestCases={handleOpenRegenerateModal}
                     isRegeneratingTestCases={isRegeneratingTestCases}
+                    isRevisit={isRevisit(problem?.id)}
+                    onToggleRevisit={problem?.id ? () => toggleRevisit(problem.id) : undefined}
                   />
                 </div>
 
@@ -1497,6 +1619,8 @@ export const LeetCodeLayout: React.FC = () => {
                       language={language}
                       setLanguage={handleLanguageChange}
                       onResetToStarter={handleResetToStarter}
+                      saveStatus={editorSaveStatus}
+                      problemTitle={problem?.title}
                     />
                   </div>
 

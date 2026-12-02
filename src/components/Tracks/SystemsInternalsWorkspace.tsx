@@ -51,6 +51,9 @@ import api, {
 } from '../../services/api';
 import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
 import { useAuth } from '../../context/AuthContext';
+import { safeStorageSet } from '../../utils/safeStorage';
+import { useRevisitTags } from '../../hooks/useRevisitTags';
+import RevisitButton from '../Common/RevisitButton';
 
 export interface SystemsChallenge {
   id: string;
@@ -107,16 +110,11 @@ const cleanLatexMath = (text: string): string => {
 const isGenericDummyTemplate = (codeStr: string | null | undefined, javaTmpl?: string): boolean => {
   if (!codeStr || !codeStr.trim()) return true;
   if (
-    /\bint\s+solve\s*\(\s*\)/.test(codeStr) ||
-    /\bfunction\s+solve\s*\(\s*\)/.test(codeStr) ||
-    /\bvar\s+solve\s*=\s*function/.test(codeStr)
+    (/\bint\s+solve\s*\(\s*\)/.test(codeStr) ||
+      /\bfunction\s+solve\s*\(\s*\)/.test(codeStr) ||
+      /\bvar\s+solve\s*=\s*function/.test(codeStr)) &&
+    (codeStr.includes('Write your solution here') || codeStr.includes('return 0;'))
   ) {
-    return true;
-  }
-  if (javaTmpl && javaTmpl.includes('class ') && !codeStr.includes('class ') && (codeStr.startsWith('var ') || codeStr.startsWith('function '))) {
-    return true;
-  }
-  if (codeStr.includes('storage structures')) {
     return true;
   }
   return false;
@@ -567,7 +565,13 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
   userStats: propUserStats,
 }) => {
   const [challenges, setChallenges] = useState<SystemsChallenge[]>([]);
-  const [selectedId, setSelectedId] = useState<string>('');
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('learning_systems_last_id') || '';
+    } catch {
+      return '';
+    }
+  });
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoadingProblems, setIsLoadingProblems] = useState<boolean>(true);
@@ -804,13 +808,54 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
     return challenges.filter((ch) => currentUserStats.solvedProblemIds.includes(ch.id)).length;
   }, [challenges, currentUserStats]);
 
-  // Debounced cloud draft timer
-  const debouncedDraftTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Debounced cloud draft timer & active request tracking
+  const debouncedDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDraftRef = useRef<{ challengeId: string; language: string; code: string } | null>(null);
+  const activeEditorRef = useRef<{ challengeId: string; language: string }>({ challengeId: selectedId, language });
+  const hasEditedCurrentRef = useRef<boolean>(false);
+  const [editorSaveStatus, setEditorSaveStatus] = useState<string>('Saved');
+
+  useEffect(() => {
+    activeEditorRef.current = { challengeId: currentChallenge?.id || '', language };
+  }, [currentChallenge?.id, language]);
+
+  const flushPendingDraft = useCallback((useKeepalive: boolean = false) => {
+    if (debouncedDraftTimerRef.current) {
+      clearTimeout(debouncedDraftTimerRef.current);
+      debouncedDraftTimerRef.current = null;
+    }
+    const pending = pendingDraftRef.current;
+    if (pending && pending.challengeId) {
+      pendingDraftRef.current = null;
+      api.saveCodeDraft(pending.challengeId, pending.language, pending.code, useKeepalive).then((saved) => {
+        if (!useKeepalive) {
+          setEditorSaveStatus(saved ? 'Saved' : 'Saved locally');
+        }
+      }).catch(() => {
+        if (!useKeepalive) {
+          setEditorSaveStatus('Saved locally');
+        }
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => flushPendingDraft(true);
+    window.addEventListener('pagehide', handleBeforeUnload);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('pagehide', handleBeforeUnload);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      flushPendingDraft(true);
+    };
+  }, [flushPendingDraft]);
 
   // Restore code from previous submission into editor
   const handleRestoreCode = (restoredCode: string, restoredLang?: string) => {
     const targetLang = restoredLang || language;
+    hasEditedCurrentRef.current = false;
     setCode(restoredCode);
+    setEditorSaveStatus('Saving...');
     if (restoredLang && restoredLang !== language) {
       handleLanguageChange(restoredLang);
     }
@@ -823,12 +868,14 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
-      api.saveCodeDraft(currentChallenge.id, targetLang, restoredCode).catch(() => {});
+      pendingDraftRef.current = { challengeId: currentChallenge.id, language: targetLang, code: restoredCode };
+      flushPendingDraft(false);
     }
   };
 
   // Sync editor code whenever currentChallenge or language changes
   useEffect(() => {
+    hasEditedCurrentRef.current = false;
     if (!currentChallenge) {
       setCode('');
       return;
@@ -848,6 +895,7 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
 
     if (savedDraft !== undefined && !isGenericDummyTemplate(savedDraft, javaCode)) {
       setCode(savedDraft);
+      setEditorSaveStatus('Saved');
       if (!memDraft) {
         setCodeDrafts((prev) => ({ ...prev, [draftKey]: savedDraft }));
       }
@@ -858,9 +906,17 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
       const currentLang = language;
 
       api.getCodeDraft(challengeId, currentLang).then((cloudDraft) => {
-        if (!isSubscribed) return;
+        if (
+          !isSubscribed ||
+          activeEditorRef.current.challengeId !== challengeId ||
+          activeEditorRef.current.language !== currentLang ||
+          hasEditedCurrentRef.current
+        ) {
+          return;
+        }
         if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
           setCode(cloudDraft.code);
+          setEditorSaveStatus('Saved');
           setCodeDrafts((prev) => ({ ...prev, [draftKey]: cloudDraft.code }));
           try {
             localStorage.setItem(getDraftKey(challengeId, currentLang), cloudDraft.code);
@@ -874,6 +930,7 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
         );
         if (subForLang && subForLang.code?.trim()) {
           setCode(subForLang.code);
+          setEditorSaveStatus('Saved');
           setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
           try {
             localStorage.setItem(getDraftKey(challengeId, currentLang), subForLang.code);
@@ -881,12 +938,13 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
         } else {
           const template = getAccurateSystemsStarterTemplate(currentChallenge, currentLang);
           setCode(template);
+          setEditorSaveStatus('Saved');
           if (template) {
             setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
           }
         }
       }).catch(() => {
-        if (!isSubscribed) return;
+        if (!isSubscribed || hasEditedCurrentRef.current) return;
         const subForLang = submissions.find(
           (s) => s.language?.toLowerCase() === currentLang.toLowerCase() && s.code?.trim()
         );
@@ -907,24 +965,25 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
 
   // Save drafts to memory, persistent localStorage, and cloud (debounced)
   const handleCodeChange = (newCode: string) => {
+    hasEditedCurrentRef.current = true;
     setCode(newCode);
     if (currentChallenge?.id) {
+      setEditorSaveStatus('Saving...');
       const draftKey = `${currentChallenge.id}:${language}`;
       setCodeDrafts((prev) => ({ ...prev, [draftKey]: newCode }));
-      try {
-        localStorage.setItem(getDraftKey(currentChallenge.id, language), newCode);
-        localStorage.setItem(getLangKey(currentChallenge.id), language);
-        localStorage.setItem(`learning_systems_code_${currentChallenge.id}_${language}`, newCode);
-      } catch (e) {
-        console.warn('LocalStorage save failed:', e);
+      safeStorageSet(getDraftKey(currentChallenge.id, language), newCode);
+      safeStorageSet(getLangKey(currentChallenge.id), language);
+      if (!user?.id) {
+        safeStorageSet(`learning_systems_code_${currentChallenge.id}_${language}`, newCode);
       }
 
+      pendingDraftRef.current = { challengeId: currentChallenge.id, language, code: newCode };
       if (debouncedDraftTimerRef.current) {
         clearTimeout(debouncedDraftTimerRef.current);
       }
       debouncedDraftTimerRef.current = setTimeout(() => {
-        api.saveCodeDraft(currentChallenge.id, language, newCode).catch(() => {});
-      }, 800);
+        flushPendingDraft(false);
+      }, 600);
     }
   };
 
@@ -933,33 +992,31 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
     if (currentChallenge && code && !isGenericDummyTemplate(code, currentChallenge.starterTemplates?.['Java'])) {
       const currentDraftKey = `${currentChallenge.id}:${language}`;
       setCodeDrafts((prev) => ({ ...prev, [currentDraftKey]: code }));
-      try {
-        localStorage.setItem(getDraftKey(currentChallenge.id, language), code);
-        localStorage.setItem(`learning_systems_code_${currentChallenge.id}_${language}`, code);
-      } catch (e) {
-        console.warn('LocalStorage save failed:', e);
+      safeStorageSet(getDraftKey(currentChallenge.id, language), code);
+      if (!user?.id) {
+        safeStorageSet(`learning_systems_code_${currentChallenge.id}_${language}`, code);
       }
-      api.saveCodeDraft(currentChallenge.id, language, code).catch(() => {});
+      pendingDraftRef.current = { challengeId: currentChallenge.id, language, code };
     }
+    flushPendingDraft(false);
 
+    hasEditedCurrentRef.current = false;
+    activeEditorRef.current = { challengeId: currentChallenge?.id || '', language: newLang };
     setLanguage(newLang);
-    try {
-      localStorage.setItem('learning_systems_lang', newLang);
-      if (currentChallenge) {
-        localStorage.setItem(getLangKey(currentChallenge.id), newLang);
-      }
-    } catch {
-      // ignore
+    safeStorageSet('learning_systems_lang', newLang);
+    if (currentChallenge) {
+      safeStorageSet(getLangKey(currentChallenge.id), newLang);
     }
 
     // 2. Load draft or accurate template for target language immediately!
     if (currentChallenge) {
-      const targetDraftKey = `${currentChallenge.id}:${newLang}`;
+      const targetChallengeId = currentChallenge.id;
+      const targetDraftKey = `${targetChallengeId}:${newLang}`;
       const memDraft = codeDrafts[targetDraftKey];
       let localDraft: string | null = null;
       try {
-        localDraft = localStorage.getItem(getDraftKey(currentChallenge.id, newLang))
-          || localStorage.getItem(`learning_systems_code_${currentChallenge.id}_${newLang}`);
+        localDraft = localStorage.getItem(getDraftKey(targetChallengeId, newLang))
+          || localStorage.getItem(`learning_systems_code_${targetChallengeId}_${newLang}`);
       } catch {}
 
       const existing = (memDraft && memDraft.trim()) ? memDraft : (localDraft && localDraft.trim() ? localDraft : undefined);
@@ -967,20 +1024,30 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
 
       if (existing !== undefined && !isGenericDummyTemplate(existing, javaCode)) {
         setCode(existing);
+        setEditorSaveStatus('Saved');
       } else {
         // Query cloud draft for new language
-        api.getCodeDraft(currentChallenge.id, newLang).then((cloudDraft) => {
+        api.getCodeDraft(targetChallengeId, newLang).then((cloudDraft) => {
+          if (
+            activeEditorRef.current.challengeId !== targetChallengeId ||
+            activeEditorRef.current.language !== newLang ||
+            hasEditedCurrentRef.current
+          ) {
+            return;
+          }
           if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
             setCode(cloudDraft.code);
+            setEditorSaveStatus('Saved');
             setCodeDrafts((prev) => ({ ...prev, [targetDraftKey]: cloudDraft.code }));
             try {
-              localStorage.setItem(getDraftKey(currentChallenge.id, newLang), cloudDraft.code);
+              localStorage.setItem(getDraftKey(targetChallengeId, newLang), cloudDraft.code);
             } catch {}
           }
         }).catch(() => {});
 
         const template = getAccurateSystemsStarterTemplate(currentChallenge, newLang);
         setCode(template);
+        setEditorSaveStatus('Saved');
         if (template) {
           setCodeDrafts((prev) => ({ ...prev, [targetDraftKey]: template }));
         }
@@ -990,19 +1057,30 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
 
   const handleResetToStarter = () => {
     if (!currentChallenge) return;
-    if (window.confirm(`Reset ${currentChallenge.title} to default ${language} starter template?`)) {
-      const template = getAccurateSystemsStarterTemplate(currentChallenge, language);
-      setCode(template);
-      const draftKey = `${currentChallenge.id}:${language}`;
-      setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
-      try {
-        localStorage.removeItem(getDraftKey(currentChallenge.id, language));
-        localStorage.removeItem(`learning_systems_code_${currentChallenge.id}_${language}`);
-      } catch (e) {
-        console.warn('LocalStorage cleanup failed:', e);
-      }
-      api.deleteCodeDraft(currentChallenge.id, language).catch(() => {});
+    if (debouncedDraftTimerRef.current) {
+      clearTimeout(debouncedDraftTimerRef.current);
+      debouncedDraftTimerRef.current = null;
     }
+    if (
+      pendingDraftRef.current &&
+      pendingDraftRef.current.challengeId === currentChallenge.id &&
+      pendingDraftRef.current.language === language
+    ) {
+      pendingDraftRef.current = null;
+    }
+    hasEditedCurrentRef.current = false;
+    const template = getAccurateSystemsStarterTemplate(currentChallenge, language);
+    setCode(template);
+    setEditorSaveStatus('Reset');
+    const draftKey = `${currentChallenge.id}:${language}`;
+    setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
+    try {
+      localStorage.removeItem(getDraftKey(currentChallenge.id, language));
+      localStorage.removeItem(`learning_systems_code_${currentChallenge.id}_${language}`);
+    } catch (e) {
+      console.warn('LocalStorage cleanup failed:', e);
+    }
+    api.deleteCodeDraft(currentChallenge.id, language).catch(() => {});
   };
 
   // 2. Concurrency Test Execution (Run Code - Sample Tests)
@@ -1130,6 +1208,8 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
     }
   }, [categories, selectedCategory]);
 
+  const { isRevisit, toggleRevisit, revisitOnly, setRevisitOnly } = useRevisitTags();
+
   const activeResult = lastAction === 'submit' ? submissionResult : runResult;
 
   return (
@@ -1168,16 +1248,27 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
         categories={categories}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
+        revisitOnly={revisitOnly}
+        onToggleRevisitFilter={() => setRevisitOnly((prev) => !prev)}
+        revisitCount={challenges.filter((ch) => isRevisit(ch.id)).length}
+        onToggleItemRevisit={toggleRevisit}
         items={filteredChallenges.map((ch) => ({
           id: ch.id,
           title: ch.title,
           category: ch.category,
           difficulty: ch.difficulty,
           isSolved: currentUserStats?.solvedProblemIds?.includes(ch.id),
+          isRevisit: isRevisit(ch.id),
           documentId: ch.documentId,
         }))}
         selectedItemId={selectedId}
-        onSelectItem={setSelectedId}
+        onSelectItem={(id) => {
+          flushPendingDraft(false);
+          setSelectedId(id);
+          try {
+            localStorage.setItem('learning_systems_last_id', id);
+          } catch {}
+        }}
         isLoading={isLoadingProblems}
         loadingMessage="Loading Systems track..."
         emptyMessage={
@@ -1307,7 +1398,7 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
             {specTab === 'spec' && (
               <>
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', flexWrap: 'wrap' }}>
                     <span style={{ fontSize: '10px', fontWeight: 700, color: '#191919', backgroundColor: '#F7F6F5', border: '1px solid #E3E1DE', padding: '2px 6px', borderRadius: '4px' }}>
                       {currentChallenge.category}
                     </span>
@@ -1319,6 +1410,10 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
                         <Sparkles size={10} color="#000000" /> Synthesized from OS Textbook
                       </span>
                     )}
+                    <RevisitButton
+                      isRevisit={isRevisit(currentChallenge.id)}
+                      onToggle={() => toggleRevisit(currentChallenge.id)}
+                    />
                   </div>
 
                   <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: 0, letterSpacing: '-0.3px' }}>
@@ -1717,6 +1812,8 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
               language={language}
               setLanguage={handleLanguageChange}
               onResetToStarter={handleResetToStarter}
+              saveStatus={editorSaveStatus}
+              problemTitle={currentChallenge?.title}
             />
           </div>
 
