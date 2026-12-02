@@ -48,8 +48,8 @@ import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
 import { useAuth } from '../../context/AuthContext';
 import { safeStorageSet } from '../../utils/safeStorage';
 import DeleteDocumentModal from '../Modal/DeleteDocumentModal';
-import { useRevisitTags } from '../../hooks/useRevisitTags';
-import RevisitButton from '../Common/RevisitButton';
+import { useProblemTags } from '../../hooks/useProblemTags';
+import ProblemTagBar from '../Common/ProblemTagBar';
 import api, {
   ProblemDto,
   RunCodeResponseDto,
@@ -245,7 +245,17 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   // LLD Code Editor & Execution State
   const { user } = useAuth();
   const userPrefix = user?.id || 'guest';
-  const { isRevisit, toggleRevisit, revisitOnly, setRevisitOnly } = useRevisitTags();
+  const {
+    availableTags,
+    selectedTagFilter,
+    setSelectedTagFilter,
+    getTagsForProblem,
+    toggleTag,
+    setProblemTag,
+    deleteTagGlobally,
+    isRevisit,
+    toggleRevisit,
+  } = useProblemTags();
 
   const getDraftKey = useCallback(
     (bpId: string, lang: string) => `learning_sysdesign_code_${userPrefix}_${bpId}_${lang}`,
@@ -1126,8 +1136,9 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
         categories={categories}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
-        revisitOnly={revisitOnly}
-        onToggleRevisitFilter={() => setRevisitOnly((prev) => !prev)}
+        selectedTagFilter={selectedTagFilter}
+        onSelectTagFilter={setSelectedTagFilter}
+        availableTags={availableTags}
         revisitCount={blueprints.filter((b) => isRevisit(b.id)).length}
         onToggleItemRevisit={toggleRevisit}
         items={filteredBlueprints.map((b) => ({
@@ -1139,6 +1150,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
           metaBadge: `Scale: ${b.scale}`,
           isSolved: propUserStats?.solvedProblems?.includes(b.id),
           isRevisit: isRevisit(b.id),
+          tags: getTagsForProblem(b.id),
         }))}
         selectedItemId={selectedBlueprint?.id || ''}
         onSelectItem={(id) => {
@@ -1295,10 +1307,13 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingRight: '8px' }}>
-                  <RevisitButton
-                    isRevisit={isRevisit(selectedBlueprint.id)}
-                    onToggle={() => toggleRevisit(selectedBlueprint.id)}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingRight: '8px', flexWrap: 'wrap' }}>
+                  <ProblemTagBar
+                    appliedTags={getTagsForProblem(selectedBlueprint.id)}
+                    availableTags={availableTags}
+                    onToggleTag={(tag) => toggleTag(selectedBlueprint.id, tag)}
+                    onAddTag={(tag) => setProblemTag(selectedBlueprint.id, tag, true)}
+                    onDeleteTagGlobally={deleteTagGlobally}
                   />
                   <span
                     style={{

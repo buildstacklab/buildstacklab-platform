@@ -55,6 +55,36 @@ public class ProblemController {
     }
 
     /**
+     * Per-user System & Custom Problem Tag Endpoints (Persisted in SQL DB & Backblaze B2 Cloud)
+     */
+    @GetMapping("/tags")
+    public ResponseEntity<Map<String, Object>> getAllUserTags() {
+        return ResponseEntity.ok(userProblemTagService.getAllUserTags());
+    }
+
+    @PutMapping("/{id}/tags")
+    public ResponseEntity<Map<String, Object>> setProblemTag(
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body) {
+        String tag = body != null && body.get("tag") != null ? body.get("tag").toString() : "";
+        boolean enabled = body == null || !body.containsKey("enabled") || Boolean.TRUE.equals(body.get("enabled"));
+        return ResponseEntity.ok(userProblemTagService.setTag(id, tag, enabled));
+    }
+
+    @PostMapping("/{id}/tags/toggle")
+    public ResponseEntity<Map<String, Object>> toggleProblemTag(
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body) {
+        String tag = body != null && body.get("tag") != null ? body.get("tag").toString() : "";
+        return ResponseEntity.ok(userProblemTagService.toggleTag(id, tag));
+    }
+
+    @DeleteMapping("/tags")
+    public ResponseEntity<Map<String, Object>> deleteUserTagGlobally(@RequestParam String tag) {
+        return ResponseEntity.ok(userProblemTagService.deleteUserTagGlobally(tag));
+    }
+
+    /**
      * Per-user Revisit Tag Endpoints (Persisted in SQL DB & Backblaze B2 Cloud)
      */
     @GetMapping("/revisit")

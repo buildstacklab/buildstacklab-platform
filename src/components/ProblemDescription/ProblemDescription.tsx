@@ -30,7 +30,7 @@ import api, { ProblemDto, SubmissionRecordDto, TestCaseDto, UserStatsDto } from 
 import { GameIntuitionView } from './GameIntuitionView';
 import { ProblemWhiteboard } from './ProblemWhiteboard';
 import { ProblemIllustrationsCatalog } from './ProblemIllustrationsCatalog';
-import RevisitButton from '../Common/RevisitButton';
+import ProblemTagBar from '../Common/ProblemTagBar';
 
 interface ProblemDescriptionProps {
   problem?: ProblemDto | null;
@@ -46,8 +46,11 @@ interface ProblemDescriptionProps {
   onSelectProblem?: (problemId: string) => void;
   onRegenerateTestCases?: () => void;
   isRegeneratingTestCases?: boolean;
-  isRevisit?: boolean;
-  onToggleRevisit?: () => void;
+  appliedTags?: string[];
+  availableTags?: string[];
+  onToggleTag?: (tag: string) => void;
+  onAddTag?: (tag: string) => void;
+  onDeleteTagGlobally?: (tag: string) => void;
 }
 
 export const ProblemDescription: React.FC<ProblemDescriptionProps> = React.memo(({
@@ -64,8 +67,11 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = React.memo(
   onSelectProblem,
   onRegenerateTestCases,
   isRegeneratingTestCases = false,
-  isRevisit = false,
-  onToggleRevisit,
+  appliedTags = [],
+  availableTags = [],
+  onToggleTag,
+  onAddTag,
+  onDeleteTagGlobally,
 }) => {
   const [internalTab, setInternalTab] = useState<'description' | 'whiteboard' | 'illustrations' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
   const [isWhiteboardFloating, setIsWhiteboardFloating] = useState<boolean>(false);
@@ -982,8 +988,14 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = React.memo(
                 </button>
               )}
 
-              {onToggleRevisit && problem && (
-                <RevisitButton isRevisit={isRevisit} onToggle={onToggleRevisit} />
+              {onToggleTag && onAddTag && problem && (
+                <ProblemTagBar
+                  appliedTags={appliedTags}
+                  availableTags={availableTags}
+                  onToggleTag={onToggleTag}
+                  onAddTag={onAddTag}
+                  onDeleteTagGlobally={onDeleteTagGlobally}
+                />
               )}
 
               <button

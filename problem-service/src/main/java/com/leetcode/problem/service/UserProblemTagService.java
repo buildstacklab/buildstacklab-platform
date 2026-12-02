@@ -14,30 +14,27 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
- * Persists per-user problem tags (such as REVISIT) in the SQL database
- * and mirrors snapshots to Backblaze B2 cloud storage for multi-device durability.
+ * Persists unlimited per-user system and custom problem tags (e.g. REVISIT, IMPORTANT, or any user label)
+ * in the SQL database and mirrors snapshots to Backblaze B2 cloud storage for multi-device durability.
  */
 @Service
 @Transactional
 public class UserProblemTagService {
 
     public static final String TAG_REVISIT = "REVISIT";
+    public static final List<String> SYSTEM_TAGS = List.of("REVISIT", "IMPORTANT", "TRICKY", "INTERVIEW");
+    private static final int MAX_TAG_LENGTH = 32;
     private static final Logger log = LoggerFactory.getLogger(UserProblemTagService.class);
 
     private final UserProblemTagRepository tagRepository;
     private final CloudStorageService cloudStorageService;
     private final ObjectMapper objectMapper;
-    // Prevents deliberate untag-all from re-hydrating stale B2 snapshots
     private final Set<String> cloudCheckedUsers = ConcurrentHashMap.newKeySet();
 
     public UserProblemTagService(
@@ -57,17 +54,13 @@ public class UserProblemTagService {
         CompletableFuture.runAsync(() -> {
             try {
                 List<UserProblemTag> all = tagRepository.findAll();
-                Map<String, List<String>> byUser = all.stream()
-                        .filter(t -> TAG_REVISIT.equals(t.getTag()))
-                        .collect(Collectors.groupingBy(
-                                UserProblemTag::getUserId,
-                                Collectors.mapping(UserProblemTag::getProblemId, Collectors.toList())
-                        ));
-                for (Map.Entry<String, List<String>> entry : byUser.entrySet()) {
-                    uploadRevisitSnapshot(entry.getKey(), entry.getValue());
+                Map<String, List<UserProblemTag>> byUser = all.stream()
+                        .collect(Collectors.groupingBy(UserProblemTag::getUserId));
+                for (Map.Entry<String, List<UserProblemTag>> entry : byUser.entrySet()) {
+                    uploadUserSnapshots(entry.getKey(), buildTagsByProblem(entry.getValue()));
                 }
                 if (!byUser.isEmpty()) {
-                    log.info("UserProblemTagService: Synced REVISIT tag snapshots for {} users to B2 cloud", byUser.size());
+                    log.info("UserProblemTagService: Synced tag snapshots for {} users to B2 cloud", byUser.size());
                 }
             } catch (Exception e) {
                 log.warn("UserProblemTagService: Background B2 sync error: {}", e.getMessage());
@@ -75,111 +68,261 @@ public class UserProblemTagService {
         });
     }
 
-    public List<String> getRevisitProblemIds() {
-        String userId = SecurityUtils.getCurrentUserId();
-        List<String> ids = tagRepository.findByUserIdAndTagOrderByCreatedAtDesc(userId, TAG_REVISIT)
-                .stream()
-                .map(UserProblemTag::getProblemId)
-                .collect(Collectors.toList());
+    public static String normalizeTag(String raw) {
+        if (raw == null) return "";
+        String cleaned = raw.replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll(" +", " ")
+                .trim();
+        if (cleaned.isEmpty()) return "";
+        if (cleaned.length() > MAX_TAG_LENGTH) {
+            cleaned = cleaned.substring(0, MAX_TAG_LENGTH).trim();
+        }
+        for (String sys : SYSTEM_TAGS) {
+            if (sys.equalsIgnoreCase(cleaned)) {
+                return sys;
+            }
+        }
+        return cleaned;
+    }
 
-        if (!ids.isEmpty() || !cloudCheckedUsers.add(userId)) {
-            return ids;
+    public Map<String, Object> getAllUserTags() {
+        String userId = SecurityUtils.getCurrentUserId();
+        List<UserProblemTag> rows = ensureHydratedRows(userId);
+        return buildTagSummaryPayload(rows);
+    }
+
+    public Map<String, Object> setTag(String problemId, String rawTag, boolean enabled) {
+        String userId = SecurityUtils.getCurrentUserId();
+        cloudCheckedUsers.add(userId);
+
+        String tag = normalizeTag(rawTag);
+        if (tag.isEmpty()) {
+            throw new IllegalArgumentException("Tag name cannot be empty.");
         }
 
-        // One-time cloud disaster recovery per boot when DB has no rows yet for this user
+        // Reuse existing casing if this user already applied the same tag case-insensitively on any problem
+        if (enabled && !SYSTEM_TAGS.contains(tag)) {
+            tag = findPreferredUserCasing(userId, tag);
+        }
+
+        if (enabled) {
+            if (tagRepository.findByUserIdAndProblemIdAndTagIgnoreCase(userId, problemId, tag).isEmpty()) {
+                try {
+                    tagRepository.saveAndFlush(new UserProblemTag(
+                            "tag_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16),
+                            userId,
+                            problemId,
+                            tag,
+                            Instant.now()
+                    ));
+                } catch (DataIntegrityViolationException ignored) {
+                    // Concurrent tag write already persisted the row
+                }
+            }
+        } else {
+            tagRepository.deleteByUserIdAndProblemIdAndTagIgnoreCase(userId, problemId, tag);
+        }
+
+        List<UserProblemTag> updatedRows = tagRepository.findByUserIdOrderByCreatedAtDesc(userId);
+        Map<String, List<String>> tagsByProblem = buildTagsByProblem(updatedRows);
+        mirrorSnapshotsAsync(userId, tagsByProblem);
+
+        Map<String, Object> payload = buildTagSummaryPayload(updatedRows);
+        payload.put("problemId", problemId);
+        payload.put("tag", tag);
+        payload.put("enabled", enabled);
+        return payload;
+    }
+
+    public Map<String, Object> toggleTag(String problemId, String rawTag) {
+        String userId = SecurityUtils.getCurrentUserId();
+        String tag = normalizeTag(rawTag);
+        if (tag.isEmpty()) {
+            throw new IllegalArgumentException("Tag name cannot be empty.");
+        }
+        boolean currentlyTagged = tagRepository
+                .findByUserIdAndProblemIdAndTagIgnoreCase(userId, problemId, tag)
+                .isPresent();
+        return setTag(problemId, tag, !currentlyTagged);
+    }
+
+    public Map<String, Object> deleteUserTagGlobally(String rawTag) {
+        String userId = SecurityUtils.getCurrentUserId();
+        cloudCheckedUsers.add(userId);
+
+        String tag = normalizeTag(rawTag);
+        if (!tag.isEmpty()) {
+            tagRepository.deleteByUserIdAndTagIgnoreCase(userId, tag);
+        }
+
+        List<UserProblemTag> updatedRows = tagRepository.findByUserIdOrderByCreatedAtDesc(userId);
+        Map<String, List<String>> tagsByProblem = buildTagsByProblem(updatedRows);
+        mirrorSnapshotsAsync(userId, tagsByProblem);
+
+        Map<String, Object> payload = buildTagSummaryPayload(updatedRows);
+        payload.put("deletedTag", tag);
+        return payload;
+    }
+
+    // Backward-compatible Revisit helpers
+    public List<String> getRevisitProblemIds() {
+        String userId = SecurityUtils.getCurrentUserId();
+        return ensureHydratedRows(userId).stream()
+                .filter(t -> TAG_REVISIT.equalsIgnoreCase(t.getTag()))
+                .map(UserProblemTag::getProblemId)
+                .collect(Collectors.toList());
+    }
+
+    public Map<String, Object> setRevisit(String problemId, boolean revisit) {
+        Map<String, Object> tagResult = setTag(problemId, TAG_REVISIT, revisit);
+        @SuppressWarnings("unchecked")
+        Map<String, List<String>> map = (Map<String, List<String>>) tagResult.get("tagsByProblem");
+        List<String> revisitIds = map.entrySet().stream()
+                .filter(e -> e.getValue().stream().anyMatch(TAG_REVISIT::equalsIgnoreCase))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toList());
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("problemId", problemId);
+        result.put("revisit", revisit);
+        result.put("revisitProblemIds", revisitIds);
+        return result;
+    }
+
+    public Map<String, Object> toggleRevisit(String problemId) {
+        String userId = SecurityUtils.getCurrentUserId();
+        boolean currentlyTagged = tagRepository
+                .findByUserIdAndProblemIdAndTagIgnoreCase(userId, problemId, TAG_REVISIT)
+                .isPresent();
+        return setRevisit(problemId, !currentlyTagged);
+    }
+
+    private String findPreferredUserCasing(String userId, String normalizedTag) {
+        return tagRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(UserProblemTag::getTag)
+                .filter(existing -> existing.equalsIgnoreCase(normalizedTag))
+                .findFirst()
+                .orElse(normalizedTag);
+    }
+
+    private List<UserProblemTag> ensureHydratedRows(String userId) {
+        List<UserProblemTag> rows = tagRepository.findByUserIdOrderByCreatedAtDesc(userId);
+        if (!rows.isEmpty() || !cloudCheckedUsers.add(userId)) {
+            return rows;
+        }
+
         if (cloudStorageService != null && cloudStorageService.isConfigured()) {
             try {
-                byte[] bytes = cloudStorageService.downloadFile(cloudKeyForUser(userId));
-                if (bytes != null && bytes.length > 0) {
-                    List<String> restored = objectMapper.readValue(bytes, new TypeReference<List<String>>() {});
+                byte[] allBytes = cloudStorageService.downloadFile(allTagsCloudKey(userId));
+                if (allBytes != null && allBytes.length > 0) {
+                    Map<String, List<String>> restoredMap = objectMapper.readValue(
+                            allBytes, new TypeReference<Map<String, List<String>>>() {});
+                    if (restoredMap != null && !restoredMap.isEmpty()) {
+                        for (Map.Entry<String, List<String>> entry : restoredMap.entrySet()) {
+                            String probId = entry.getKey();
+                            if (probId == null || probId.isBlank() || entry.getValue() == null) continue;
+                            for (String rawTag : entry.getValue()) {
+                                String tag = normalizeTag(rawTag);
+                                if (!tag.isEmpty() && tagRepository
+                                        .findByUserIdAndProblemIdAndTagIgnoreCase(userId, probId, tag)
+                                        .isEmpty()) {
+                                    tagRepository.save(new UserProblemTag(
+                                            "tag_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16),
+                                            userId,
+                                            probId,
+                                            tag,
+                                            Instant.now()
+                                    ));
+                                }
+                            }
+                        }
+                        log.info("UserProblemTagService: Restored tag map for user {} from B2 cloud", userId);
+                        return tagRepository.findByUserIdOrderByCreatedAtDesc(userId);
+                    }
+                }
+
+                // Legacy single revisit snapshot fallback
+                byte[] revisitBytes = cloudStorageService.downloadFile(revisitCloudKey(userId));
+                if (revisitBytes != null && revisitBytes.length > 0) {
+                    List<String> restored = objectMapper.readValue(revisitBytes, new TypeReference<List<String>>() {});
                     if (restored != null && !restored.isEmpty()) {
-                        for (String problemId : restored) {
-                            if (problemId != null && !problemId.isBlank()
-                                    && tagRepository.findByUserIdAndProblemIdAndTag(userId, problemId, TAG_REVISIT).isEmpty()) {
+                        for (String probId : restored) {
+                            if (probId != null && !probId.isBlank() && tagRepository
+                                    .findByUserIdAndProblemIdAndTagIgnoreCase(userId, probId, TAG_REVISIT)
+                                    .isEmpty()) {
                                 tagRepository.save(new UserProblemTag(
                                         "tag_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16),
                                         userId,
-                                        problemId,
+                                        probId,
                                         TAG_REVISIT,
                                         Instant.now()
                                 ));
                             }
                         }
-                        log.info("UserProblemTagService: Restored {} REVISIT tags for user {} from B2 cloud", restored.size(), userId);
-                        return restored;
+                        return tagRepository.findByUserIdOrderByCreatedAtDesc(userId);
                     }
                 }
             } catch (Exception e) {
                 log.warn("UserProblemTagService: Failed checking B2 cloud backup for user {}: {}", userId, e.getMessage());
             }
         }
-
-        return ids;
+        return rows;
     }
 
-    public Map<String, Object> setRevisit(String problemId, boolean revisit) {
-        String userId = SecurityUtils.getCurrentUserId();
-        cloudCheckedUsers.add(userId);
-        if (revisit) {
-            if (tagRepository.findByUserIdAndProblemIdAndTag(userId, problemId, TAG_REVISIT).isEmpty()) {
-                try {
-                    tagRepository.saveAndFlush(new UserProblemTag(
-                            "tag_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16),
-                            userId,
-                            problemId,
-                            TAG_REVISIT,
-                            Instant.now()
-                    ));
-                } catch (DataIntegrityViolationException ignored) {
-                    // Concurrent tag request already persisted the row
-                }
+    private Map<String, List<String>> buildTagsByProblem(List<UserProblemTag> rows) {
+        Map<String, List<String>> map = new LinkedHashMap<>();
+        for (UserProblemTag row : rows) {
+            map.computeIfAbsent(row.getProblemId(), k -> new ArrayList<>());
+            List<String> list = map.get(row.getProblemId());
+            if (list.stream().noneMatch(t -> t.equalsIgnoreCase(row.getTag()))) {
+                list.add(row.getTag());
             }
-        } else {
-            tagRepository.deleteByUserIdAndProblemIdAndTag(userId, problemId, TAG_REVISIT);
         }
-
-        List<String> updatedIds = tagRepository.findByUserIdAndTagOrderByCreatedAtDesc(userId, TAG_REVISIT)
-                .stream()
-                .map(UserProblemTag::getProblemId)
-                .collect(Collectors.toList());
-
-        mirrorSnapshotAsync(userId, updatedIds);
-
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("problemId", problemId);
-        result.put("revisit", revisit);
-        result.put("revisitProblemIds", updatedIds);
-        return result;
+        return map;
     }
 
-    public Map<String, Object> toggleRevisit(String problemId) {
-        String userId = SecurityUtils.getCurrentUserId();
-        boolean currentlyTagged = tagRepository.findByUserIdAndProblemIdAndTag(userId, problemId, TAG_REVISIT).isPresent();
-        return setRevisit(problemId, !currentlyTagged);
+    private Map<String, Object> buildTagSummaryPayload(List<UserProblemTag> rows) {
+        Map<String, List<String>> tagsByProblem = buildTagsByProblem(rows);
+        LinkedHashSet<String> available = new LinkedHashSet<>(SYSTEM_TAGS);
+        for (UserProblemTag row : rows) {
+            available.add(row.getTag());
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("tagsByProblem", tagsByProblem);
+        payload.put("availableTags", new ArrayList<>(available));
+        return payload;
     }
 
-    public Set<String> getRevisitIdSet() {
-        return Set.copyOf(getRevisitProblemIds());
+    private String allTagsCloudKey(String userId) {
+        return "user_tags/" + userId + "/all_tags.json";
     }
 
-    private String cloudKeyForUser(String userId) {
+    private String revisitCloudKey(String userId) {
         return "user_tags/" + userId + "/revisit.json";
     }
 
-    private void mirrorSnapshotAsync(String userId, List<String> problemIds) {
+    private void mirrorSnapshotsAsync(String userId, Map<String, List<String>> tagsByProblem) {
         if (cloudStorageService == null || !cloudStorageService.isConfigured()) {
             return;
         }
-        final List<String> snapshot = List.copyOf(problemIds);
-        CompletableFuture.runAsync(() -> uploadRevisitSnapshot(userId, snapshot));
+        final Map<String, List<String>> snapshot = new LinkedHashMap<>();
+        tagsByProblem.forEach((k, v) -> snapshot.put(k, List.copyOf(v)));
+        CompletableFuture.runAsync(() -> uploadUserSnapshots(userId, snapshot));
     }
 
-    private void uploadRevisitSnapshot(String userId, List<String> problemIds) {
+    private void uploadUserSnapshots(String userId, Map<String, List<String>> tagsByProblem) {
         try {
-            byte[] jsonBytes = objectMapper.writeValueAsString(problemIds).getBytes(StandardCharsets.UTF_8);
-            cloudStorageService.uploadFile(cloudKeyForUser(userId), jsonBytes, "application/json");
+            byte[] allJson = objectMapper.writeValueAsString(tagsByProblem).getBytes(StandardCharsets.UTF_8);
+            cloudStorageService.uploadFile(allTagsCloudKey(userId), allJson, "application/json");
+
+            List<String> revisitIds = tagsByProblem.entrySet().stream()
+                    .filter(e -> e.getValue().stream().anyMatch(TAG_REVISIT::equalsIgnoreCase))
+                    .map(Map.Entry::getKey)
+                    .collect(Collectors.toList());
+            byte[] revisitJson = objectMapper.writeValueAsString(revisitIds).getBytes(StandardCharsets.UTF_8);
+            cloudStorageService.uploadFile(revisitCloudKey(userId), revisitJson, "application/json");
         } catch (Exception e) {
-            log.warn("UserProblemTagService: Failed mirroring REVISIT snapshot to B2 cloud for user {}: {}", userId, e.getMessage());
+            log.warn("UserProblemTagService: Failed mirroring tag snapshots to B2 cloud for user {}: {}", userId, e.getMessage());
         }
     }
 }

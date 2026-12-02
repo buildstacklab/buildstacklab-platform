@@ -39,7 +39,7 @@ import api, {
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { safeStorageSet, evictWhiteboardCaches } from '../utils/safeStorage';
-import { useRevisitTags } from '../hooks/useRevisitTags';
+import { useProblemTags } from '../hooks/useProblemTags';
 
 // Stale / mismatched template detector that prevents cross-problem code leakage without ever wiping real user code
 const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: ProblemDto | null, lang?: string): boolean => {
@@ -654,11 +654,16 @@ export const LeetCodeLayout: React.FC = () => {
   }, [problemsList, userStats]);
 
   const {
+    availableTags,
+    selectedTagFilter: algoTagFilter,
+    setSelectedTagFilter: setAlgoTagFilter,
+    getTagsForProblem,
+    toggleTag,
+    setProblemTag,
+    deleteTagGlobally,
     isRevisit,
     toggleRevisit,
-    revisitOnly: algoRevisitOnly,
-    setRevisitOnly: setAlgoRevisitOnly,
-  } = useRevisitTags();
+  } = useProblemTags();
 
   // Fetch aggregated user stats (PROD-202)
   const fetchUserStats = useCallback(async () => {
@@ -1423,8 +1428,9 @@ export const LeetCodeLayout: React.FC = () => {
               categories={algoCategories}
               selectedCategory={algoSelectedCategory}
               onSelectCategory={setAlgoSelectedCategory}
-              revisitOnly={algoRevisitOnly}
-              onToggleRevisitFilter={() => setAlgoRevisitOnly((prev) => !prev)}
+              selectedTagFilter={algoTagFilter}
+              onSelectTagFilter={setAlgoTagFilter}
+              availableTags={availableTags}
               revisitCount={problemsList.filter((p) => isRevisit(p.id)).length}
               onToggleItemRevisit={toggleRevisit}
               items={filteredAlgoProblems.map((p) => ({
@@ -1434,6 +1440,7 @@ export const LeetCodeLayout: React.FC = () => {
                 difficulty: p.difficulty,
                 isSolved: userStats?.solvedProblemIds?.includes(p.id),
                 isRevisit: isRevisit(p.id),
+                tags: getTagsForProblem(p.id),
                 documentId: p.documentId,
               }))}
               selectedItemId={currentProblemId}
@@ -1586,8 +1593,11 @@ export const LeetCodeLayout: React.FC = () => {
                     onSelectProblem={handleSelectProblem}
                     onRegenerateTestCases={handleOpenRegenerateModal}
                     isRegeneratingTestCases={isRegeneratingTestCases}
-                    isRevisit={isRevisit(problem?.id)}
-                    onToggleRevisit={problem?.id ? () => toggleRevisit(problem.id) : undefined}
+                    appliedTags={getTagsForProblem(problem?.id)}
+                    availableTags={availableTags}
+                    onToggleTag={problem?.id ? (tag) => toggleTag(problem.id, tag) : undefined}
+                    onAddTag={problem?.id ? (tag) => setProblemTag(problem.id, tag, true) : undefined}
+                    onDeleteTagGlobally={deleteTagGlobally}
                   />
                 </div>
 

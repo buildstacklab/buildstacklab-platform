@@ -765,6 +765,65 @@ export const api = {
     }
   },
 
+  // Per-user System & Custom Problem Tags (Persisted in SQL DB & Backblaze B2 Cloud)
+  getUserProblemTags: async (): Promise<{
+    tagsByProblem: Record<string, string[]>;
+    availableTags: string[];
+  } | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/tags`, {
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  setProblemTag: async (
+    problemId: string,
+    tag: string,
+    enabled: boolean
+  ): Promise<{
+    problemId: string;
+    tag: string;
+    enabled: boolean;
+    tagsByProblem: Record<string, string[]>;
+    availableTags: string[];
+  } | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${encodeURIComponent(problemId)}/tags`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ tag, enabled }),
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  deleteUserTagGlobally: async (
+    tag: string
+  ): Promise<{
+    deletedTag: string;
+    tagsByProblem: Record<string, string[]>;
+    availableTags: string[];
+  } | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/tags?tag=${encodeURIComponent(tag)}`, {
+        method: 'DELETE',
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
   // Per-user Revisit Tagging (Persisted in SQL DB & Backblaze B2 Cloud)
   getRevisitProblemIds: async (): Promise<string[]> => {
     try {

@@ -52,8 +52,8 @@ import api, {
 import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
 import { useAuth } from '../../context/AuthContext';
 import { safeStorageSet } from '../../utils/safeStorage';
-import { useRevisitTags } from '../../hooks/useRevisitTags';
-import RevisitButton from '../Common/RevisitButton';
+import { useProblemTags } from '../../hooks/useProblemTags';
+import ProblemTagBar from '../Common/ProblemTagBar';
 
 export interface SystemsChallenge {
   id: string;
@@ -1208,7 +1208,17 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
     }
   }, [categories, selectedCategory]);
 
-  const { isRevisit, toggleRevisit, revisitOnly, setRevisitOnly } = useRevisitTags();
+  const {
+    availableTags,
+    selectedTagFilter,
+    setSelectedTagFilter,
+    getTagsForProblem,
+    toggleTag,
+    setProblemTag,
+    deleteTagGlobally,
+    isRevisit,
+    toggleRevisit,
+  } = useProblemTags();
 
   const activeResult = lastAction === 'submit' ? submissionResult : runResult;
 
@@ -1248,8 +1258,9 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
         categories={categories}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
-        revisitOnly={revisitOnly}
-        onToggleRevisitFilter={() => setRevisitOnly((prev) => !prev)}
+        selectedTagFilter={selectedTagFilter}
+        onSelectTagFilter={setSelectedTagFilter}
+        availableTags={availableTags}
         revisitCount={challenges.filter((ch) => isRevisit(ch.id)).length}
         onToggleItemRevisit={toggleRevisit}
         items={filteredChallenges.map((ch) => ({
@@ -1259,6 +1270,7 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
           difficulty: ch.difficulty,
           isSolved: currentUserStats?.solvedProblemIds?.includes(ch.id),
           isRevisit: isRevisit(ch.id),
+          tags: getTagsForProblem(ch.id),
           documentId: ch.documentId,
         }))}
         selectedItemId={selectedId}
@@ -1410,9 +1422,12 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
                         <Sparkles size={10} color="#000000" /> Synthesized from OS Textbook
                       </span>
                     )}
-                    <RevisitButton
-                      isRevisit={isRevisit(currentChallenge.id)}
-                      onToggle={() => toggleRevisit(currentChallenge.id)}
+                    <ProblemTagBar
+                      appliedTags={getTagsForProblem(currentChallenge.id)}
+                      availableTags={availableTags}
+                      onToggleTag={(tag) => toggleTag(currentChallenge.id, tag)}
+                      onAddTag={(tag) => setProblemTag(currentChallenge.id, tag, true)}
+                      onDeleteTagGlobally={deleteTagGlobally}
                     />
                   </div>
 

@@ -14,7 +14,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Bookmark,
+  Tag,
 } from 'lucide-react';
+import { formatTagLabel } from '../../hooks/useProblemTags';
 
 export interface TrackSidebarItem {
   id: string;
@@ -23,6 +25,7 @@ export interface TrackSidebarItem {
   difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | string;
   isSolved?: boolean;
   isRevisit?: boolean;
+  tags?: string[];
   metaBadge?: string;
   subtitle?: string;
   documentId?: string;
@@ -85,6 +88,9 @@ export interface TrackSidebarProps {
   categories?: string[];
   selectedCategory?: string;
   onSelectCategory?: (category: string) => void;
+  selectedTagFilter?: string | null;
+  onSelectTagFilter?: (tag: string | null) => void;
+  availableTags?: string[];
   revisitOnly?: boolean;
   onToggleRevisitFilter?: () => void;
   revisitCount?: number;
@@ -140,6 +146,9 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   categories = [],
   selectedCategory,
   onSelectCategory,
+  selectedTagFilter = null,
+  onSelectTagFilter,
+  availableTags = [],
   revisitOnly = false,
   onToggleRevisitFilter,
   revisitCount,
@@ -246,22 +255,60 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
     return `${matchedDocs.length} PDFs`;
   }, [documents, selectedDocIds]);
 
-  // Filter items by selected document(s) and Revisit tag
+  const activeTagFilter = selectedTagFilter || (revisitOnly ? 'REVISIT' : null);
+
+  // Compute tag counts across items in this track so filter pills show live counts
+  const tagFilterEntries = useMemo(() => {
+    const counts = new Map<string, number>();
+    const canonicalNames = new Map<string, string>();
+    canonicalNames.set('revisit', 'REVISIT');
+    counts.set('revisit', 0);
+
+    availableTags.forEach((t) => {
+      const k = t.toLowerCase();
+      if (!canonicalNames.has(k)) canonicalNames.set(k, t);
+    });
+
+    items.forEach((item) => {
+      const itemTags = item.tags || (item.isRevisit ? ['REVISIT'] : []);
+      const seenItem = new Set<string>();
+      itemTags.forEach((t) => {
+        const k = t.toLowerCase();
+        if (seenItem.has(k)) return;
+        seenItem.add(k);
+        if (!canonicalNames.has(k)) canonicalNames.set(k, t);
+        counts.set(k, (counts.get(k) || 0) + 1);
+      });
+    });
+
+    const entries: Array<{ tag: string; count: number }> = [];
+    const revCount = typeof revisitCount === 'number' ? revisitCount : (counts.get('revisit') || 0);
+    entries.push({ tag: 'REVISIT', count: revCount });
+
+    counts.forEach((count, key) => {
+      if (key === 'revisit') return;
+      if (count > 0 || (activeTagFilter && activeTagFilter.toLowerCase() === key)) {
+        entries.push({ tag: canonicalNames.get(key) || key, count });
+      }
+    });
+    return entries;
+  }, [items, availableTags, revisitCount, activeTagFilter]);
+
+  // Filter items by selected document(s) and active Tag filter
   const displayedItems = useMemo(() => {
     let list = items;
     if (selectedDocIds.length > 0) {
       list = list.filter((item) => item.documentId && selectedDocIds.includes(item.documentId));
     }
-    if (revisitOnly) {
-      list = list.filter((item) => Boolean(item.isRevisit));
+    if (activeTagFilter) {
+      const targetLower = activeTagFilter.toLowerCase();
+      list = list.filter((item) => {
+        const itemTags = item.tags || (item.isRevisit ? ['REVISIT'] : []);
+        return itemTags.some((t) => t.toLowerCase() === targetLower);
+      });
     }
     return list;
-  }, [items, selectedDocIds, revisitOnly]);
-
-  const effectiveRevisitCount = useMemo(
-    () => (typeof revisitCount === 'number' ? revisitCount : items.filter((item) => item.isRevisit).length),
-    [revisitCount, items]
-  );
+  }, [items, selectedDocIds, activeTagFilter]);
 
   // Auto-select first item when filtered list changes and currently selected item is not in the filtered subset
   useEffect(() => {
@@ -913,65 +960,98 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           )}
         </div>
 
-        {/* Category & Revisit Filter Pills */}
-        {((categories.length > 0 && onSelectCategory) || onToggleRevisitFilter) && (
-          <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
-            {onToggleRevisitFilter && (
-              <button
-                type="button"
-                onClick={onToggleRevisitFilter}
-                title={revisitOnly ? 'Show all challenges' : 'Filter to Revisit-tagged challenges'}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  letterSpacing: '-0.01em',
-                  padding: '3px 9px',
-                  borderRadius: '12px',
-                  border: revisitOnly ? '1px solid #B45309' : '1px solid #FDE68A',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  backgroundColor: revisitOnly ? '#B45309' : '#FFFBEB',
-                  color: revisitOnly ? '#FFFFFF' : '#92400E',
-                  transition: 'all 0.15s ease',
-                  flexShrink: 0,
-                }}
-              >
-                <Bookmark
-                  size={11}
-                  fill={revisitOnly ? '#FFFFFF' : '#D97706'}
-                  color={revisitOnly ? '#FFFFFF' : '#D97706'}
-                />
-                <span>Revisit ({effectiveRevisitCount})</span>
-              </button>
+        {/* Category & Tag Filter Pills */}
+        {((categories.length > 0 && onSelectCategory) || onSelectTagFilter || onToggleRevisitFilter) && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {(onSelectTagFilter || onToggleRevisitFilter) && (
+              <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
+                {tagFilterEntries.map(({ tag, count }) => {
+                  const isRev = tag.toUpperCase() === 'REVISIT';
+                  const isActive = Boolean(activeTagFilter && activeTagFilter.toLowerCase() === tag.toLowerCase());
+                  const handleClick = () => {
+                    if (onSelectTagFilter) {
+                      onSelectTagFilter(isActive ? null : tag);
+                    } else if (isRev && onToggleRevisitFilter) {
+                      onToggleRevisitFilter();
+                    }
+                  };
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={handleClick}
+                      title={isActive ? `Clear "${formatTagLabel(tag)}" filter` : `Filter to "${formatTagLabel(tag)}"`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        letterSpacing: '-0.01em',
+                        padding: '3px 9px',
+                        borderRadius: '12px',
+                        border: isActive
+                          ? (isRev ? '1px solid #B45309' : '1px solid #1D4ED8')
+                          : (isRev ? '1px solid #FDE68A' : '1px solid #BFDBFE'),
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        backgroundColor: isActive
+                          ? (isRev ? '#B45309' : '#1D4ED8')
+                          : (isRev ? '#FFFBEB' : '#EFF6FF'),
+                        color: isActive
+                          ? '#FFFFFF'
+                          : (isRev ? '#92400E' : '#1E40AF'),
+                        transition: 'all 0.15s ease',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {isRev ? (
+                        <Bookmark
+                          size={11}
+                          fill={isActive ? '#FFFFFF' : '#D97706'}
+                          color={isActive ? '#FFFFFF' : '#D97706'}
+                        />
+                      ) : (
+                        <Tag size={10} />
+                      )}
+                      <span>
+                        {formatTagLabel(tag)} ({count})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
-            {categories.map((cat) => {
-              const active = selectedCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => onSelectCategory && onSelectCategory(cat)}
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: active ? 600 : 500,
-                    letterSpacing: '-0.01em',
-                    padding: '3px 9px',
-                    borderRadius: '12px',
-                    border: active ? '1px solid #000000' : '1px solid #E3E1DE',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    backgroundColor: active ? '#000000' : '#F7F6F5',
-                    color: active ? '#FFFFFF' : '#6B6966',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  {cat}
-                </button>
-              );
-            })}
+
+            {categories.length > 0 && onSelectCategory && (
+              <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
+                {categories.map((cat) => {
+                  const active = selectedCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => onSelectCategory(cat)}
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: active ? 600 : 500,
+                        letterSpacing: '-0.01em',
+                        padding: '3px 9px',
+                        borderRadius: '12px',
+                        border: active ? '1px solid #000000' : '1px solid #E3E1DE',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        backgroundColor: active ? '#000000' : '#F7F6F5',
+                        color: active ? '#FFFFFF' : '#6B6966',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1042,15 +1122,18 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           </div>
         ) : displayedItems.length === 0 ? (
           <div style={{ padding: '24px 12px', textAlign: 'center', color: '#8A8784', fontSize: '12px' }}>
-            {revisitOnly ? (
+            {activeTagFilter ? (
               <div>
                 <p style={{ margin: '0 0 8px 0', color: '#6B6966' }}>
-                  No challenges tagged for Revisit yet.
+                  No challenges tagged with "{formatTagLabel(activeTagFilter)}" yet.
                 </p>
-                {onToggleRevisitFilter && (
+                {(onSelectTagFilter || onToggleRevisitFilter) && (
                   <button
                     type="button"
-                    onClick={onToggleRevisitFilter}
+                    onClick={() => {
+                      if (onSelectTagFilter) onSelectTagFilter(null);
+                      else if (onToggleRevisitFilter) onToggleRevisitFilter();
+                    }}
                     style={{
                       backgroundColor: '#000000',
                       color: '#FFFFFF',
@@ -1153,19 +1236,44 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
                     >
                       {item.title}
                     </div>
-                    {(item.category || item.subtitle || item.metaBadge) && (
+                    {(item.category || item.subtitle || item.metaBadge || (item.tags && item.tags.some((t) => t.toUpperCase() !== 'REVISIT'))) && (
                       <div
                         style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          flexWrap: 'wrap',
                           fontSize: '10.5px',
                           color: '#6B6966',
                           marginTop: '2px',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
                           fontFamily: "'Inter', sans-serif",
                         }}
                       >
-                        {item.category || item.subtitle || item.metaBadge}
+                        {(item.category || item.subtitle || item.metaBadge) && (
+                          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '140px' }}>
+                            {item.category || item.subtitle || item.metaBadge}
+                          </span>
+                        )}
+                        {(item.tags || [])
+                          .filter((t) => t.toUpperCase() !== 'REVISIT')
+                          .slice(0, 2)
+                          .map((t) => (
+                            <span
+                              key={t}
+                              style={{
+                                fontSize: '9.5px',
+                                fontWeight: 600,
+                                color: '#1E40AF',
+                                backgroundColor: '#EFF6FF',
+                                border: '1px solid #BFDBFE',
+                                padding: '0px 5px',
+                                borderRadius: '4px',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {formatTagLabel(t)}
+                            </span>
+                          ))}
                       </div>
                     )}
                   </div>

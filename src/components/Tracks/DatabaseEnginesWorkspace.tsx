@@ -52,8 +52,8 @@ import api, {
 import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
 import { useAuth } from '../../context/AuthContext';
 import { safeStorageSet } from '../../utils/safeStorage';
-import { useRevisitTags } from '../../hooks/useRevisitTags';
-import RevisitButton from '../Common/RevisitButton';
+import { useProblemTags } from '../../hooks/useProblemTags';
+import ProblemTagBar from '../Common/ProblemTagBar';
 
 export interface DatabaseChallenge {
   id: string;
@@ -459,7 +459,17 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>({});
   const [code, setCode] = useState<string>('');
   const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
-  const { isRevisit, toggleRevisit, revisitOnly, setRevisitOnly } = useRevisitTags();
+  const {
+    availableTags,
+    selectedTagFilter,
+    setSelectedTagFilter,
+    getTagsForProblem,
+    toggleTag,
+    setProblemTag,
+    deleteTagGlobally,
+    isRevisit,
+    toggleRevisit,
+  } = useProblemTags();
 
   // Execution states
   const [isRunning, setIsRunning] = useState<boolean>(false);
@@ -1094,8 +1104,9 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         categories={categories}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
-        revisitOnly={revisitOnly}
-        onToggleRevisitFilter={() => setRevisitOnly((prev) => !prev)}
+        selectedTagFilter={selectedTagFilter}
+        onSelectTagFilter={setSelectedTagFilter}
+        availableTags={availableTags}
         revisitCount={challenges.filter((ch) => isRevisit(ch.id)).length}
         onToggleItemRevisit={toggleRevisit}
         items={filteredChallenges.map((ch) => ({
@@ -1105,6 +1116,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
           difficulty: ch.difficulty,
           isSolved: currentUserStats?.solvedProblemIds?.includes(ch.id),
           isRevisit: isRevisit(ch.id),
+          tags: getTagsForProblem(ch.id),
           documentId: ch.documentId,
         }))}
         selectedItemId={selectedId}
@@ -1292,9 +1304,12 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
                   >
                     {currentChallenge.category}
                   </span>
-                  <RevisitButton
-                    isRevisit={isRevisit(currentChallenge.id)}
-                    onToggle={() => toggleRevisit(currentChallenge.id)}
+                  <ProblemTagBar
+                    appliedTags={getTagsForProblem(currentChallenge.id)}
+                    availableTags={availableTags}
+                    onToggleTag={(tag) => toggleTag(currentChallenge.id, tag)}
+                    onAddTag={(tag) => setProblemTag(currentChallenge.id, tag, true)}
+                    onDeleteTagGlobally={deleteTagGlobally}
                   />
                 </div>
 
