@@ -1210,6 +1210,7 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
 
   const {
     availableTags,
+    systemTags,
     selectedTagFilter,
     setSelectedTagFilter,
     getTagsForProblem,
@@ -1425,6 +1426,7 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
                     <ProblemTagBar
                       appliedTags={getTagsForProblem(currentChallenge.id)}
                       availableTags={availableTags}
+                      systemTags={systemTags}
                       onToggleTag={(tag) => toggleTag(currentChallenge.id, tag)}
                       onAddTag={(tag) => setProblemTag(currentChallenge.id, tag, true)}
                       onDeleteTagGlobally={deleteTagGlobally}

@@ -6,39 +6,45 @@ import { safeStorageSet } from '../utils/safeStorage';
 export const SYSTEM_TAGS = ['REVISIT', 'IMPORTANT', 'TRICKY', 'INTERVIEW'] as const;
 const TAGS_SYNC_EVENT = 'buildstacklab:tags-updated';
 
-export function normalizeTagInput(raw: string): string {
+export function normalizeTagInput(
+  raw: string,
+  systemTags: readonly string[] = SYSTEM_TAGS
+): string {
   const cleaned = raw.replace(/[\r\n\t]+/g, ' ').replace(/ +/g, ' ').trim();
   if (!cleaned) return '';
   const clipped = cleaned.slice(0, 32).trim();
-  const sysMatch = SYSTEM_TAGS.find((t) => t.toLowerCase() === clipped.toLowerCase());
+  const sysMatch = systemTags.find((t) => t.toLowerCase() === clipped.toLowerCase());
   return sysMatch || clipped;
 }
 
 export function formatTagLabel(tag: string): string {
-  switch (tag.toUpperCase()) {
-    case 'REVISIT':
-      return 'Revisit';
-    case 'IMPORTANT':
-      return 'Important';
-    case 'TRICKY':
-      return 'Tricky';
-    case 'INTERVIEW':
-      return 'Interview';
-    default:
-      return tag;
+  if (!tag) return '';
+  // Format uppercase system tags cleanly (e.g. REVISIT -> Revisit, PAVAN -> Pavan)
+  if (tag === tag.toUpperCase() && /^[A-Z0-9 _-]+$/.test(tag)) {
+    return tag
+      .split(/[ _]+/)
+      .filter(Boolean)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+      .join(' ');
   }
+  return tag;
 }
 
-export function isSystemTag(tag: string): boolean {
-  return SYSTEM_TAGS.some((sys) => sys.toLowerCase() === tag.toLowerCase());
+export function isSystemTag(
+  tag: string,
+  systemTags: readonly string[] = SYSTEM_TAGS
+): boolean {
+  return systemTags.some((sys) => sys.toLowerCase() === tag.toLowerCase());
 }
 
 interface StoredTagState {
   tagsByProblem: Record<string, string[]>;
   availableTags: string[];
+  systemTags: string[];
 }
 
 function mergeAvailableTags(
+  systemTags: readonly string[],
   baseTags: string[],
   tagsByProblem: Record<string, string[]>
 ): string[] {
@@ -51,7 +57,7 @@ function mergeAvailableTags(
       result.push(t);
     }
   };
-  SYSTEM_TAGS.forEach(push);
+  systemTags.forEach(push);
   baseTags.forEach(push);
   Object.values(tagsByProblem).forEach((list) => list.forEach(push));
   return result;
@@ -59,7 +65,7 @@ function mergeAvailableTags(
 
 /**
  * Manages unlimited per-user system and custom problem tags persisted in SQL DB & Backblaze B2 Cloud,
- * with localStorage cache and cross-track synchronization.
+ * dynamically syncing backend SYSTEM_TAGS with localStorage cache and cross-track updates.
  */
 export function useProblemTags() {
   const { user, isAuthenticated } = useAuth();
@@ -72,10 +78,15 @@ export function useProblemTags() {
       if (raw) {
         const parsed = JSON.parse(raw);
         const map = parsed?.tagsByProblem && typeof parsed.tagsByProblem === 'object' ? parsed.tagsByProblem : {};
+        const sys =
+          Array.isArray(parsed?.systemTags) && parsed.systemTags.length > 0
+            ? parsed.systemTags
+            : [...SYSTEM_TAGS];
         const avail = Array.isArray(parsed?.availableTags) ? parsed.availableTags : [];
         return {
           tagsByProblem: map,
-          availableTags: mergeAvailableTags(avail, map),
+          systemTags: sys,
+          availableTags: mergeAvailableTags(sys, avail, map),
         };
       }
     } catch {
@@ -83,6 +94,7 @@ export function useProblemTags() {
     }
     return {
       tagsByProblem: {},
+      systemTags: [...SYSTEM_TAGS],
       availableTags: [...SYSTEM_TAGS],
     };
   });
@@ -111,9 +123,14 @@ export function useProblemTags() {
     api.getUserProblemTags().then((serverData) => {
       if (!active || !serverData) return;
       const map = serverData.tagsByProblem || {};
+      const sys =
+        Array.isArray(serverData.systemTags) && serverData.systemTags.length > 0
+          ? serverData.systemTags
+          : [...SYSTEM_TAGS];
       const nextState: StoredTagState = {
         tagsByProblem: map,
-        availableTags: mergeAvailableTags(serverData.availableTags || [], map),
+        systemTags: sys,
+        availableTags: mergeAvailableTags(sys, serverData.availableTags || [], map),
       };
       setState(nextState);
       safeStorageSet(storageKey, JSON.stringify(nextState));
@@ -156,7 +173,7 @@ export function useProblemTags() {
   const setProblemTag = useCallback(
     async (problemId: string, rawTag: string, enabled: boolean) => {
       if (!problemId) return;
-      const cleanTag = normalizeTagInput(rawTag);
+      const cleanTag = normalizeTagInput(rawTag, state.systemTags);
       if (!cleanTag) return;
 
       // Reuse canonical user casing if already known
@@ -182,7 +199,9 @@ export function useProblemTags() {
 
       const optimisticState: StoredTagState = {
         tagsByProblem: nextMap,
+        systemTags: state.systemTags,
         availableTags: mergeAvailableTags(
+          state.systemTags,
           enabled ? [...state.availableTags, canonicalTag] : state.availableTags,
           nextMap
         ),
@@ -193,9 +212,14 @@ export function useProblemTags() {
 
       const serverRes = await api.setProblemTag(problemId, canonicalTag, enabled);
       if (serverRes && serverRes.tagsByProblem) {
+        const sys =
+          Array.isArray(serverRes.systemTags) && serverRes.systemTags.length > 0
+            ? serverRes.systemTags
+            : state.systemTags;
         const syncedState: StoredTagState = {
           tagsByProblem: serverRes.tagsByProblem,
-          availableTags: mergeAvailableTags(serverRes.availableTags || [], serverRes.tagsByProblem),
+          systemTags: sys,
+          availableTags: mergeAvailableTags(sys, serverRes.availableTags || [], serverRes.tagsByProblem),
         };
         setState(syncedState);
         persistAndBroadcast(syncedState);
@@ -207,16 +231,16 @@ export function useProblemTags() {
   const toggleTag = useCallback(
     async (problemId: string, rawTag: string) => {
       if (!problemId) return;
-      const cleanTag = normalizeTagInput(rawTag);
+      const cleanTag = normalizeTagInput(rawTag, state.systemTags);
       if (!cleanTag) return;
       await setProblemTag(problemId, cleanTag, !hasTag(problemId, cleanTag));
     },
-    [hasTag, setProblemTag]
+    [state.systemTags, hasTag, setProblemTag]
   );
 
   const deleteTagGlobally = useCallback(
     async (rawTag: string) => {
-      const cleanTag = normalizeTagInput(rawTag);
+      const cleanTag = normalizeTagInput(rawTag, state.systemTags);
       if (!cleanTag) return;
 
       const nextMap: Record<string, string[]> = {};
@@ -228,11 +252,12 @@ export function useProblemTags() {
       });
 
       const optimisticAvail = state.availableTags.filter(
-        (t) => isSystemTag(t) || t.toLowerCase() !== cleanTag.toLowerCase()
+        (t) => isSystemTag(t, state.systemTags) || t.toLowerCase() !== cleanTag.toLowerCase()
       );
       const optimisticState: StoredTagState = {
         tagsByProblem: nextMap,
-        availableTags: mergeAvailableTags(optimisticAvail, nextMap),
+        systemTags: state.systemTags,
+        availableTags: mergeAvailableTags(state.systemTags, optimisticAvail, nextMap),
       };
 
       if (selectedTagFilter && selectedTagFilter.toLowerCase() === cleanTag.toLowerCase()) {
@@ -243,9 +268,14 @@ export function useProblemTags() {
 
       const serverRes = await api.deleteUserTagGlobally(cleanTag);
       if (serverRes && serverRes.tagsByProblem) {
+        const sys =
+          Array.isArray(serverRes.systemTags) && serverRes.systemTags.length > 0
+            ? serverRes.systemTags
+            : state.systemTags;
         const syncedState: StoredTagState = {
           tagsByProblem: serverRes.tagsByProblem,
-          availableTags: mergeAvailableTags(serverRes.availableTags || [], serverRes.tagsByProblem),
+          systemTags: sys,
+          availableTags: mergeAvailableTags(sys, serverRes.availableTags || [], serverRes.tagsByProblem),
         };
         setState(syncedState);
         persistAndBroadcast(syncedState);
@@ -269,6 +299,7 @@ export function useProblemTags() {
   return {
     tagsByProblem: state.tagsByProblem,
     availableTags: state.availableTags,
+    systemTags: state.systemTags,
     selectedTagFilter,
     setSelectedTagFilter,
     getTagsForProblem,

@@ -655,6 +655,7 @@ export const LeetCodeLayout: React.FC = () => {
 
   const {
     availableTags,
+    systemTags,
     selectedTagFilter: algoTagFilter,
     setSelectedTagFilter: setAlgoTagFilter,
     getTagsForProblem,
@@ -1595,6 +1596,7 @@ export const LeetCodeLayout: React.FC = () => {
                     isRegeneratingTestCases={isRegeneratingTestCases}
                     appliedTags={getTagsForProblem(problem?.id)}
                     availableTags={availableTags}
+                    systemTags={systemTags}
                     onToggleTag={problem?.id ? (tag) => toggleTag(problem.id, tag) : undefined}
                     onAddTag={problem?.id ? (tag) => setProblemTag(problem.id, tag, true) : undefined}
                     onDeleteTagGlobally={deleteTagGlobally}

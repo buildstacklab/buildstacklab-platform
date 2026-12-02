@@ -48,6 +48,7 @@ interface ProblemDescriptionProps {
   isRegeneratingTestCases?: boolean;
   appliedTags?: string[];
   availableTags?: string[];
+  systemTags?: string[];
   onToggleTag?: (tag: string) => void;
   onAddTag?: (tag: string) => void;
   onDeleteTagGlobally?: (tag: string) => void;
@@ -69,6 +70,7 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = React.memo(
   isRegeneratingTestCases = false,
   appliedTags = [],
   availableTags = [],
+  systemTags,
   onToggleTag,
   onAddTag,
   onDeleteTagGlobally,
@@ -992,6 +994,7 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = React.memo(
                 <ProblemTagBar
                   appliedTags={appliedTags}
                   availableTags={availableTags}
+                  systemTags={systemTags}
                   onToggleTag={onToggleTag}
                   onAddTag={onAddTag}
                   onDeleteTagGlobally={onDeleteTagGlobally}

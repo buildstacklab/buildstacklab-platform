@@ -461,6 +461,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
   const {
     availableTags,
+    systemTags,
     selectedTagFilter,
     setSelectedTagFilter,
     getTagsForProblem,
@@ -1307,6 +1308,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
                   <ProblemTagBar
                     appliedTags={getTagsForProblem(currentChallenge.id)}
                     availableTags={availableTags}
+                    systemTags={systemTags}
                     onToggleTag={(tag) => toggleTag(currentChallenge.id, tag)}
                     onAddTag={(tag) => setProblemTag(currentChallenge.id, tag, true)}
                     onDeleteTagGlobally={deleteTagGlobally}

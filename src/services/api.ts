@@ -769,6 +769,7 @@ export const api = {
   getUserProblemTags: async (): Promise<{
     tagsByProblem: Record<string, string[]>;
     availableTags: string[];
+    systemTags?: string[];
   } | null> => {
     try {
       const res = await fetch(`${API_BASE}/problems/tags`, {
@@ -791,6 +792,7 @@ export const api = {
     enabled: boolean;
     tagsByProblem: Record<string, string[]>;
     availableTags: string[];
+    systemTags?: string[];
   } | null> => {
     try {
       const res = await fetch(`${API_BASE}/problems/${encodeURIComponent(problemId)}/tags`, {
@@ -811,6 +813,7 @@ export const api = {
     deletedTag: string;
     tagsByProblem: Record<string, string[]>;
     availableTags: string[];
+    systemTags?: string[];
   } | null> => {
     try {
       const res = await fetch(`${API_BASE}/problems/tags?tag=${encodeURIComponent(tag)}`, {

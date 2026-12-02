@@ -233,6 +233,7 @@ public class UserProblemTagService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("tagsByProblem", tagsByProblem);
         payload.put("availableTags", new ArrayList<>(available));
+        payload.put("systemTags", SYSTEM_TAGS);
         return payload;
     }
 

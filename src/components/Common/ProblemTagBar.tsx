@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Bookmark, Plus, Tag, X, Check, Trash2 } from 'lucide-react';
-import { formatTagLabel, isSystemTag, normalizeTagInput } from '../../hooks/useProblemTags';
+import { SYSTEM_TAGS, formatTagLabel, isSystemTag, normalizeTagInput } from '../../hooks/useProblemTags';
 
 interface ProblemTagBarProps {
   appliedTags: string[];
   availableTags: string[];
+  systemTags?: readonly string[];
   onToggleTag: (tag: string) => void;
   onAddTag: (tag: string) => void;
   onDeleteTagGlobally?: (tag: string) => void;
@@ -17,6 +18,7 @@ interface ProblemTagBarProps {
 export const ProblemTagBar: React.FC<ProblemTagBarProps> = ({
   appliedTags,
   availableTags,
+  systemTags = SYSTEM_TAGS,
   onToggleTag,
   onAddTag,
   onDeleteTagGlobally,
@@ -55,14 +57,14 @@ export const ProblemTagBar: React.FC<ProblemTagBarProps> = ({
 
   const handleSubmitCustomTag = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = normalizeTagInput(newTagInput);
+    const cleaned = normalizeTagInput(newTagInput, systemTags);
     if (!cleaned) return;
     onAddTag(cleaned);
     setNewTagInput('');
   };
 
-  const systemPresets = availableTags.filter((t) => isSystemTag(t));
-  const customTags = availableTags.filter((t) => !isSystemTag(t));
+  const systemPresets = availableTags.filter((t) => isSystemTag(t, systemTags));
+  const customTags = availableTags.filter((t) => !isSystemTag(t, systemTags));
 
   return (
     <div
@@ -106,9 +108,9 @@ export const ProblemTagBar: React.FC<ProblemTagBarProps> = ({
             display: 'inline-flex',
             alignItems: 'center',
             gap: '4px',
-            backgroundColor: isSystemTag(tag) ? '#EFF6FF' : '#F3F4F6',
-            color: isSystemTag(tag) ? '#1D4ED8' : '#191919',
-            border: isSystemTag(tag) ? '1px solid #BFDBFE' : '1px solid #D6D3D1',
+            backgroundColor: isSystemTag(tag, systemTags) ? '#EFF6FF' : '#F3F4F6',
+            color: isSystemTag(tag, systemTags) ? '#1D4ED8' : '#191919',
+            border: isSystemTag(tag, systemTags) ? '1px solid #BFDBFE' : '1px solid #D6D3D1',
             borderRadius: '4px',
             padding: '2px 7px',
             fontSize: '11px',
@@ -203,7 +205,7 @@ export const ProblemTagBar: React.FC<ProblemTagBarProps> = ({
             />
             <button
               type="submit"
-              disabled={!normalizeTagInput(newTagInput)}
+              disabled={!normalizeTagInput(newTagInput, systemTags)}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -211,11 +213,11 @@ export const ProblemTagBar: React.FC<ProblemTagBarProps> = ({
                 padding: '6px 10px',
                 borderRadius: '6px',
                 border: 'none',
-                backgroundColor: normalizeTagInput(newTagInput) ? '#000000' : '#E3E1DE',
-                color: normalizeTagInput(newTagInput) ? '#FFFFFF' : '#8A8784',
+                backgroundColor: normalizeTagInput(newTagInput, systemTags) ? '#000000' : '#E3E1DE',
+                color: normalizeTagInput(newTagInput, systemTags) ? '#FFFFFF' : '#8A8784',
                 fontSize: '11px',
                 fontWeight: 600,
-                cursor: normalizeTagInput(newTagInput) ? 'pointer' : 'not-allowed',
+                cursor: normalizeTagInput(newTagInput, systemTags) ? 'pointer' : 'not-allowed',
               }}
             >
               <Plus size={12} />

@@ -247,6 +247,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   const userPrefix = user?.id || 'guest';
   const {
     availableTags,
+    systemTags,
     selectedTagFilter,
     setSelectedTagFilter,
     getTagsForProblem,
@@ -1311,6 +1312,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
                   <ProblemTagBar
                     appliedTags={getTagsForProblem(selectedBlueprint.id)}
                     availableTags={availableTags}
+                    systemTags={systemTags}
                     onToggleTag={(tag) => toggleTag(selectedBlueprint.id, tag)}
                     onAddTag={(tag) => setProblemTag(selectedBlueprint.id, tag, true)}
                     onDeleteTagGlobally={deleteTagGlobally}
