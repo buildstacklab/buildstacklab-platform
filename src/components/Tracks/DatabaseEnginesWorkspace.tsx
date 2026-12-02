@@ -468,8 +468,6 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
     toggleTag,
     setProblemTag,
     deleteTagGlobally,
-    isRevisit,
-    toggleRevisit,
   } = useProblemTags();
 
   // Execution states
@@ -1108,15 +1106,12 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         selectedTagFilter={selectedTagFilter}
         onSelectTagFilter={setSelectedTagFilter}
         availableTags={availableTags}
-        revisitCount={challenges.filter((ch) => isRevisit(ch.id)).length}
-        onToggleItemRevisit={toggleRevisit}
         items={filteredChallenges.map((ch) => ({
           id: ch.id,
           title: ch.title,
           category: ch.category,
           difficulty: ch.difficulty,
           isSolved: currentUserStats?.solvedProblemIds?.includes(ch.id),
-          isRevisit: isRevisit(ch.id),
           tags: getTagsForProblem(ch.id),
           documentId: ch.documentId,
         }))}

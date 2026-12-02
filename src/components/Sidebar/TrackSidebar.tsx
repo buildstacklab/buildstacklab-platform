@@ -13,7 +13,6 @@ import {
   UploadCloud,
   PanelLeftClose,
   PanelLeftOpen,
-  Bookmark,
   Tag,
 } from 'lucide-react';
 import { formatTagLabel } from '../../hooks/useProblemTags';
@@ -24,7 +23,6 @@ export interface TrackSidebarItem {
   category?: string;
   difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | string;
   isSolved?: boolean;
-  isRevisit?: boolean;
   tags?: string[];
   metaBadge?: string;
   subtitle?: string;
@@ -91,10 +89,6 @@ export interface TrackSidebarProps {
   selectedTagFilter?: string | null;
   onSelectTagFilter?: (tag: string | null) => void;
   availableTags?: string[];
-  revisitOnly?: boolean;
-  onToggleRevisitFilter?: () => void;
-  revisitCount?: number;
-  onToggleItemRevisit?: (id: string) => void;
 
   // 6. Challenges / Items List
   items: TrackSidebarItem[];
@@ -149,10 +143,6 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   selectedTagFilter = null,
   onSelectTagFilter,
   availableTags = [],
-  revisitOnly = false,
-  onToggleRevisitFilter,
-  revisitCount,
-  onToggleItemRevisit,
   items,
   selectedItemId,
   onSelectItem,
@@ -255,14 +245,10 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
     return `${matchedDocs.length} PDFs`;
   }, [documents, selectedDocIds]);
 
-  const activeTagFilter = selectedTagFilter || (revisitOnly ? 'REVISIT' : null);
-
-  // Compute tag counts across items in this track so filter pills show live counts
+  // Compute live tag filter pills across items in this track uniformly
   const tagFilterEntries = useMemo(() => {
     const counts = new Map<string, number>();
     const canonicalNames = new Map<string, string>();
-    canonicalNames.set('revisit', 'REVISIT');
-    counts.set('revisit', 0);
 
     availableTags.forEach((t) => {
       const k = t.toLowerCase();
@@ -270,7 +256,7 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
     });
 
     items.forEach((item) => {
-      const itemTags = item.tags || (item.isRevisit ? ['REVISIT'] : []);
+      const itemTags = item.tags || [];
       const seenItem = new Set<string>();
       itemTags.forEach((t) => {
         const k = t.toLowerCase();
@@ -282,17 +268,13 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
     });
 
     const entries: Array<{ tag: string; count: number }> = [];
-    const revCount = typeof revisitCount === 'number' ? revisitCount : (counts.get('revisit') || 0);
-    entries.push({ tag: 'REVISIT', count: revCount });
-
     counts.forEach((count, key) => {
-      if (key === 'revisit') return;
-      if (count > 0 || (activeTagFilter && activeTagFilter.toLowerCase() === key)) {
+      if (count > 0 || (selectedTagFilter && selectedTagFilter.toLowerCase() === key)) {
         entries.push({ tag: canonicalNames.get(key) || key, count });
       }
     });
     return entries;
-  }, [items, availableTags, revisitCount, activeTagFilter]);
+  }, [items, availableTags, selectedTagFilter]);
 
   // Filter items by selected document(s) and active Tag filter
   const displayedItems = useMemo(() => {
@@ -300,15 +282,14 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
     if (selectedDocIds.length > 0) {
       list = list.filter((item) => item.documentId && selectedDocIds.includes(item.documentId));
     }
-    if (activeTagFilter) {
-      const targetLower = activeTagFilter.toLowerCase();
-      list = list.filter((item) => {
-        const itemTags = item.tags || (item.isRevisit ? ['REVISIT'] : []);
-        return itemTags.some((t) => t.toLowerCase() === targetLower);
-      });
+    if (selectedTagFilter) {
+      const targetLower = selectedTagFilter.toLowerCase();
+      list = list.filter((item) =>
+        (item.tags || []).some((t) => t.toLowerCase() === targetLower)
+      );
     }
     return list;
-  }, [items, selectedDocIds, activeTagFilter]);
+  }, [items, selectedDocIds, selectedTagFilter]);
 
   // Auto-select first item when filtered list changes and currently selected item is not in the filtered subset
   useEffect(() => {
@@ -961,25 +942,17 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
         </div>
 
         {/* Category & Tag Filter Pills */}
-        {((categories.length > 0 && onSelectCategory) || onSelectTagFilter || onToggleRevisitFilter) && (
+        {((categories.length > 0 && onSelectCategory) || (onSelectTagFilter && tagFilterEntries.length > 0)) && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            {(onSelectTagFilter || onToggleRevisitFilter) && (
+            {onSelectTagFilter && tagFilterEntries.length > 0 && (
               <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
                 {tagFilterEntries.map(({ tag, count }) => {
-                  const isRev = tag.toUpperCase() === 'REVISIT';
-                  const isActive = Boolean(activeTagFilter && activeTagFilter.toLowerCase() === tag.toLowerCase());
-                  const handleClick = () => {
-                    if (onSelectTagFilter) {
-                      onSelectTagFilter(isActive ? null : tag);
-                    } else if (isRev && onToggleRevisitFilter) {
-                      onToggleRevisitFilter();
-                    }
-                  };
+                  const isActive = Boolean(selectedTagFilter && selectedTagFilter.toLowerCase() === tag.toLowerCase());
                   return (
                     <button
                       key={tag}
                       type="button"
-                      onClick={handleClick}
+                      onClick={() => onSelectTagFilter(isActive ? null : tag)}
                       title={isActive ? `Clear "${formatTagLabel(tag)}" filter` : `Filter to "${formatTagLabel(tag)}"`}
                       style={{
                         display: 'inline-flex',
@@ -990,30 +963,16 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
                         letterSpacing: '-0.01em',
                         padding: '3px 9px',
                         borderRadius: '12px',
-                        border: isActive
-                          ? (isRev ? '1px solid #B45309' : '1px solid #1D4ED8')
-                          : (isRev ? '1px solid #FDE68A' : '1px solid #BFDBFE'),
+                        border: isActive ? '1px solid #1D4ED8' : '1px solid #BFDBFE',
                         cursor: 'pointer',
                         whiteSpace: 'nowrap',
-                        backgroundColor: isActive
-                          ? (isRev ? '#B45309' : '#1D4ED8')
-                          : (isRev ? '#FFFBEB' : '#EFF6FF'),
-                        color: isActive
-                          ? '#FFFFFF'
-                          : (isRev ? '#92400E' : '#1E40AF'),
+                        backgroundColor: isActive ? '#1D4ED8' : '#EFF6FF',
+                        color: isActive ? '#FFFFFF' : '#1E40AF',
                         transition: 'all 0.15s ease',
                         flexShrink: 0,
                       }}
                     >
-                      {isRev ? (
-                        <Bookmark
-                          size={11}
-                          fill={isActive ? '#FFFFFF' : '#D97706'}
-                          color={isActive ? '#FFFFFF' : '#D97706'}
-                        />
-                      ) : (
-                        <Tag size={10} />
-                      )}
+                      <Tag size={10} />
                       <span>
                         {formatTagLabel(tag)} ({count})
                       </span>
@@ -1122,18 +1081,15 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           </div>
         ) : displayedItems.length === 0 ? (
           <div style={{ padding: '24px 12px', textAlign: 'center', color: '#8A8784', fontSize: '12px' }}>
-            {activeTagFilter ? (
+            {selectedTagFilter ? (
               <div>
                 <p style={{ margin: '0 0 8px 0', color: '#6B6966' }}>
-                  No challenges tagged with "{formatTagLabel(activeTagFilter)}" yet.
+                  No challenges tagged with "{formatTagLabel(selectedTagFilter)}" yet.
                 </p>
-                {(onSelectTagFilter || onToggleRevisitFilter) && (
+                {onSelectTagFilter && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (onSelectTagFilter) onSelectTagFilter(null);
-                      else if (onToggleRevisitFilter) onToggleRevisitFilter();
-                    }}
+                    onClick={() => onSelectTagFilter(null)}
                     style={{
                       backgroundColor: '#000000',
                       color: '#FFFFFF',
@@ -1236,7 +1192,7 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
                     >
                       {item.title}
                     </div>
-                    {(item.category || item.subtitle || item.metaBadge || (item.tags && item.tags.some((t) => t.toUpperCase() !== 'REVISIT'))) && (
+                    {(item.category || item.subtitle || item.metaBadge || (item.tags && item.tags.length > 0)) && (
                       <div
                         style={{
                           display: 'flex',
@@ -1255,7 +1211,6 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
                           </span>
                         )}
                         {(item.tags || [])
-                          .filter((t) => t.toUpperCase() !== 'REVISIT')
                           .slice(0, 2)
                           .map((t) => (
                             <span
@@ -1279,55 +1234,24 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
                   </div>
                 </div>
 
-                {/* Right: Revisit toggle + Difficulty badge */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                  {onToggleItemRevisit && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleItemRevisit(item.id);
-                      }}
-                      title={item.isRevisit ? 'Remove Revisit tag' : 'Tag for Revisit'}
-                      aria-label={item.isRevisit ? 'Remove Revisit tag' : 'Tag for Revisit'}
-                      style={{
-                        background: item.isRevisit ? '#FFFBEB' : 'transparent',
-                        border: item.isRevisit ? '1px solid #FDE68A' : '1px solid transparent',
-                        borderRadius: '4px',
-                        padding: '2px 4px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        transition: 'all 0.12s ease',
-                      }}
-                    >
-                      <Bookmark
-                        size={12}
-                        fill={item.isRevisit ? '#D97706' : 'none'}
-                        color={item.isRevisit ? '#D97706' : '#A8A29E'}
-                      />
-                    </button>
-                  )}
-
-                  {item.difficulty && (
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        fontWeight: 600,
-                        color: diffColor,
-                        backgroundColor: diffBg,
-                        border: `1px solid ${diffBorder}`,
-                        padding: '2px 6px',
-                        borderRadius: '4px',
-                        flexShrink: 0,
-                        letterSpacing: '-0.01em',
-                      }}
-                    >
-                      {item.difficulty}
-                    </span>
-                  )}
-                </div>
+                {/* Right: Difficulty badge */}
+                {item.difficulty && (
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 600,
+                      color: diffColor,
+                      backgroundColor: diffBg,
+                      border: `1px solid ${diffBorder}`,
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      flexShrink: 0,
+                      letterSpacing: '-0.01em',
+                    }}
+                  >
+                    {item.difficulty}
+                  </span>
+                )}
               </div>
             );
           })

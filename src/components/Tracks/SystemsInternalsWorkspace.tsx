@@ -1217,8 +1217,6 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
     toggleTag,
     setProblemTag,
     deleteTagGlobally,
-    isRevisit,
-    toggleRevisit,
   } = useProblemTags();
 
   const activeResult = lastAction === 'submit' ? submissionResult : runResult;
@@ -1262,15 +1260,12 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
         selectedTagFilter={selectedTagFilter}
         onSelectTagFilter={setSelectedTagFilter}
         availableTags={availableTags}
-        revisitCount={challenges.filter((ch) => isRevisit(ch.id)).length}
-        onToggleItemRevisit={toggleRevisit}
         items={filteredChallenges.map((ch) => ({
           id: ch.id,
           title: ch.title,
           category: ch.category,
           difficulty: ch.difficulty,
           isSolved: currentUserStats?.solvedProblemIds?.includes(ch.id),
-          isRevisit: isRevisit(ch.id),
           tags: getTagsForProblem(ch.id),
           documentId: ch.documentId,
         }))}

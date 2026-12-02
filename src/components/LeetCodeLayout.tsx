@@ -662,8 +662,6 @@ export const LeetCodeLayout: React.FC = () => {
     toggleTag,
     setProblemTag,
     deleteTagGlobally,
-    isRevisit,
-    toggleRevisit,
   } = useProblemTags();
 
   // Fetch aggregated user stats (PROD-202)
@@ -1432,15 +1430,12 @@ export const LeetCodeLayout: React.FC = () => {
               selectedTagFilter={algoTagFilter}
               onSelectTagFilter={setAlgoTagFilter}
               availableTags={availableTags}
-              revisitCount={problemsList.filter((p) => isRevisit(p.id)).length}
-              onToggleItemRevisit={toggleRevisit}
               items={filteredAlgoProblems.map((p) => ({
                 id: p.id,
                 title: p.title,
                 category: p.category,
                 difficulty: p.difficulty,
                 isSolved: userStats?.solvedProblemIds?.includes(p.id),
-                isRevisit: isRevisit(p.id),
                 tags: getTagsForProblem(p.id),
                 documentId: p.documentId,
               }))}

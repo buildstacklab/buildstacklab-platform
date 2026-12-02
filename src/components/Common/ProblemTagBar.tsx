@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Bookmark, Plus, Tag, X, Check, Trash2 } from 'lucide-react';
+import { Plus, Tag, X, Check, Trash2 } from 'lucide-react';
 import { SYSTEM_TAGS, formatTagLabel, isSystemTag, normalizeTagInput } from '../../hooks/useProblemTags';
 
 interface ProblemTagBarProps {
@@ -27,9 +27,6 @@ export const ProblemTagBar: React.FC<ProblemTagBarProps> = ({
   const [newTagInput, setNewTagInput] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const isRevisit = appliedTags.some((t) => t.toUpperCase() === 'REVISIT');
-  const otherAppliedTags = appliedTags.filter((t) => t.toUpperCase() !== 'REVISIT');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,37 +68,8 @@ export const ProblemTagBar: React.FC<ProblemTagBarProps> = ({
       ref={containerRef}
       style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}
     >
-      {/* 1-click Revisit quick toggle */}
-      <button
-        type="button"
-        onClick={() => onToggleTag('REVISIT')}
-        title={isRevisit ? 'Tagged for Revisit (click to remove)' : 'Tag for Revisit'}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '5px',
-          backgroundColor: isRevisit ? '#FEF3C7' : '#F7F6F5',
-          color: isRevisit ? '#92400E' : '#6B6966',
-          border: isRevisit ? '1px solid #F59E0B' : '1px solid #E3E1DE',
-          borderRadius: '4px',
-          padding: '3px 9px',
-          fontSize: '11px',
-          fontWeight: 600,
-          cursor: 'pointer',
-          transition: 'all 0.15s ease',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        <Bookmark
-          size={12}
-          fill={isRevisit ? '#D97706' : 'none'}
-          color={isRevisit ? '#D97706' : '#6B6966'}
-        />
-        <span>{isRevisit ? 'Revisit Tagged' : 'Revisit'}</span>
-      </button>
-
-      {/* Active non-Revisit tags with quick remove button */}
-      {otherAppliedTags.map((tag) => (
+      {/* Active applied tags (system + custom) with quick remove button */}
+      {appliedTags.map((tag) => (
         <span
           key={tag}
           style={{

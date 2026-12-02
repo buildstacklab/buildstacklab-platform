@@ -254,8 +254,6 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
     toggleTag,
     setProblemTag,
     deleteTagGlobally,
-    isRevisit,
-    toggleRevisit,
   } = useProblemTags();
 
   const getDraftKey = useCallback(
@@ -1140,8 +1138,6 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
         selectedTagFilter={selectedTagFilter}
         onSelectTagFilter={setSelectedTagFilter}
         availableTags={availableTags}
-        revisitCount={blueprints.filter((b) => isRevisit(b.id)).length}
-        onToggleItemRevisit={toggleRevisit}
         items={filteredBlueprints.map((b) => ({
           id: b.id,
           title: b.title,
@@ -1150,7 +1146,6 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
           documentId: b.documentId,
           metaBadge: `Scale: ${b.scale}`,
           isSolved: propUserStats?.solvedProblems?.includes(b.id),
-          isRevisit: isRevisit(b.id),
           tags: getTagsForProblem(b.id),
         }))}
         selectedItemId={selectedBlueprint?.id || ''}
