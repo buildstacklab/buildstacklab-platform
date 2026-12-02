@@ -824,37 +824,6 @@ export const api = {
     }
   },
 
-  // Per-user Revisit Tagging (Persisted in SQL DB & Backblaze B2 Cloud)
-  getRevisitProblemIds: async (): Promise<string[]> => {
-    try {
-      const res = await fetch(`${API_BASE}/problems/revisit`, {
-        headers: { ...getAuthHeaders() },
-      });
-      if (!res.ok) return [];
-      const data = await res.json();
-      return Array.isArray(data) ? data : [];
-    } catch {
-      return [];
-    }
-  },
-
-  setProblemRevisit: async (
-    problemId: string,
-    revisit: boolean
-  ): Promise<{ problemId: string; revisit: boolean; revisitProblemIds: string[] } | null> => {
-    try {
-      const res = await fetch(`${API_BASE}/problems/${encodeURIComponent(problemId)}/revisit`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ revisit }),
-      });
-      if (!res.ok) return null;
-      return res.json();
-    } catch {
-      return null;
-    }
-  },
-
   // Dedicated PDF Document Whiteboard (Per-document scratchpad persisted in DB & B2 Cloud)
   saveDocumentWhiteboard: async (docId: string, data: string): Promise<WhiteboardDto | null> => {
     try {

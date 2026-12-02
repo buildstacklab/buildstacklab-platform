@@ -84,27 +84,6 @@ public class ProblemController {
         return ResponseEntity.ok(userProblemTagService.deleteUserTagGlobally(tag));
     }
 
-    /**
-     * Per-user Revisit Tag Endpoints (Persisted in SQL DB & Backblaze B2 Cloud)
-     */
-    @GetMapping("/revisit")
-    public ResponseEntity<List<String>> getRevisitProblemIds() {
-        return ResponseEntity.ok(userProblemTagService.getRevisitProblemIds());
-    }
-
-    @PutMapping("/{id}/revisit")
-    public ResponseEntity<Map<String, Object>> setProblemRevisit(
-            @PathVariable String id,
-            @RequestBody Map<String, Object> body) {
-        boolean revisit = body != null && Boolean.TRUE.equals(body.get("revisit"));
-        return ResponseEntity.ok(userProblemTagService.setRevisit(id, revisit));
-    }
-
-    @PostMapping("/{id}/revisit/toggle")
-    public ResponseEntity<Map<String, Object>> toggleProblemRevisit(@PathVariable String id) {
-        return ResponseEntity.ok(userProblemTagService.toggleRevisit(id));
-    }
-
     @GetMapping("/{id}")
     public ResponseEntity<Problem> getProblemById(@PathVariable String id) {
         return ResponseEntity.ok(problemService.getProblemById(id));

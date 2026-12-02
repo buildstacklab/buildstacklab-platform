@@ -26,9 +26,7 @@ import java.util.stream.Collectors;
 @Service
 @Transactional
 public class UserProblemTagService {
-
-    public static final String TAG_REVISIT = "REVISIT";
-    public static final List<String> SYSTEM_TAGS = List.of("REVISIT", "IMPORTANT", "TRICKY", "INTERVIEW");
+    public static final List<String> SYSTEM_TAGS = List.of("REVISIT", "IMPORTANT", "TRICKY", "INTERVIEW", "PAVAN");
     private static final int MAX_TAG_LENGTH = 32;
     private static final Logger log = LoggerFactory.getLogger(UserProblemTagService.class);
 
@@ -164,39 +162,6 @@ public class UserProblemTagService {
         return payload;
     }
 
-    // Backward-compatible Revisit helpers
-    public List<String> getRevisitProblemIds() {
-        String userId = SecurityUtils.getCurrentUserId();
-        return ensureHydratedRows(userId).stream()
-                .filter(t -> TAG_REVISIT.equalsIgnoreCase(t.getTag()))
-                .map(UserProblemTag::getProblemId)
-                .collect(Collectors.toList());
-    }
-
-    public Map<String, Object> setRevisit(String problemId, boolean revisit) {
-        Map<String, Object> tagResult = setTag(problemId, TAG_REVISIT, revisit);
-        @SuppressWarnings("unchecked")
-        Map<String, List<String>> map = (Map<String, List<String>>) tagResult.get("tagsByProblem");
-        List<String> revisitIds = map.entrySet().stream()
-                .filter(e -> e.getValue().stream().anyMatch(TAG_REVISIT::equalsIgnoreCase))
-                .map(Map.Entry::getKey)
-                .collect(Collectors.toList());
-
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("problemId", problemId);
-        result.put("revisit", revisit);
-        result.put("revisitProblemIds", revisitIds);
-        return result;
-    }
-
-    public Map<String, Object> toggleRevisit(String problemId) {
-        String userId = SecurityUtils.getCurrentUserId();
-        boolean currentlyTagged = tagRepository
-                .findByUserIdAndProblemIdAndTagIgnoreCase(userId, problemId, TAG_REVISIT)
-                .isPresent();
-        return setRevisit(problemId, !currentlyTagged);
-    }
-
     private String findPreferredUserCasing(String userId, String normalizedTag) {
         return tagRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
                 .map(UserProblemTag::getTag)
@@ -240,28 +205,6 @@ public class UserProblemTagService {
                         return tagRepository.findByUserIdOrderByCreatedAtDesc(userId);
                     }
                 }
-
-                // Legacy single revisit snapshot fallback
-                byte[] revisitBytes = cloudStorageService.downloadFile(revisitCloudKey(userId));
-                if (revisitBytes != null && revisitBytes.length > 0) {
-                    List<String> restored = objectMapper.readValue(revisitBytes, new TypeReference<List<String>>() {});
-                    if (restored != null && !restored.isEmpty()) {
-                        for (String probId : restored) {
-                            if (probId != null && !probId.isBlank() && tagRepository
-                                    .findByUserIdAndProblemIdAndTagIgnoreCase(userId, probId, TAG_REVISIT)
-                                    .isEmpty()) {
-                                tagRepository.save(new UserProblemTag(
-                                        "tag_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16),
-                                        userId,
-                                        probId,
-                                        TAG_REVISIT,
-                                        Instant.now()
-                                ));
-                            }
-                        }
-                        return tagRepository.findByUserIdOrderByCreatedAtDesc(userId);
-                    }
-                }
             } catch (Exception e) {
                 log.warn("UserProblemTagService: Failed checking B2 cloud backup for user {}: {}", userId, e.getMessage());
             }
@@ -297,10 +240,6 @@ public class UserProblemTagService {
         return "user_tags/" + userId + "/all_tags.json";
     }
 
-    private String revisitCloudKey(String userId) {
-        return "user_tags/" + userId + "/revisit.json";
-    }
-
     private void mirrorSnapshotsAsync(String userId, Map<String, List<String>> tagsByProblem) {
         if (cloudStorageService == null || !cloudStorageService.isConfigured()) {
             return;
@@ -314,13 +253,6 @@ public class UserProblemTagService {
         try {
             byte[] allJson = objectMapper.writeValueAsString(tagsByProblem).getBytes(StandardCharsets.UTF_8);
             cloudStorageService.uploadFile(allTagsCloudKey(userId), allJson, "application/json");
-
-            List<String> revisitIds = tagsByProblem.entrySet().stream()
-                    .filter(e -> e.getValue().stream().anyMatch(TAG_REVISIT::equalsIgnoreCase))
-                    .map(Map.Entry::getKey)
-                    .collect(Collectors.toList());
-            byte[] revisitJson = objectMapper.writeValueAsString(revisitIds).getBytes(StandardCharsets.UTF_8);
-            cloudStorageService.uploadFile(revisitCloudKey(userId), revisitJson, "application/json");
         } catch (Exception e) {
             log.warn("UserProblemTagService: Failed mirroring tag snapshots to B2 cloud for user {}: {}", userId, e.getMessage());
         }
