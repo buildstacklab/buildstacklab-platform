@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
 @Service
 @Transactional
 public class UserProblemTagService {
-    public static final List<String> SYSTEM_TAGS = List.of("REVISIT", "IMPORTANT", "TRICKY", "INTERVIEW", "PAVAN");
+    public static final List<String> SYSTEM_TAGS = List.of("REVISIT", "IMPORTANT", "TRICKY", "INTERVIEW");
     private static final int MAX_TAG_LENGTH = 32;
     private static final Logger log = LoggerFactory.getLogger(UserProblemTagService.class);
 
