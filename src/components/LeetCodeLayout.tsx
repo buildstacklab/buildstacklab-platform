@@ -39,6 +39,13 @@ import api, {
 } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { safeStorageSet, evictWhiteboardCaches } from '../utils/safeStorage';
+import {
+  readSelectedCourseId,
+  writeSelectedCourseId,
+  readTrackLastProblemId,
+  resolveSelectionFromItems,
+} from '../utils/courseSelection';
+import { useCourseScopedSelection } from '../hooks/useCourseScopedSelection';
 import { useProblemTags } from '../hooks/useProblemTags';
 
 // Stale / mismatched template detector that prevents cross-problem code leakage without ever wiping real user code
@@ -267,14 +274,8 @@ export const LeetCodeLayout: React.FC = () => {
     }
   });
   const [selectedCourseId, setSelectedCourseId] = useState<string>(() => {
-    try {
-      const uPrefix = user?.id ? user.id : 'guest';
-      return localStorage.getItem(`learning_selected_course_id_${uPrefix}`)
-        || localStorage.getItem('learning_selected_course_id')
-        || '';
-    } catch {
-      return '';
-    }
+    const uPrefix = user?.id ? user.id : 'guest';
+    return readSelectedCourseId(uPrefix);
   });
 
   const handleViewModeChange = (mode: 'home' | 'workspace') => {
@@ -312,17 +313,6 @@ export const LeetCodeLayout: React.FC = () => {
     }
   };
 
-  const handleSelectCourse = (courseId: string) => {
-    setSelectedCourseId(courseId);
-    try {
-      localStorage.setItem(`learning_selected_course_id_${userPrefix}`, courseId);
-      localStorage.setItem('learning_selected_course_id', courseId);
-    } catch (e) {
-      console.warn('LocalStorage save failed:', e);
-    }
-    setSidebarRefreshKey((k) => k + 1);
-  };
-
   const [courses, setCourses] = useState<CourseDto[]>([]);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState<number>(0);
   const fetchCourses = useCallback(async () => {
@@ -334,22 +324,12 @@ export const LeetCodeLayout: React.FC = () => {
         if (!exists) {
           const validId = list[0].id;
           setSelectedCourseId(validId);
-          try {
-            localStorage.setItem(`learning_selected_course_id_${userPrefix}`, validId);
-            localStorage.setItem('learning_selected_course_id', validId);
-          } catch (e) {
-            console.warn('LocalStorage save failed:', e);
-          }
+          writeSelectedCourseId(userPrefix, validId);
         }
       } else {
         // User has no courses (e.g. deleted all courses)
         setSelectedCourseId('');
-        try {
-          localStorage.removeItem(`learning_selected_course_id_${userPrefix}`);
-          localStorage.removeItem('learning_selected_course_id');
-        } catch (e) {
-          console.warn('LocalStorage cleanup failed:', e);
-        }
+        writeSelectedCourseId(userPrefix, '');
       }
     } catch (e) {
       console.warn('Failed to fetch courses in layout:', e);
@@ -357,15 +337,19 @@ export const LeetCodeLayout: React.FC = () => {
   }, [selectedCourseId, userPrefix]);
 
   const activeCourse = courses.find((c) => c.id === selectedCourseId) || courses[0];
+  const activeCourseId = selectedCourseId || activeCourse?.id || '';
+  const activeCourseIdRef = useRef<string>(activeCourseId);
+
+  useEffect(() => {
+    activeCourseIdRef.current = activeCourseId;
+  }, [activeCourseId]);
 
   const [problemsList, setProblemsList] = useState<ProblemDto[]>([]);
-  const [currentProblemId, setCurrentProblemId] = useState<string>(() => {
-    try {
-      return localStorage.getItem('learning_last_problem_id') || '';
-    } catch {
-      return '';
-    }
-  });
+  const {
+    selectedId: currentProblemId,
+    selectId: selectProblemId,
+    clearSelectionInMemory,
+  } = useCourseScopedSelection('algorithms', userPrefix, activeCourseId);
   const [problem, setProblem] = useState<ProblemDto | null>(null);
   const [testCases, setTestCases] = useState<TestCaseDto[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRecordDto[]>([]);
@@ -559,11 +543,11 @@ export const LeetCodeLayout: React.FC = () => {
   const algoFileInputRef = useRef<HTMLInputElement>(null);
 
   // Fetch full problem list for catalog navigation (scoped strictly to ALGORITHMS track)
-  const fetchProblemsCatalog = useCallback(async () => {
+  const fetchProblemsCatalog = useCallback(async (overrideCourseId?: string) => {
     setIsLoadingProblems(true);
     try {
       let list: ProblemDto[] = [];
-      const targetCourse = selectedCourseId || activeCourse?.id;
+      const targetCourse = overrideCourseId !== undefined ? overrideCourseId : activeCourseIdRef.current;
       if (targetCourse) {
         try {
           list = await api.getCourseTrackProblems(targetCourse, 'ALGORITHMS');
@@ -581,22 +565,47 @@ export const LeetCodeLayout: React.FC = () => {
     } finally {
       setIsLoadingProblems(false);
     }
-  }, [selectedCourseId, activeCourse?.id]);
+  }, []);
 
-  const fetchAlgoDocuments = useCallback(async () => {
-    const targetCourse = selectedCourseId || activeCourse?.id;
-    if (!targetCourse) return;
+  const fetchAlgoDocuments = useCallback(async (overrideCourseId?: string) => {
+    const targetCourse = overrideCourseId !== undefined ? overrideCourseId : activeCourseIdRef.current;
+    if (!targetCourse) {
+      setAlgoDocuments([]);
+      return;
+    }
     try {
       const docs = await api.getCourseDocuments(targetCourse, 'ALGORITHMS');
       setAlgoDocuments(docs);
     } catch (err) {
       console.warn('Could not load Algorithms documents:', err);
     }
-  }, [selectedCourseId, activeCourse?.id]);
+  }, []);
 
   useEffect(() => {
     fetchAlgoDocuments();
-  }, [fetchAlgoDocuments, selectedCourseId, sidebarRefreshKey]);
+  }, [fetchAlgoDocuments, activeCourseId, sidebarRefreshKey]);
+
+  const handleSelectCourse = useCallback((courseId: string) => {
+    flushPendingDraft(false);
+    activeCourseIdRef.current = courseId;
+    setSelectedCourseId(courseId);
+    writeSelectedCourseId(userPrefix, courseId);
+
+    // Clear active problem state immediately so stale items from previous courses never linger
+    loadRequestIdRef.current++;
+    hasEditedCurrentRef.current = false;
+    clearSelectionInMemory();
+    setProblem(null);
+    setTestCases([]);
+    setSubmissions([]);
+    setSubmissionResult(null);
+    setHasRun(false);
+    setCode('');
+    setAlgoDocuments([]);
+    setProblemsList([]);
+    setIsLoadingProblems(true);
+    setSidebarRefreshKey((k) => k + 1);
+  }, [flushPendingDraft, userPrefix, clearSelectionInMemory]);
 
   // Delete Document Modal State
   const [deleteDocModal, setDeleteDocModal] = useState<{
@@ -618,7 +627,8 @@ export const LeetCodeLayout: React.FC = () => {
   };
 
   const handleConfirmDeleteAlgoDocument = async () => {
-    const targetCourse = selectedCourseId || activeCourse?.id || 'course_knowledgegraph';
+    const targetCourse = activeCourseIdRef.current;
+    if (!targetCourse) return;
     await api.deleteCourseDocument(targetCourse, deleteDocModal.docId);
     if (readingDoc?.id === deleteDocModal.docId) {
       setReadingDoc(null);
@@ -675,55 +685,30 @@ export const LeetCodeLayout: React.FC = () => {
   }, []);
 
   const [systemsCount, setSystemsCount] = useState<number>(0);
-
-  const fetchSystemsCount = useCallback(async () => {
-    try {
-      const list = selectedCourseId
-        ? await api.getCourseTrackProblems(selectedCourseId, 'SYSTEMS').catch(() => [])
-        : await api.getProblems({ track: 'SYSTEMS' });
-      setSystemsCount(list.length);
-    } catch (e) {
-      console.warn('Failed to fetch systems count:', e);
-    }
-  }, [selectedCourseId]);
-
-  useEffect(() => {
-    fetchSystemsCount();
-  }, [fetchSystemsCount, selectedCourseId, sidebarRefreshKey]);
-
   const [databaseCount, setDatabaseCount] = useState<number>(0);
-
-  const fetchDatabaseCount = useCallback(async () => {
-    try {
-      const list = selectedCourseId
-        ? await api.getCourseTrackProblems(selectedCourseId, 'DATABASE').catch(() => [])
-        : await api.getProblems({ track: 'DATABASE' });
-      setDatabaseCount(list.length);
-    } catch (e) {
-      console.warn('Failed to fetch database count:', e);
-    }
-  }, [selectedCourseId]);
-
-  useEffect(() => {
-    fetchDatabaseCount();
-  }, [fetchDatabaseCount, selectedCourseId, sidebarRefreshKey]);
-
   const [sysDesignCount, setSysDesignCount] = useState<number>(0);
 
-  const fetchSysDesignCount = useCallback(async () => {
-    try {
-      const list = selectedCourseId
-        ? await api.getCourseTrackProblems(selectedCourseId, 'SYS_DESIGN').catch(() => [])
-        : await api.getProblems({ track: 'SYS_DESIGN' });
-      setSysDesignCount(list.length);
-    } catch (e) {
-      console.warn('Failed to fetch sys design count:', e);
-    }
-  }, [selectedCourseId]);
+  const fetchTrackCount = useCallback(
+    async (track: 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN', setter: (n: number) => void) => {
+      if (!selectedCourseId) {
+        setter(0);
+        return;
+      }
+      try {
+        const list = await api.getCourseTrackProblems(selectedCourseId, track).catch(() => []);
+        setter(list.length);
+      } catch (e) {
+        console.warn(`Failed to fetch ${track} count:`, e);
+      }
+    },
+    [selectedCourseId]
+  );
 
   useEffect(() => {
-    fetchSysDesignCount();
-  }, [fetchSysDesignCount, selectedCourseId, sidebarRefreshKey]);
+    fetchTrackCount('SYSTEMS', setSystemsCount);
+    fetchTrackCount('DATABASE', setDatabaseCount);
+    fetchTrackCount('SYS_DESIGN', setSysDesignCount);
+  }, [fetchTrackCount, selectedCourseId, sidebarRefreshKey]);
 
   // Load problem details, test cases, and submissions for a given problemId
   // Always prioritizes the user's latest saved/submitted code!
@@ -754,7 +739,17 @@ export const LeetCodeLayout: React.FC = () => {
 
       let p: ProblemDto | null = null;
       if (probResult.status === 'fulfilled') {
-        p = probResult.value;
+        const fetched = probResult.value;
+        const expectedCourseId = activeCourseIdRef.current;
+        if (expectedCourseId && fetched.courseId && fetched.courseId !== expectedCourseId) {
+          // Guard against cross-course stale problem leakage
+          setProblem(null);
+          setTestCases([]);
+          setSubmissions([]);
+          setIsLoading(false);
+          return;
+        }
+        p = fetched;
         setProblem(p);
       } else {
         setProblem(null);
@@ -880,7 +875,7 @@ export const LeetCodeLayout: React.FC = () => {
         safeStorageSet(`learning_last_lang_${problemId}`, resolvedLang);
         safeStorageSet(getLangKey(problemId), resolvedLang);
       }
-      safeStorageSet('learning_last_problem_id', problemId);
+      selectProblemId(problemId, p.courseId || activeCourseIdRef.current);
     } catch (err) {
       console.error(`Failed to load problem ${problemId} data from backend:`, err);
     } finally {
@@ -888,7 +883,7 @@ export const LeetCodeLayout: React.FC = () => {
         setIsLoading(false);
       }
     }
-  }, [language, getDraftKey, getLangKey]);
+  }, [language, getDraftKey, getLangKey, selectProblemId]);
 
   const prevUserIdRef = useRef<string | undefined>(user?.id);
 
@@ -920,8 +915,9 @@ export const LeetCodeLayout: React.FC = () => {
     fetchCourses();
     fetchProblemsCatalog();
     fetchUserStats();
-    const initialProbId = localStorage.getItem('learning_last_problem_id');
-    if (initialProbId) {
+    const initialCourseId = readSelectedCourseId(userPrefix);
+    const initialProbId = readTrackLastProblemId('algorithms', userPrefix, initialCourseId);
+    if (initialCourseId && initialProbId) {
       loadProblemData(initialProbId);
     } else {
       setIsLoading(false);
@@ -935,14 +931,23 @@ export const LeetCodeLayout: React.FC = () => {
     }
     prevUserIdRef.current = user?.id;
     const uPrefix = user?.id ? user.id : 'guest';
-    const savedCourseId = localStorage.getItem(`learning_selected_course_id_${uPrefix}`) || '';
+    const savedCourseId = readSelectedCourseId(uPrefix);
+    activeCourseIdRef.current = savedCourseId;
     setSelectedCourseId(savedCourseId);
+    setProblem(null);
+    setTestCases([]);
+    setSubmissions([]);
+    setSubmissionResult(null);
+    setHasRun(false);
     fetchCourses();
     fetchUserStats();
-    if (currentProblemId) {
-      loadProblemData(currentProblemId);
+    const savedProbId = readTrackLastProblemId('algorithms', uPrefix, savedCourseId);
+    if (savedCourseId && savedProbId) {
+      loadProblemData(savedProbId);
+    } else {
+      setIsLoading(false);
     }
-  }, [user?.id, fetchCourses, fetchUserStats, currentProblemId, loadProblemData]);
+  }, [user?.id, fetchCourses, fetchUserStats, loadProblemData]);
 
   // Sync problem catalog whenever courses list or active course changes
   useEffect(() => {
@@ -950,19 +955,18 @@ export const LeetCodeLayout: React.FC = () => {
   }, [courses, selectedCourseId, fetchProblemsCatalog]);
 
   // Switch to selected problem
-  const handleSelectProblem = (id: string) => {
+  const handleSelectProblem = (id: string, overrideCourseId?: string) => {
+    const targetCourse = overrideCourseId !== undefined ? overrideCourseId : activeCourseIdRef.current;
     if (!id) {
       flushPendingDraft(false);
-      setCurrentProblemId('');
+      loadRequestIdRef.current++;
+      selectProblemId('', targetCourse);
       setProblem(null);
       setTestCases([]);
       setSubmissions([]);
+      setSubmissionResult(null);
+      setHasRun(false);
       setIsLoading(false);
-      try {
-        localStorage.removeItem('learning_last_problem_id');
-      } catch (e) {
-        console.warn('LocalStorage remove failed:', e);
-      }
       return;
     }
 
@@ -971,44 +975,50 @@ export const LeetCodeLayout: React.FC = () => {
       safeStorageSet(getLangKey(currentProblemId), language);
     }
     flushPendingDraft(false);
-    setCurrentProblemId(id);
-    safeStorageSet('learning_last_problem_id', id);
+    selectProblemId(id, targetCourse);
     loadProblemData(id);
   };
 
-  // Ensure an algorithm problem is loaded if problemsList exists
+  // Reconcile selected algorithm problem with active course catalog (clears when empty)
   useEffect(() => {
-    if (problemsList.length > 0) {
-      if (!currentProblemId) {
-        // In incognito or fresh browser session: check if user has existing whiteboard notes or recent problem
-        api.getAllWhiteboards().then((wbs) => {
-          if (wbs && wbs.length > 0) {
-            const matched = problemsList.find((p) => p.id === wbs[0].problemId);
-            if (matched) {
-              handleSelectProblem(matched.id);
-              return;
-            }
-          }
-          handleSelectProblem(problemsList[0].id);
-        }).catch(() => {
-          handleSelectProblem(problemsList[0].id);
-        });
-      } else {
-        const isValid = problemsList.some((p) => p.id === currentProblemId);
-        if (!isValid) {
-          handleSelectProblem(problemsList[0].id);
-        }
+    if (isLoadingProblems) return;
+
+    if (problemsList.length === 0) {
+      if (currentProblemId || problem) {
+        handleSelectProblem('');
       }
+      return;
     }
-  }, [problemsList, currentProblemId]);
+
+    const savedId = readTrackLastProblemId('algorithms', userPrefix, activeCourseId);
+    const resolvedId = resolveSelectionFromItems(problemsList, currentProblemId, savedId);
+
+    if (!currentProblemId && !savedId) {
+      // In incognito or fresh browser session: check if user has existing whiteboard notes
+      api.getAllWhiteboards().then((wbs) => {
+        const wbMatch = wbs && wbs.length > 0
+          ? problemsList.find((p) => p.id === wbs[0].problemId)
+          : undefined;
+        handleSelectProblem(wbMatch?.id || resolvedId);
+      }).catch(() => {
+        handleSelectProblem(resolvedId);
+      });
+    } else if (resolvedId !== currentProblemId || (!problem && !isLoading)) {
+      handleSelectProblem(resolvedId);
+    }
+  }, [problemsList, isLoadingProblems, currentProblemId, activeCourseId, userPrefix]);
 
   const handleStartAlgoIngestion = async () => {
     if (!algoIngestFile || isAlgoIngesting) return;
+    const targetCourse = activeCourseIdRef.current;
+    if (!targetCourse) {
+      alert('Please select or create a course before ingesting literature.');
+      return;
+    }
     setIsAlgoIngesting(true);
     setAlgoIngestStatusText('Analyzing algorithm literature and synthesizing coding challenges...');
 
     try {
-      const targetCourse = selectedCourseId || activeCourse?.id || 'course_knowledgegraph';
       const docTitle = algoIngestFile.name.replace(/\.[^/.]+$/, '');
 
       await api.uploadCourseDocument(
@@ -1033,7 +1043,7 @@ export const LeetCodeLayout: React.FC = () => {
       const updatedDocs = await api.getCourseDocuments(targetCourse, 'ALGORITHMS');
       const newlyGenerated = updatedDocs.find((d) => d.title === docTitle)?.problems || [];
       if (newlyGenerated.length > 0) {
-        handleSelectProblem(newlyGenerated[0].id);
+        handleSelectProblem(newlyGenerated[0].id, targetCourse);
       }
 
       setTimeout(() => {
@@ -1308,21 +1318,22 @@ export const LeetCodeLayout: React.FC = () => {
         onSelectCourse={async (courseId) => {
           handleSelectCourse(courseId);
           handleViewModeChange('workspace');
-          // Refresh courses, problems catalog, stats, and force sidebar to re-fetch immediately
+          // Refresh courses, target course catalog, and stats immediately
           await fetchCourses();
-          await fetchProblemsCatalog();
+          await fetchProblemsCatalog(courseId);
           await fetchUserStats();
           setSidebarRefreshKey((k) => k + 1);
 
-          // Auto-select the first problem of the target course
+          // Auto-select saved or first problem of target course, or keep empty if none exist
           try {
             const docs = await api.getCourseDocuments(courseId);
             const probs = docs.flatMap((d) => d.problems || []);
-            if (probs.length > 0) {
-              handleSelectProblem(probs[0].id);
-            }
+            const savedId = readTrackLastProblemId('algorithms', userPrefix, courseId);
+            const nextId = resolveSelectionFromItems(probs, savedId);
+            handleSelectProblem(nextId, courseId);
           } catch (e) {
             console.warn('Failed to auto-select problem for course:', e);
+            handleSelectProblem('', courseId);
           }
         }}
         userStats={userStats}
@@ -1416,7 +1427,8 @@ export const LeetCodeLayout: React.FC = () => {
                 if (found) setReadingDoc(found);
               }}
               onDownloadDocument={(doc) => {
-                const targetCourse = selectedCourseId || activeCourse?.id || 'course_knowledgegraph';
+                const targetCourse = activeCourseIdRef.current;
+                if (!targetCourse) return;
                 const url = api.getDocumentFileUrl(targetCourse, doc.id, true);
                 window.open(url, '_blank');
               }}
@@ -1662,21 +1674,21 @@ export const LeetCodeLayout: React.FC = () => {
           <SystemsInternalsWorkspace
             courseId={selectedCourseId}
             onRefreshUserStats={fetchUserStats}
-            onProblemCountChange={fetchSystemsCount}
+            onProblemCountChange={() => fetchTrackCount('SYSTEMS', setSystemsCount)}
             userStats={userStats}
           />
         ) : activeTrack === 'database' ? (
           <DatabaseEnginesWorkspace
             courseId={selectedCourseId}
             onRefreshUserStats={fetchUserStats}
-            onProblemCountChange={fetchDatabaseCount}
+            onProblemCountChange={() => fetchTrackCount('DATABASE', setDatabaseCount)}
             userStats={userStats}
           />
         ) : (
           <SystemDesignWorkspace
             courseId={selectedCourseId}
             onRefreshUserStats={fetchUserStats}
-            onProblemCountChange={fetchSysDesignCount}
+            onProblemCountChange={() => fetchTrackCount('SYS_DESIGN', setSysDesignCount)}
             userStats={userStats}
           />
         )}

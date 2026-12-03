@@ -48,6 +48,7 @@ import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
 import { useAuth } from '../../context/AuthContext';
 import { safeStorageSet } from '../../utils/safeStorage';
 import DeleteDocumentModal from '../Modal/DeleteDocumentModal';
+import { useCourseScopedSelection } from '../../hooks/useCourseScopedSelection';
 import { useProblemTags } from '../../hooks/useProblemTags';
 import ProblemTagBar from '../Common/ProblemTagBar';
 import api, {
@@ -211,14 +212,14 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   onProblemCountChange,
   userStats: propUserStats,
 }) => {
+  const { user } = useAuth();
+  const userPrefix = user?.id || 'guest';
   const [blueprints, setBlueprints] = useState<DynamicSystemDesignBlueprint[]>([]);
-  const [selectedBlueprintId, setSelectedBlueprintId] = useState<string>(() => {
-    try {
-      return localStorage.getItem('learning_sysdesign_last_id') || '';
-    } catch {
-      return '';
-    }
-  });
+  const {
+    selectedId: selectedBlueprintId,
+    selectId: selectBlueprintId,
+    reconcileWithItems: reconcileSysDesignSelection,
+  } = useCourseScopedSelection('sysdesign', userPrefix, courseId);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'blueprint' | 'capacity' | 'tradeoffs' | 'lld' | 'submissions'>('blueprint');
   const [specTab, setSpecTab] = useState<'spec' | 'submissions'>('spec');
@@ -243,8 +244,6 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // LLD Code Editor & Execution State
-  const { user } = useAuth();
-  const userPrefix = user?.id || 'guest';
   const {
     availableTags,
     systemTags,
@@ -289,32 +288,40 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
 
   // Fetch dynamic blueprints from backend
   const fetchSysDesignBlueprints = useCallback(async () => {
-    const targetCourse = courseId || 'course_knowledgegraph';
+    if (!courseId) {
+      setBlueprints([]);
+      reconcileSysDesignSelection([]);
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
-      const problems = await api.getCourseTrackProblems(targetCourse, 'SYS_DESIGN');
+      const problems = await api.getCourseTrackProblems(courseId, 'SYS_DESIGN');
       if (problems && problems.length > 0) {
         const mapped = problems.map(mapProblemToBlueprint);
         setBlueprints(mapped);
-        setSelectedBlueprintId((prev) => {
-          if (prev && mapped.some((m) => m.id === prev)) return prev;
-          return mapped[0].id;
-        });
+        reconcileSysDesignSelection(mapped);
       } else {
         setBlueprints([]);
+        reconcileSysDesignSelection([]);
       }
     } catch (err) {
       console.warn('Failed to load dynamic system design blueprints from backend:', err);
+      setBlueprints([]);
+      reconcileSysDesignSelection([]);
     } finally {
       setIsLoading(false);
     }
-  }, [courseId]);
+  }, [courseId, reconcileSysDesignSelection]);
 
   // Fetch documents for SYS_DESIGN track
   const fetchSysDocuments = useCallback(async () => {
-    const targetCourse = courseId || 'course_knowledgegraph';
+    if (!courseId) {
+      setSysDocuments([]);
+      return;
+    }
     try {
-      const docs = await api.getCourseDocuments(targetCourse, 'SYS_DESIGN');
+      const docs = await api.getCourseDocuments(courseId, 'SYS_DESIGN');
       setSysDocuments(docs || []);
     } catch (err) {
       console.warn('Could not load System Design literature documents:', err);
@@ -739,11 +746,14 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
       alert('Please select a System Design PDF or whitepaper first.');
       return;
     }
-    const targetCourse = courseId || 'course_knowledgegraph';
+    if (!courseId) {
+      alert('Please select or create a course before ingesting literature.');
+      return;
+    }
     setIsIngesting(true);
     setIngestStatusText('Reading distributed architecture & synthesizing HLD/LLD blueprints...');
     try {
-      await api.uploadCourseDocument(targetCourse, ingestFile, ingestFile.name, {
+      await api.uploadCourseDocument(courseId, ingestFile, ingestFile.name, {
         track: 'SYS_DESIGN',
         easyCount,
         mediumCount,
@@ -783,8 +793,8 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   };
 
   const handleConfirmDeleteDocument = async () => {
-    const targetCourse = courseId || 'course_knowledgegraph';
-    await api.deleteCourseDocument(targetCourse, deleteDocModal.docId);
+    if (!courseId) return;
+    await api.deleteCourseDocument(courseId, deleteDocModal.docId);
     if (readingDoc?.id === deleteDocModal.docId) {
       setReadingDoc(null);
     }
@@ -1119,8 +1129,8 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
           if (found) setReadingDoc(found);
         }}
         onDownloadDocument={(doc) => {
-          const targetCourse = courseId || 'course_knowledgegraph';
-          const url = api.getDocumentFileUrl(targetCourse, doc.id, true);
+          if (!courseId) return;
+          const url = api.getDocumentFileUrl(courseId, doc.id, true);
           window.open(url, '_blank');
         }}
         onDeleteDocument={(docId, docTitle) => handleDeleteDocument(docId, docTitle)}
@@ -1151,10 +1161,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
         selectedItemId={selectedBlueprint?.id || ''}
         onSelectItem={(id) => {
           flushPendingDraft(false);
-          setSelectedBlueprintId(id);
-          try {
-            localStorage.setItem('learning_sysdesign_last_id', id);
-          } catch {}
+          selectBlueprintId(id);
         }}
         isLoading={isLoading}
         loadingMessage="Loading distributed blueprints..."

@@ -52,6 +52,7 @@ import api, {
 import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
 import { useAuth } from '../../context/AuthContext';
 import { safeStorageSet } from '../../utils/safeStorage';
+import { useCourseScopedSelection } from '../../hooks/useCourseScopedSelection';
 import { useProblemTags } from '../../hooks/useProblemTags';
 import ProblemTagBar from '../Common/ProblemTagBar';
 
@@ -390,14 +391,14 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   onProblemCountChange,
   userStats: propUserStats,
 }) => {
+  const { user } = useAuth();
+  const userPrefix = user?.id || 'guest';
   const [challenges, setChallenges] = useState<DatabaseChallenge[]>([]);
-  const [selectedId, setSelectedId] = useState<string>(() => {
-    try {
-      return localStorage.getItem('learning_db_last_id') || '';
-    } catch {
-      return '';
-    }
-  });
+  const {
+    selectedId,
+    selectId: selectChallengeId,
+    reconcileWithItems: reconcileDatabaseSelection,
+  } = useCourseScopedSelection('database', userPrefix, courseId);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoadingProblems, setIsLoadingProblems] = useState<boolean>(true);
@@ -435,9 +436,6 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   const currentUserStats = propUserStats || internalUserStats;
 
   // Editor language & code
-  const { user } = useAuth();
-  const userPrefix = user?.id || 'guest';
-
   const getDraftKey = useCallback(
     (challengeId: string, lang: string) => `learning_db_code_${userPrefix}_${challengeId}_${lang}`,
     [userPrefix]
@@ -499,8 +497,6 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         } catch {
           problems = [];
         }
-      } else {
-        problems = await api.getProblems({ track: 'DATABASE' });
       }
 
       if (problems && problems.length > 0) {
@@ -523,20 +519,15 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         });
 
         setChallenges(mapped);
-        setSelectedId((prev) => {
-          if (prev && mapped.some((m) => m.id === prev)) {
-            return prev;
-          }
-          return mapped[0]?.id || '';
-        });
+        reconcileDatabaseSelection(mapped);
       } else {
         setChallenges([]);
-        setSelectedId('');
+        reconcileDatabaseSelection([]);
       }
     } catch (err) {
       console.warn('Could not load dynamic database problems:', err);
       setChallenges([]);
-      setSelectedId('');
+      reconcileDatabaseSelection([]);
     } finally {
       setIsLoadingProblems(false);
     }
@@ -546,9 +537,12 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   const [readingDoc, setReadingDoc] = useState<CourseDocumentDto | null>(null);
 
   const fetchDbDocuments = async () => {
+    if (!courseId) {
+      setDbDocuments([]);
+      return;
+    }
     try {
-      const targetCourse = courseId || 'course_knowledgegraph';
-      const docs = await api.getCourseDocuments(targetCourse, 'DATABASE');
+      const docs = await api.getCourseDocuments(courseId, 'DATABASE');
       setDbDocuments(docs);
     } catch (err) {
       console.warn('Could not load Database documents:', err);
@@ -580,8 +574,8 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   };
 
   const handleConfirmDeleteDbDocument = async () => {
-    const targetCourse = courseId || 'course_knowledgegraph';
-    await api.deleteCourseDocument(targetCourse, deleteDocModal.docId);
+    if (!courseId) return;
+    await api.deleteCourseDocument(courseId, deleteDocModal.docId);
     if (readingDoc?.id === deleteDocModal.docId) {
       setReadingDoc(null);
     }
@@ -980,15 +974,18 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   // Ingest DB Literature
   const handleIngestSubmit = async () => {
     if (!ingestFile) return;
+    if (!courseId) {
+      alert('Please select or create a course before ingesting literature.');
+      return;
+    }
     setIsIngesting(true);
     setIngestStatusText('Analyzing storage paper and generating engine challenges...');
 
     try {
-      const targetCourse = courseId || 'course_knowledgegraph';
       const docTitle = ingestFile.name.replace(/\.[^/.]+$/, '');
 
       await api.uploadCourseDocument(
-        targetCourse,
+        courseId,
         ingestFile,
         docTitle,
         {
@@ -1089,8 +1086,8 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
           if (found) setReadingDoc(found);
         }}
         onDownloadDocument={(doc) => {
-          const targetCourse = courseId || "course_knowledgegraph";
-          const url = api.getDocumentFileUrl(targetCourse, doc.id, true);
+          if (!courseId) return;
+          const url = api.getDocumentFileUrl(courseId, doc.id, true);
           window.open(url, "_blank");
         }}
         onDeleteDocument={(docId) => {
@@ -1118,10 +1115,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         selectedItemId={selectedId}
         onSelectItem={(id) => {
           flushPendingDraft(false);
-          setSelectedId(id);
-          try {
-            localStorage.setItem('learning_db_last_id', id);
-          } catch {}
+          selectChallengeId(id);
         }}
         isLoading={isLoadingProblems}
         loadingMessage="Loading Storage Engine track..."

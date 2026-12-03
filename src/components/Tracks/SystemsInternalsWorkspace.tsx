@@ -52,6 +52,7 @@ import api, {
 import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
 import { useAuth } from '../../context/AuthContext';
 import { safeStorageSet } from '../../utils/safeStorage';
+import { useCourseScopedSelection } from '../../hooks/useCourseScopedSelection';
 import { useProblemTags } from '../../hooks/useProblemTags';
 import ProblemTagBar from '../Common/ProblemTagBar';
 
@@ -564,14 +565,14 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
   onProblemCountChange,
   userStats: propUserStats,
 }) => {
+  const { user } = useAuth();
+  const userPrefix = user?.id || 'guest';
   const [challenges, setChallenges] = useState<SystemsChallenge[]>([]);
-  const [selectedId, setSelectedId] = useState<string>(() => {
-    try {
-      return localStorage.getItem('learning_systems_last_id') || '';
-    } catch {
-      return '';
-    }
-  });
+  const {
+    selectedId,
+    selectId: selectChallengeId,
+    reconcileWithItems: reconcileSystemsSelection,
+  } = useCourseScopedSelection('systems', userPrefix, courseId);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isLoadingProblems, setIsLoadingProblems] = useState<boolean>(true);
@@ -609,9 +610,6 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
   const currentUserStats = propUserStats || internalUserStats;
 
   // Editor language & code
-  const { user } = useAuth();
-  const userPrefix = user?.id || 'guest';
-
   const getDraftKey = useCallback(
     (challengeId: string, lang: string) => `learning_systems_code_${userPrefix}_${challengeId}_${lang}`,
     [userPrefix]
@@ -662,8 +660,6 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
         } catch {
           problems = [];
         }
-      } else {
-        problems = await api.getProblems({ track: 'SYSTEMS' });
       }
 
       if (problems && problems.length > 0) {
@@ -686,20 +682,15 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
         });
 
         setChallenges(mapped);
-        setSelectedId((prev) => {
-          if (prev && mapped.some((m) => m.id === prev)) {
-            return prev;
-          }
-          return mapped[0]?.id || '';
-        });
+        reconcileSystemsSelection(mapped);
       } else {
         setChallenges([]);
-        setSelectedId('');
+        reconcileSystemsSelection([]);
       }
     } catch (err) {
       console.warn('Could not load dynamic systems problems:', err);
       setChallenges([]);
-      setSelectedId('');
+      reconcileSystemsSelection([]);
     } finally {
       setIsLoadingProblems(false);
     }
@@ -709,9 +700,12 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
   const [readingDoc, setReadingDoc] = useState<CourseDocumentDto | null>(null);
 
   const fetchOsDocuments = async () => {
+    if (!courseId) {
+      setOsDocuments([]);
+      return;
+    }
     try {
-      const targetCourse = courseId || 'course_knowledgegraph';
-      const docs = await api.getCourseDocuments(targetCourse, 'SYSTEMS');
+      const docs = await api.getCourseDocuments(courseId, 'SYSTEMS');
       setOsDocuments(docs);
     } catch (err) {
       console.warn('Could not load OS documents:', err);
@@ -743,8 +737,8 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
   };
 
   const handleConfirmDeleteOsDocument = async () => {
-    const targetCourse = courseId || 'course_knowledgegraph';
-    await api.deleteCourseDocument(targetCourse, deleteDocModal.docId);
+    if (!courseId) return;
+    await api.deleteCourseDocument(courseId, deleteDocModal.docId);
     if (readingDoc?.id === deleteDocModal.docId) {
       setReadingDoc(null);
     }
@@ -1150,12 +1144,15 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
       alert('Please select an OS PDF or syllabus document first.');
       return;
     }
-    const targetCourse = courseId || 'course_knowledgegraph';
+    if (!courseId) {
+      alert('Please select or create a course before ingesting literature.');
+      return;
+    }
     setIsIngesting(true);
     setIngestStatusText('Reading kernel concepts & extracting concurrency invariants...');
 
     try {
-      await api.uploadCourseDocument(targetCourse, ingestFile, ingestFile.name, {
+      await api.uploadCourseDocument(courseId, ingestFile, ingestFile.name, {
         track: 'SYSTEMS',
         easyCount,
         mediumCount,
@@ -1272,10 +1269,7 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
         selectedItemId={selectedId}
         onSelectItem={(id) => {
           flushPendingDraft(false);
-          setSelectedId(id);
-          try {
-            localStorage.setItem('learning_systems_last_id', id);
-          } catch {}
+          selectChallengeId(id);
         }}
         isLoading={isLoadingProblems}
         loadingMessage="Loading Systems track..."
