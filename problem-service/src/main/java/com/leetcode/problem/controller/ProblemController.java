@@ -10,12 +10,14 @@ import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.service.CodeDraftService;
 import com.leetcode.problem.service.ProblemService;
 import com.leetcode.problem.service.ProblemWhiteboardService;
+import com.leetcode.problem.service.UserProblemTagService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/problems")
@@ -24,14 +26,17 @@ public class ProblemController {
     private final ProblemService problemService;
     private final CodeDraftService codeDraftService;
     private final ProblemWhiteboardService problemWhiteboardService;
+    private final UserProblemTagService userProblemTagService;
 
     public ProblemController(
             ProblemService problemService,
             CodeDraftService codeDraftService,
-            ProblemWhiteboardService problemWhiteboardService) {
+            ProblemWhiteboardService problemWhiteboardService,
+            UserProblemTagService userProblemTagService) {
         this.problemService = problemService;
         this.codeDraftService = codeDraftService;
         this.problemWhiteboardService = problemWhiteboardService;
+        this.userProblemTagService = userProblemTagService;
     }
 
     @GetMapping
@@ -47,6 +52,36 @@ public class ProblemController {
     @GetMapping("/track/{track}")
     public ResponseEntity<List<Problem>> getProblemsByTrack(@PathVariable String track) {
         return ResponseEntity.ok(problemService.getProblemsByTrack(track));
+    }
+
+    /**
+     * Per-user System & Custom Problem Tag Endpoints (Persisted in SQL DB & Backblaze B2 Cloud)
+     */
+    @GetMapping("/tags")
+    public ResponseEntity<Map<String, Object>> getAllUserTags() {
+        return ResponseEntity.ok(userProblemTagService.getAllUserTags());
+    }
+
+    @PutMapping("/{id}/tags")
+    public ResponseEntity<Map<String, Object>> setProblemTag(
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body) {
+        String tag = body != null && body.get("tag") != null ? body.get("tag").toString() : "";
+        boolean enabled = body == null || !body.containsKey("enabled") || Boolean.TRUE.equals(body.get("enabled"));
+        return ResponseEntity.ok(userProblemTagService.setTag(id, tag, enabled));
+    }
+
+    @PostMapping("/{id}/tags/toggle")
+    public ResponseEntity<Map<String, Object>> toggleProblemTag(
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body) {
+        String tag = body != null && body.get("tag") != null ? body.get("tag").toString() : "";
+        return ResponseEntity.ok(userProblemTagService.toggleTag(id, tag));
+    }
+
+    @DeleteMapping("/tags")
+    public ResponseEntity<Map<String, Object>> deleteUserTagGlobally(@RequestParam String tag) {
+        return ResponseEntity.ok(userProblemTagService.deleteUserTagGlobally(tag));
     }
 
     @GetMapping("/{id}")

@@ -13,7 +13,9 @@ import {
   UploadCloud,
   PanelLeftClose,
   PanelLeftOpen,
+  Tag,
 } from 'lucide-react';
+import { formatTagLabel } from '../../hooks/useProblemTags';
 
 export interface TrackSidebarItem {
   id: string;
@@ -21,6 +23,7 @@ export interface TrackSidebarItem {
   category?: string;
   difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | string;
   isSolved?: boolean;
+  tags?: string[];
   metaBadge?: string;
   subtitle?: string;
   documentId?: string;
@@ -83,6 +86,9 @@ export interface TrackSidebarProps {
   categories?: string[];
   selectedCategory?: string;
   onSelectCategory?: (category: string) => void;
+  selectedTagFilter?: string | null;
+  onSelectTagFilter?: (tag: string | null) => void;
+  availableTags?: string[];
 
   // 6. Challenges / Items List
   items: TrackSidebarItem[];
@@ -134,6 +140,9 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   categories = [],
   selectedCategory,
   onSelectCategory,
+  selectedTagFilter = null,
+  onSelectTagFilter,
+  availableTags = [],
   items,
   selectedItemId,
   onSelectItem,
@@ -236,13 +245,51 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
     return `${matchedDocs.length} PDFs`;
   }, [documents, selectedDocIds]);
 
-  // Filter items by selected document(s)
+  // Compute live tag filter pills across items in this track uniformly
+  const tagFilterEntries = useMemo(() => {
+    const counts = new Map<string, number>();
+    const canonicalNames = new Map<string, string>();
+
+    availableTags.forEach((t) => {
+      const k = t.toLowerCase();
+      if (!canonicalNames.has(k)) canonicalNames.set(k, t);
+    });
+
+    items.forEach((item) => {
+      const itemTags = item.tags || [];
+      const seenItem = new Set<string>();
+      itemTags.forEach((t) => {
+        const k = t.toLowerCase();
+        if (seenItem.has(k)) return;
+        seenItem.add(k);
+        if (!canonicalNames.has(k)) canonicalNames.set(k, t);
+        counts.set(k, (counts.get(k) || 0) + 1);
+      });
+    });
+
+    const entries: Array<{ tag: string; count: number }> = [];
+    counts.forEach((count, key) => {
+      if (count > 0 || (selectedTagFilter && selectedTagFilter.toLowerCase() === key)) {
+        entries.push({ tag: canonicalNames.get(key) || key, count });
+      }
+    });
+    return entries;
+  }, [items, availableTags, selectedTagFilter]);
+
+  // Filter items by selected document(s) and active Tag filter
   const displayedItems = useMemo(() => {
-    if (selectedDocIds.length === 0) {
-      return items;
+    let list = items;
+    if (selectedDocIds.length > 0) {
+      list = list.filter((item) => item.documentId && selectedDocIds.includes(item.documentId));
     }
-    return items.filter((item) => item.documentId && selectedDocIds.includes(item.documentId));
-  }, [items, selectedDocIds]);
+    if (selectedTagFilter) {
+      const targetLower = selectedTagFilter.toLowerCase();
+      list = list.filter((item) =>
+        (item.tags || []).some((t) => t.toLowerCase() === targetLower)
+      );
+    }
+    return list;
+  }, [items, selectedDocIds, selectedTagFilter]);
 
   // Auto-select first item when filtered list changes and currently selected item is not in the filtered subset
   useEffect(() => {
@@ -894,34 +941,76 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           )}
         </div>
 
-        {/* Category Pills */}
-        {categories.length > 0 && onSelectCategory && (
-          <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
-            {categories.map((cat) => {
-              const active = selectedCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => onSelectCategory(cat)}
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: active ? 600 : 500,
-                    letterSpacing: '-0.01em',
-                    padding: '3px 9px',
-                    borderRadius: '12px',
-                    border: active ? '1px solid #000000' : '1px solid #E3E1DE',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    backgroundColor: active ? '#000000' : '#F7F6F5',
-                    color: active ? '#FFFFFF' : '#6B6966',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  {cat}
-                </button>
-              );
-            })}
+        {/* Category & Tag Filter Pills */}
+        {((categories.length > 0 && onSelectCategory) || (onSelectTagFilter && tagFilterEntries.length > 0)) && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {onSelectTagFilter && tagFilterEntries.length > 0 && (
+              <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
+                {tagFilterEntries.map(({ tag, count }) => {
+                  const isActive = Boolean(selectedTagFilter && selectedTagFilter.toLowerCase() === tag.toLowerCase());
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => onSelectTagFilter(isActive ? null : tag)}
+                      title={isActive ? `Clear "${formatTagLabel(tag)}" filter` : `Filter to "${formatTagLabel(tag)}"`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        letterSpacing: '-0.01em',
+                        padding: '3px 9px',
+                        borderRadius: '12px',
+                        border: isActive ? '1px solid #1D4ED8' : '1px solid #BFDBFE',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        backgroundColor: isActive ? '#1D4ED8' : '#EFF6FF',
+                        color: isActive ? '#FFFFFF' : '#1E40AF',
+                        transition: 'all 0.15s ease',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Tag size={10} />
+                      <span>
+                        {formatTagLabel(tag)} ({count})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {categories.length > 0 && onSelectCategory && (
+              <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
+                {categories.map((cat) => {
+                  const active = selectedCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => onSelectCategory(cat)}
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: active ? 600 : 500,
+                        letterSpacing: '-0.01em',
+                        padding: '3px 9px',
+                        borderRadius: '12px',
+                        border: active ? '1px solid #000000' : '1px solid #E3E1DE',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        backgroundColor: active ? '#000000' : '#F7F6F5',
+                        color: active ? '#FFFFFF' : '#6B6966',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -992,7 +1081,31 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           </div>
         ) : displayedItems.length === 0 ? (
           <div style={{ padding: '24px 12px', textAlign: 'center', color: '#8A8784', fontSize: '12px' }}>
-            {selectedDocIds.length > 0 ? (
+            {selectedTagFilter ? (
+              <div>
+                <p style={{ margin: '0 0 8px 0', color: '#6B6966' }}>
+                  No challenges tagged with "{formatTagLabel(selectedTagFilter)}" yet.
+                </p>
+                {onSelectTagFilter && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTagFilter(null)}
+                    style={{
+                      backgroundColor: '#000000',
+                      color: '#FFFFFF',
+                      border: '1px solid #000000',
+                      borderRadius: '6px',
+                      padding: '5px 12px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Show All Challenges
+                  </button>
+                )}
+              </div>
+            ) : selectedDocIds.length > 0 ? (
               <div>
                 <p style={{ margin: '0 0 8px 0', color: '#6B6966' }}>
                   No challenges found for the selected PDF{selectedDocIds.length > 1 ? 's' : ''}.
@@ -1079,19 +1192,43 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
                     >
                       {item.title}
                     </div>
-                    {(item.category || item.subtitle || item.metaBadge) && (
+                    {(item.category || item.subtitle || item.metaBadge || (item.tags && item.tags.length > 0)) && (
                       <div
                         style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          flexWrap: 'wrap',
                           fontSize: '10.5px',
                           color: '#6B6966',
                           marginTop: '2px',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
                           fontFamily: "'Inter', sans-serif",
                         }}
                       >
-                        {item.category || item.subtitle || item.metaBadge}
+                        {(item.category || item.subtitle || item.metaBadge) && (
+                          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '140px' }}>
+                            {item.category || item.subtitle || item.metaBadge}
+                          </span>
+                        )}
+                        {(item.tags || [])
+                          .slice(0, 2)
+                          .map((t) => (
+                            <span
+                              key={t}
+                              style={{
+                                fontSize: '9.5px',
+                                fontWeight: 600,
+                                color: '#1E40AF',
+                                backgroundColor: '#EFF6FF',
+                                border: '1px solid #BFDBFE',
+                                padding: '0px 5px',
+                                borderRadius: '4px',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {formatTagLabel(t)}
+                            </span>
+                          ))}
                       </div>
                     )}
                   </div>

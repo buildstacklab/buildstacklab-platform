@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import api, { WhiteboardDto } from '../../services/api';
+import { safeStorageSet } from '../../utils/safeStorage';
 
 export interface StrokePoint {
   x: number;
@@ -516,10 +517,8 @@ export const PdfWhiteboard: React.FC<PdfWhiteboardProps> = ({
       };
       const json = JSON.stringify(payload);
 
-      // Instant local persistence
-      try {
-        localStorage.setItem(getStorageKey(), json);
-      } catch {}
+      // Instant local persistence (capped so large whiteboards don't exhaust 5MB quota)
+      safeStorageSet(getStorageKey(), json, { maxChars: 180_000 });
 
       // Debounced cloud persistence to DB & Backblaze B2
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);

@@ -653,12 +653,18 @@ export const api = {
   },
 
   // Cloud Code Drafts (Multi-device & Incognito persistence)
-  saveCodeDraft: async (problemId: string, language: string, code: string): Promise<CodeDraftDto | null> => {
+  saveCodeDraft: async (
+    problemId: string,
+    language: string,
+    code: string,
+    keepalive: boolean = false
+  ): Promise<CodeDraftDto | null> => {
     try {
       const res = await fetch(`${API_BASE}/problems/${problemId}/draft`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ language, code }),
+        keepalive,
       });
       if (!res.ok) return null;
       return res.json();
@@ -756,6 +762,68 @@ export const api = {
       return res.ok;
     } catch {
       return false;
+    }
+  },
+
+  // Per-user System & Custom Problem Tags (Persisted in SQL DB & Backblaze B2 Cloud)
+  getUserProblemTags: async (): Promise<{
+    tagsByProblem: Record<string, string[]>;
+    availableTags: string[];
+    systemTags?: string[];
+  } | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/tags`, {
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  setProblemTag: async (
+    problemId: string,
+    tag: string,
+    enabled: boolean
+  ): Promise<{
+    problemId: string;
+    tag: string;
+    enabled: boolean;
+    tagsByProblem: Record<string, string[]>;
+    availableTags: string[];
+    systemTags?: string[];
+  } | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/${encodeURIComponent(problemId)}/tags`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ tag, enabled }),
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  deleteUserTagGlobally: async (
+    tag: string
+  ): Promise<{
+    deletedTag: string;
+    tagsByProblem: Record<string, string[]>;
+    availableTags: string[];
+    systemTags?: string[];
+  } | null> => {
+    try {
+      const res = await fetch(`${API_BASE}/problems/tags?tag=${encodeURIComponent(tag)}`, {
+        method: 'DELETE',
+        headers: { ...getAuthHeaders() },
+      });
+      if (!res.ok) return null;
+      return res.json();
+    } catch {
+      return null;
     }
   },
 

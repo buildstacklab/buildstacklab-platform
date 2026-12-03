@@ -5,6 +5,7 @@ import com.leetcode.problem.dto.CodeDraftRequest;
 import com.leetcode.problem.model.CodeDraft;
 import com.leetcode.problem.repository.CodeDraftRepository;
 import com.leetcode.problem.security.SecurityUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +33,15 @@ public class CodeDraftService {
                 : "Java";
         String code = request.getCode() != null ? request.getCode() : "";
 
+        try {
+            return upsertDraft(userId, problemId, language, code);
+        } catch (DataIntegrityViolationException ex) {
+            // Concurrent first-time save for the same (userId, problemId, language): retry as update
+            return upsertDraft(userId, problemId, language, code);
+        }
+    }
+
+    private CodeDraftDto upsertDraft(String userId, String problemId, String language, String code) {
         Optional<CodeDraft> existingOpt = codeDraftRepository.findByUserIdAndProblemIdAndLanguage(userId, problemId, language);
         CodeDraft draft;
         if (existingOpt.isPresent()) {
@@ -48,7 +58,7 @@ public class CodeDraftService {
                     Instant.now()
             );
         }
-        CodeDraft saved = codeDraftRepository.save(draft);
+        CodeDraft saved = codeDraftRepository.saveAndFlush(draft);
         return new CodeDraftDto(saved.getProblemId(), saved.getLanguage(), saved.getCode(), saved.getUpdatedAt());
     }
 

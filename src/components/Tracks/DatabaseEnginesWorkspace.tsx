@@ -40,6 +40,7 @@ import LeetCodeEditor from '../CodeEditor/LeetCodeEditor';
 import { PdfReaderModal } from '../PdfReader/PdfReaderModal';
 import TrackSidebar from '../Sidebar/TrackSidebar';
 import DeleteDocumentModal from '../Modal/DeleteDocumentModal';
+import ResetCodeModal from '../Modal/ResetCodeModal';
 import api, {
   ProblemDto,
   RunCodeResponseDto,
@@ -50,6 +51,9 @@ import api, {
 } from '../../services/api';
 import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
 import { useAuth } from '../../context/AuthContext';
+import { safeStorageSet } from '../../utils/safeStorage';
+import { useProblemTags } from '../../hooks/useProblemTags';
+import ProblemTagBar from '../Common/ProblemTagBar';
 
 export interface DatabaseChallenge {
   id: string;
@@ -106,14 +110,11 @@ const cleanLatexMath = (text: string): string => {
 const isGenericDummyTemplate = (codeStr: string | null | undefined, javaTmpl?: string): boolean => {
   if (!codeStr || !codeStr.trim()) return true;
   if (
-    /\bint\s+solve\s*\(\s*\)/.test(codeStr) ||
-    /\bfunction\s+solve\s*\(\s*\)/.test(codeStr) ||
-    /\bvar\s+solve\s*=\s*function/.test(codeStr)
+    (/\bint\s+solve\s*\(\s*\)/.test(codeStr) ||
+      /\bfunction\s+solve\s*\(\s*\)/.test(codeStr) ||
+      /\bvar\s+solve\s*=\s*function/.test(codeStr)) &&
+    (codeStr.includes('Write your solution here') || codeStr.includes('return 0;'))
   ) {
-    return true;
-  }
-  // If Java defines an engine class, but JS/TS code is just a standalone function without a class
-  if (javaTmpl && javaTmpl.includes('class ') && !codeStr.includes('class ') && (codeStr.startsWith('var ') || codeStr.startsWith('function '))) {
     return true;
   }
   return false;
@@ -457,6 +458,17 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   // Drafts keyed by `problemId:language`
   const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>({});
   const [code, setCode] = useState<string>('');
+  const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
+  const {
+    availableTags,
+    systemTags,
+    selectedTagFilter,
+    setSelectedTagFilter,
+    getTagsForProblem,
+    toggleTag,
+    setProblemTag,
+    deleteTagGlobally,
+  } = useProblemTags();
 
   // Execution states
   const [isRunning, setIsRunning] = useState<boolean>(false);
@@ -627,12 +639,53 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
   }, [challenges, currentUserStats]);
 
   // Restore code from previous submission into editor
-  // Debounced cloud draft timer
-  const debouncedDraftTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Debounced cloud draft timer & active request tracking
+  const debouncedDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDraftRef = useRef<{ challengeId: string; language: string; code: string } | null>(null);
+  const activeEditorRef = useRef<{ challengeId: string; language: string }>({ challengeId: selectedId, language });
+  const hasEditedCurrentRef = useRef<boolean>(false);
+  const [editorSaveStatus, setEditorSaveStatus] = useState<string>('Saved');
+
+  useEffect(() => {
+    activeEditorRef.current = { challengeId: currentChallenge?.id || '', language };
+  }, [currentChallenge?.id, language]);
+
+  const flushPendingDraft = useCallback((useKeepalive: boolean = false) => {
+    if (debouncedDraftTimerRef.current) {
+      clearTimeout(debouncedDraftTimerRef.current);
+      debouncedDraftTimerRef.current = null;
+    }
+    const pending = pendingDraftRef.current;
+    if (pending && pending.challengeId) {
+      pendingDraftRef.current = null;
+      api.saveCodeDraft(pending.challengeId, pending.language, pending.code, useKeepalive).then((saved) => {
+        if (!useKeepalive) {
+          setEditorSaveStatus(saved ? 'Saved' : 'Saved locally');
+        }
+      }).catch(() => {
+        if (!useKeepalive) {
+          setEditorSaveStatus('Saved locally');
+        }
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => flushPendingDraft(true);
+    window.addEventListener('pagehide', handleBeforeUnload);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('pagehide', handleBeforeUnload);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      flushPendingDraft(true);
+    };
+  }, [flushPendingDraft]);
 
   const handleRestoreCode = (restoredCode: string, restoredLang?: string) => {
     const targetLang = restoredLang || language;
+    hasEditedCurrentRef.current = false;
     setCode(restoredCode);
+    setEditorSaveStatus('Saving...');
     if (restoredLang && restoredLang !== language) {
       handleLanguageChange(restoredLang);
     }
@@ -645,12 +698,14 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
-      api.saveCodeDraft(currentChallenge.id, targetLang, restoredCode).catch(() => {});
+      pendingDraftRef.current = { challengeId: currentChallenge.id, language: targetLang, code: restoredCode };
+      flushPendingDraft(false);
     }
   };
 
   // Sync editor code whenever currentChallenge or language changes
   useEffect(() => {
+    hasEditedCurrentRef.current = false;
     if (!currentChallenge) {
       setCode('');
       return;
@@ -670,6 +725,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
 
     if (savedDraft !== undefined && !isGenericDummyTemplate(savedDraft, javaCode)) {
       setCode(savedDraft);
+      setEditorSaveStatus('Saved');
       if (!memDraft) {
         setCodeDrafts((prev) => ({ ...prev, [draftKey]: savedDraft }));
       }
@@ -680,9 +736,17 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
       const currentLang = language;
 
       api.getCodeDraft(challengeId, currentLang).then((cloudDraft) => {
-        if (!isSubscribed) return;
+        if (
+          !isSubscribed ||
+          activeEditorRef.current.challengeId !== challengeId ||
+          activeEditorRef.current.language !== currentLang ||
+          hasEditedCurrentRef.current
+        ) {
+          return;
+        }
         if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
           setCode(cloudDraft.code);
+          setEditorSaveStatus('Saved');
           setCodeDrafts((prev) => ({ ...prev, [draftKey]: cloudDraft.code }));
           try {
             localStorage.setItem(getDraftKey(challengeId, currentLang), cloudDraft.code);
@@ -696,6 +760,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         );
         if (subForLang && subForLang.code?.trim()) {
           setCode(subForLang.code);
+          setEditorSaveStatus('Saved');
           setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
           try {
             localStorage.setItem(getDraftKey(challengeId, currentLang), subForLang.code);
@@ -703,12 +768,13 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         } else {
           const template = getAccurateDatabaseStarterTemplate(currentChallenge, currentLang);
           setCode(template);
+          setEditorSaveStatus('Saved');
           if (template) {
             setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
           }
         }
       }).catch(() => {
-        if (!isSubscribed) return;
+        if (!isSubscribed || hasEditedCurrentRef.current) return;
         const subForLang = submissions.find(
           (s) => s.language?.toLowerCase() === currentLang.toLowerCase() && s.code?.trim()
         );
@@ -729,24 +795,25 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
 
   // Save drafts to memory, persistent localStorage, and cloud (debounced)
   const handleCodeChange = (newCode: string) => {
+    hasEditedCurrentRef.current = true;
     setCode(newCode);
     if (currentChallenge?.id) {
+      setEditorSaveStatus('Saving...');
       const draftKey = `${currentChallenge.id}:${language}`;
       setCodeDrafts((prev) => ({ ...prev, [draftKey]: newCode }));
-      try {
-        localStorage.setItem(getDraftKey(currentChallenge.id, language), newCode);
-        localStorage.setItem(getLangKey(currentChallenge.id), language);
-        localStorage.setItem(`learning_db_code_${currentChallenge.id}_${language}`, newCode);
-      } catch (e) {
-        console.warn('LocalStorage save failed:', e);
+      safeStorageSet(getDraftKey(currentChallenge.id, language), newCode);
+      safeStorageSet(getLangKey(currentChallenge.id), language);
+      if (!user?.id) {
+        safeStorageSet(`learning_db_code_${currentChallenge.id}_${language}`, newCode);
       }
 
+      pendingDraftRef.current = { challengeId: currentChallenge.id, language, code: newCode };
       if (debouncedDraftTimerRef.current) {
         clearTimeout(debouncedDraftTimerRef.current);
       }
       debouncedDraftTimerRef.current = setTimeout(() => {
-        api.saveCodeDraft(currentChallenge.id, language, newCode).catch(() => {});
-      }, 800);
+        flushPendingDraft(false);
+      }, 600);
     }
   };
 
@@ -755,33 +822,31 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
     if (currentChallenge && code && !isGenericDummyTemplate(code, currentChallenge.starterTemplates?.['Java'])) {
       const currentDraftKey = `${currentChallenge.id}:${language}`;
       setCodeDrafts((prev) => ({ ...prev, [currentDraftKey]: code }));
-      try {
-        localStorage.setItem(getDraftKey(currentChallenge.id, language), code);
-        localStorage.setItem(`learning_db_code_${currentChallenge.id}_${language}`, code);
-      } catch (e) {
-        console.warn('LocalStorage save failed:', e);
+      safeStorageSet(getDraftKey(currentChallenge.id, language), code);
+      if (!user?.id) {
+        safeStorageSet(`learning_db_code_${currentChallenge.id}_${language}`, code);
       }
-      api.saveCodeDraft(currentChallenge.id, language, code).catch(() => {});
+      pendingDraftRef.current = { challengeId: currentChallenge.id, language, code };
     }
+    flushPendingDraft(false);
 
+    hasEditedCurrentRef.current = false;
+    activeEditorRef.current = { challengeId: currentChallenge?.id || '', language: newLang };
     setLanguage(newLang);
-    try {
-      localStorage.setItem('learning_db_lang', newLang);
-      if (currentChallenge) {
-        localStorage.setItem(getLangKey(currentChallenge.id), newLang);
-      }
-    } catch {
-      // ignore
+    safeStorageSet('learning_db_lang', newLang);
+    if (currentChallenge) {
+      safeStorageSet(getLangKey(currentChallenge.id), newLang);
     }
 
     // 2. Load draft or accurate template for target language immediately!
     if (currentChallenge) {
-      const targetDraftKey = `${currentChallenge.id}:${newLang}`;
+      const targetChallengeId = currentChallenge.id;
+      const targetDraftKey = `${targetChallengeId}:${newLang}`;
       const memDraft = codeDrafts[targetDraftKey];
       let localDraft: string | null = null;
       try {
-        localDraft = localStorage.getItem(getDraftKey(currentChallenge.id, newLang))
-          || localStorage.getItem(`learning_db_code_${currentChallenge.id}_${newLang}`);
+        localDraft = localStorage.getItem(getDraftKey(targetChallengeId, newLang))
+          || localStorage.getItem(`learning_db_code_${targetChallengeId}_${newLang}`);
       } catch {}
 
       const existing = (memDraft && memDraft.trim()) ? memDraft : (localDraft && localDraft.trim() ? localDraft : undefined);
@@ -789,20 +854,30 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
 
       if (existing !== undefined && !isGenericDummyTemplate(existing, javaCode)) {
         setCode(existing);
+        setEditorSaveStatus('Saved');
       } else {
         // Query cloud draft for new language
-        api.getCodeDraft(currentChallenge.id, newLang).then((cloudDraft) => {
+        api.getCodeDraft(targetChallengeId, newLang).then((cloudDraft) => {
+          if (
+            activeEditorRef.current.challengeId !== targetChallengeId ||
+            activeEditorRef.current.language !== newLang ||
+            hasEditedCurrentRef.current
+          ) {
+            return;
+          }
           if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
             setCode(cloudDraft.code);
+            setEditorSaveStatus('Saved');
             setCodeDrafts((prev) => ({ ...prev, [targetDraftKey]: cloudDraft.code }));
             try {
-              localStorage.setItem(getDraftKey(currentChallenge.id, newLang), cloudDraft.code);
+              localStorage.setItem(getDraftKey(targetChallengeId, newLang), cloudDraft.code);
             } catch {}
           }
         }).catch(() => {});
 
         const template = getAccurateDatabaseStarterTemplate(currentChallenge, newLang);
         setCode(template);
+        setEditorSaveStatus('Saved');
         if (template) {
           setCodeDrafts((prev) => ({ ...prev, [targetDraftKey]: template }));
         }
@@ -812,10 +887,21 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
 
   const handleResetToStarter = () => {
     if (!currentChallenge) return;
-    const confirmReset = window.confirm('Reset code to starter boilerplate? Your local edits for this lab will be cleared.');
-    if (!confirmReset) return;
+    if (debouncedDraftTimerRef.current) {
+      clearTimeout(debouncedDraftTimerRef.current);
+      debouncedDraftTimerRef.current = null;
+    }
+    if (
+      pendingDraftRef.current &&
+      pendingDraftRef.current.challengeId === currentChallenge.id &&
+      pendingDraftRef.current.language === language
+    ) {
+      pendingDraftRef.current = null;
+    }
+    hasEditedCurrentRef.current = false;
     const template = getAccurateDatabaseStarterTemplate(currentChallenge, language);
     setCode(template);
+    setEditorSaveStatus('Reset');
     const draftKey = `${currentChallenge.id}:${language}`;
     setCodeDrafts((prev) => ({ ...prev, [draftKey]: template }));
     try {
@@ -1017,16 +1103,21 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         categories={categories}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
+        selectedTagFilter={selectedTagFilter}
+        onSelectTagFilter={setSelectedTagFilter}
+        availableTags={availableTags}
         items={filteredChallenges.map((ch) => ({
           id: ch.id,
           title: ch.title,
           category: ch.category,
           difficulty: ch.difficulty,
           isSolved: currentUserStats?.solvedProblemIds?.includes(ch.id),
+          tags: getTagsForProblem(ch.id),
           documentId: ch.documentId,
         }))}
         selectedItemId={selectedId}
         onSelectItem={(id) => {
+          flushPendingDraft(false);
           setSelectedId(id);
           try {
             localStorage.setItem('learning_db_last_id', id);
@@ -1183,7 +1274,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
           <div style={{ flex: 1, overflowY: 'auto', padding: '16px 18px' }}>
             {currentChallenge ? (
               <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
                   <span
                     style={{
                       fontSize: '11px',
@@ -1209,6 +1300,14 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
                   >
                     {currentChallenge.category}
                   </span>
+                  <ProblemTagBar
+                    appliedTags={getTagsForProblem(currentChallenge.id)}
+                    availableTags={availableTags}
+                    systemTags={systemTags}
+                    onToggleTag={(tag) => toggleTag(currentChallenge.id, tag)}
+                    onAddTag={(tag) => setProblemTag(currentChallenge.id, tag, true)}
+                    onDeleteTagGlobally={deleteTagGlobally}
+                  />
                 </div>
 
                 <h2 style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A', marginBottom: '12px' }}>
@@ -1595,7 +1694,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <button
                   type="button"
-                  onClick={handleResetToStarter}
+                  onClick={() => setIsResetModalOpen(true)}
                   title="Reset to starter boilerplate"
                   style={{
                     display: 'flex',
@@ -1678,6 +1777,8 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
                 language={language}
                 setLanguage={handleLanguageChange}
                 onResetToStarter={handleResetToStarter}
+                saveStatus={editorSaveStatus}
+                problemTitle={currentChallenge?.title}
               />
             </div>
           </div>
@@ -2145,6 +2246,15 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
         onConfirm={handleConfirmDeleteDbDocument}
         documentTitle={deleteDocModal.docTitle}
         trackName="Database & Storage Engines"
+      />
+
+      {/* Reset Code Confirmation Modal */}
+      <ResetCodeModal
+        isOpen={isResetModalOpen}
+        onClose={() => setIsResetModalOpen(false)}
+        onConfirm={handleResetToStarter}
+        language={language}
+        targetName={currentChallenge?.title}
       />
     </div>
   );

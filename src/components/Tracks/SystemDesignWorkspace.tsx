@@ -46,7 +46,10 @@ import LeetCodeEditor from '../CodeEditor/LeetCodeEditor';
 import { PdfReaderModal } from '../PdfReader/PdfReaderModal';
 import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
 import { useAuth } from '../../context/AuthContext';
+import { safeStorageSet } from '../../utils/safeStorage';
 import DeleteDocumentModal from '../Modal/DeleteDocumentModal';
+import { useProblemTags } from '../../hooks/useProblemTags';
+import ProblemTagBar from '../Common/ProblemTagBar';
 import api, {
   ProblemDto,
   RunCodeResponseDto,
@@ -242,6 +245,16 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   // LLD Code Editor & Execution State
   const { user } = useAuth();
   const userPrefix = user?.id || 'guest';
+  const {
+    availableTags,
+    systemTags,
+    selectedTagFilter,
+    setSelectedTagFilter,
+    getTagsForProblem,
+    toggleTag,
+    setProblemTag,
+    deleteTagGlobally,
+  } = useProblemTags();
 
   const getDraftKey = useCallback(
     (bpId: string, lang: string) => `learning_sysdesign_code_${userPrefix}_${bpId}_${lang}`,
@@ -326,10 +339,50 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   }, [selectedBlueprint, sysDocuments]);
 
   // Synchronize capacity math and starter code when blueprint changes
-  // Debounced cloud draft timer
-  const debouncedDraftTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Debounced cloud draft timer & active request tracking
+  const debouncedDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDraftRef = useRef<{ bpId: string; language: string; code: string } | null>(null);
+  const activeEditorRef = useRef<{ bpId: string; language: string }>({ bpId: selectedBlueprintId, language });
+  const hasEditedCurrentRef = useRef<boolean>(false);
+  const [editorSaveStatus, setEditorSaveStatus] = useState<string>('Saved');
 
   useEffect(() => {
+    activeEditorRef.current = { bpId: selectedBlueprint?.id || '', language };
+  }, [selectedBlueprint?.id, language]);
+
+  const flushPendingDraft = useCallback((useKeepalive: boolean = false) => {
+    if (debouncedDraftTimerRef.current) {
+      clearTimeout(debouncedDraftTimerRef.current);
+      debouncedDraftTimerRef.current = null;
+    }
+    const pending = pendingDraftRef.current;
+    if (pending && pending.bpId) {
+      pendingDraftRef.current = null;
+      api.saveCodeDraft(pending.bpId, pending.language, pending.code, useKeepalive).then((saved) => {
+        if (!useKeepalive) {
+          setEditorSaveStatus(saved ? 'Saved' : 'Saved locally');
+        }
+      }).catch(() => {
+        if (!useKeepalive) {
+          setEditorSaveStatus('Saved locally');
+        }
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => flushPendingDraft(true);
+    window.addEventListener('pagehide', handleBeforeUnload);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('pagehide', handleBeforeUnload);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      flushPendingDraft(true);
+    };
+  }, [flushPendingDraft]);
+
+  useEffect(() => {
+    hasEditedCurrentRef.current = false;
     if (selectedBlueprint) {
       setDau(selectedBlueprint.defaultDau);
       setReadsPerUser(selectedBlueprint.defaultReadsPerUser);
@@ -352,6 +405,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
 
       if (savedDraft !== undefined) {
         setCode(savedDraft);
+        setEditorSaveStatus('Saved');
         if (!memDraft) {
           setCodeDrafts((prev) => ({ ...prev, [draftKey]: savedDraft }));
         }
@@ -362,9 +416,17 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
         const currentLang = language;
 
         api.getCodeDraft(bpId, currentLang).then((cloudDraft) => {
-          if (!isSubscribed) return;
+          if (
+            !isSubscribed ||
+            activeEditorRef.current.bpId !== bpId ||
+            activeEditorRef.current.language !== currentLang ||
+            hasEditedCurrentRef.current
+          ) {
+            return;
+          }
           if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
             setCode(cloudDraft.code);
+            setEditorSaveStatus('Saved');
             setCodeDrafts((prev) => ({ ...prev, [draftKey]: cloudDraft.code }));
             try {
               localStorage.setItem(getDraftKey(bpId, currentLang), cloudDraft.code);
@@ -378,6 +440,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
           );
           if (subForLang && subForLang.code?.trim()) {
             setCode(subForLang.code);
+            setEditorSaveStatus('Saved');
             setCodeDrafts((prev) => ({ ...prev, [draftKey]: subForLang.code }));
             try {
               localStorage.setItem(getDraftKey(bpId, currentLang), subForLang.code);
@@ -388,12 +451,13 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
               selectedBlueprint.starterTemplates?.['Python3'] ||
               '// Write your low-level design implementation here';
             setCode(starter);
+            setEditorSaveStatus('Saved');
             if (starter) {
               setCodeDrafts((prev) => ({ ...prev, [draftKey]: starter }));
             }
           }
         }).catch(() => {
-          if (!isSubscribed) return;
+          if (!isSubscribed || hasEditedCurrentRef.current) return;
           const subForLang = submissions.find(
             (s) => s.language?.toLowerCase() === currentLang.toLowerCase() && s.code?.trim()
           );
@@ -420,46 +484,53 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
     if (selectedBlueprint && code) {
       const currentDraftKey = `${selectedBlueprint.id}:${language}`;
       setCodeDrafts((prev) => ({ ...prev, [currentDraftKey]: code }));
-      try {
-        localStorage.setItem(getDraftKey(selectedBlueprint.id, language), code);
-        localStorage.setItem(`learning_sysdesign_code_${selectedBlueprint.id}_${language}`, code);
-      } catch (e) {
-        console.warn('LocalStorage save failed:', e);
+      safeStorageSet(getDraftKey(selectedBlueprint.id, language), code);
+      if (!user?.id) {
+        safeStorageSet(`learning_sysdesign_code_${selectedBlueprint.id}_${language}`, code);
       }
-      api.saveCodeDraft(selectedBlueprint.id, language, code).catch(() => {});
+      pendingDraftRef.current = { bpId: selectedBlueprint.id, language, code };
     }
+    flushPendingDraft(false);
 
+    hasEditedCurrentRef.current = false;
+    activeEditorRef.current = { bpId: selectedBlueprint?.id || '', language: newLang };
     setLanguage(newLang);
-    try {
-      localStorage.setItem('learning_sysdesign_lang', newLang);
-      if (selectedBlueprint) {
-        localStorage.setItem(getLangKey(selectedBlueprint.id), newLang);
-      }
-    } catch {
-      // Ignore
+    safeStorageSet('learning_sysdesign_lang', newLang);
+    if (selectedBlueprint) {
+      safeStorageSet(getLangKey(selectedBlueprint.id), newLang);
     }
 
     // 2. Load draft or accurate template for target language immediately
     if (selectedBlueprint) {
-      const targetDraftKey = `${selectedBlueprint.id}:${newLang}`;
+      const targetBpId = selectedBlueprint.id;
+      const targetDraftKey = `${targetBpId}:${newLang}`;
       const memDraft = codeDrafts[targetDraftKey];
       let localDraft: string | null = null;
       try {
-        localDraft = localStorage.getItem(getDraftKey(selectedBlueprint.id, newLang))
-          || localStorage.getItem(`learning_sysdesign_code_${selectedBlueprint.id}_${newLang}`);
+        localDraft = localStorage.getItem(getDraftKey(targetBpId, newLang))
+          || localStorage.getItem(`learning_sysdesign_code_${targetBpId}_${newLang}`);
       } catch {}
 
       const existing = (memDraft && memDraft.trim()) ? memDraft : (localDraft && localDraft.trim() ? localDraft : undefined);
       if (existing !== undefined) {
         setCode(existing);
+        setEditorSaveStatus('Saved');
       } else {
         // Query cloud draft for new language
-        api.getCodeDraft(selectedBlueprint.id, newLang).then((cloudDraft) => {
+        api.getCodeDraft(targetBpId, newLang).then((cloudDraft) => {
+          if (
+            activeEditorRef.current.bpId !== targetBpId ||
+            activeEditorRef.current.language !== newLang ||
+            hasEditedCurrentRef.current
+          ) {
+            return;
+          }
           if (cloudDraft && cloudDraft.code && cloudDraft.code.trim()) {
             setCode(cloudDraft.code);
+            setEditorSaveStatus('Saved');
             setCodeDrafts((prev) => ({ ...prev, [targetDraftKey]: cloudDraft.code }));
             try {
-              localStorage.setItem(getDraftKey(selectedBlueprint.id, newLang), cloudDraft.code);
+              localStorage.setItem(getDraftKey(targetBpId, newLang), cloudDraft.code);
             } catch {}
           }
         }).catch(() => {});
@@ -469,6 +540,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
           selectedBlueprint.starterTemplates?.['Python3'] ||
           '// Write your low-level design implementation here';
         setCode(starter);
+        setEditorSaveStatus('Saved');
         if (starter) {
           setCodeDrafts((prev) => ({ ...prev, [targetDraftKey]: starter }));
         }
@@ -477,34 +549,48 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
   };
 
   const handleCodeChange = (newCode: string) => {
+    hasEditedCurrentRef.current = true;
     setCode(newCode);
     if (selectedBlueprint) {
+      setEditorSaveStatus('Saving...');
       const draftKey = `${selectedBlueprint.id}:${language}`;
       setCodeDrafts((prev) => ({
         ...prev,
         [draftKey]: newCode,
       }));
-      try {
-        localStorage.setItem(getDraftKey(selectedBlueprint.id, language), newCode);
-        localStorage.setItem(getLangKey(selectedBlueprint.id), language);
-        localStorage.setItem(`learning_sysdesign_code_${selectedBlueprint.id}_${language}`, newCode);
-      } catch (e) {
-        console.warn('LocalStorage save failed:', e);
+      safeStorageSet(getDraftKey(selectedBlueprint.id, language), newCode);
+      safeStorageSet(getLangKey(selectedBlueprint.id), language);
+      if (!user?.id) {
+        safeStorageSet(`learning_sysdesign_code_${selectedBlueprint.id}_${language}`, newCode);
       }
 
+      pendingDraftRef.current = { bpId: selectedBlueprint.id, language, code: newCode };
       if (debouncedDraftTimerRef.current) {
         clearTimeout(debouncedDraftTimerRef.current);
       }
       debouncedDraftTimerRef.current = setTimeout(() => {
-        api.saveCodeDraft(selectedBlueprint.id, language, newCode).catch(() => {});
-      }, 800);
+        flushPendingDraft(false);
+      }, 600);
     }
   };
 
   const handleResetToStarter = () => {
     if (!selectedBlueprint) return;
+    if (debouncedDraftTimerRef.current) {
+      clearTimeout(debouncedDraftTimerRef.current);
+      debouncedDraftTimerRef.current = null;
+    }
+    if (
+      pendingDraftRef.current &&
+      pendingDraftRef.current.bpId === selectedBlueprint.id &&
+      pendingDraftRef.current.language === language
+    ) {
+      pendingDraftRef.current = null;
+    }
+    hasEditedCurrentRef.current = false;
     const starter = selectedBlueprint.starterTemplates?.[language] || '// Write your LLD implementation here';
     setCode(starter);
+    setEditorSaveStatus('Reset');
     const draftKey = `${selectedBlueprint.id}:${language}`;
     setCodeDrafts((prev) => ({
       ...prev,
@@ -1049,6 +1135,9 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
         categories={categories}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
+        selectedTagFilter={selectedTagFilter}
+        onSelectTagFilter={setSelectedTagFilter}
+        availableTags={availableTags}
         items={filteredBlueprints.map((b) => ({
           id: b.id,
           title: b.title,
@@ -1057,9 +1146,11 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
           documentId: b.documentId,
           metaBadge: `Scale: ${b.scale}`,
           isSolved: propUserStats?.solvedProblems?.includes(b.id),
+          tags: getTagsForProblem(b.id),
         }))}
         selectedItemId={selectedBlueprint?.id || ''}
         onSelectItem={(id) => {
+          flushPendingDraft(false);
           setSelectedBlueprintId(id);
           try {
             localStorage.setItem('learning_sysdesign_last_id', id);
@@ -1212,7 +1303,15 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingRight: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingRight: '8px', flexWrap: 'wrap' }}>
+                  <ProblemTagBar
+                    appliedTags={getTagsForProblem(selectedBlueprint.id)}
+                    availableTags={availableTags}
+                    systemTags={systemTags}
+                    onToggleTag={(tag) => toggleTag(selectedBlueprint.id, tag)}
+                    onAddTag={(tag) => setProblemTag(selectedBlueprint.id, tag, true)}
+                    onDeleteTagGlobally={deleteTagGlobally}
+                  />
                   <span
                     style={{
                       fontSize: '11px',
@@ -1862,6 +1961,8 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
                       language={language}
                       setLanguage={handleLanguageChange}
                       onResetToStarter={handleResetToStarter}
+                      saveStatus={editorSaveStatus}
+                      problemTitle={selectedBlueprint?.title}
                     />
                   </div>
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   FileText,
   BookOpen,
@@ -12,6 +12,7 @@ import {
   Code2,
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
   RotateCw,
   RotateCcw,
   AlertTriangle,
@@ -23,11 +24,13 @@ import {
   ExternalLink,
   Minimize2,
   Image as ImageIcon,
+  Layers,
 } from 'lucide-react';
 import api, { ProblemDto, SubmissionRecordDto, TestCaseDto, UserStatsDto } from '../../services/api';
 import { GameIntuitionView } from './GameIntuitionView';
 import { ProblemWhiteboard } from './ProblemWhiteboard';
 import { ProblemIllustrationsCatalog } from './ProblemIllustrationsCatalog';
+import ProblemTagBar from '../Common/ProblemTagBar';
 
 interface ProblemDescriptionProps {
   problem?: ProblemDto | null;
@@ -43,9 +46,15 @@ interface ProblemDescriptionProps {
   onSelectProblem?: (problemId: string) => void;
   onRegenerateTestCases?: () => void;
   isRegeneratingTestCases?: boolean;
+  appliedTags?: string[];
+  availableTags?: string[];
+  systemTags?: string[];
+  onToggleTag?: (tag: string) => void;
+  onAddTag?: (tag: string) => void;
+  onDeleteTagGlobally?: (tag: string) => void;
 }
 
-export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
+export const ProblemDescription: React.FC<ProblemDescriptionProps> = React.memo(({
   problem,
   isLoading = false,
   submissions = [],
@@ -59,15 +68,107 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
   onSelectProblem,
   onRegenerateTestCases,
   isRegeneratingTestCases = false,
+  appliedTags = [],
+  availableTags = [],
+  systemTags,
+  onToggleTag,
+  onAddTag,
+  onDeleteTagGlobally,
 }) => {
   const [internalTab, setInternalTab] = useState<'description' | 'whiteboard' | 'illustrations' | 'game' | 'editorial' | 'solutions' | 'submissions'>('description');
   const [isWhiteboardFloating, setIsWhiteboardFloating] = useState<boolean>(false);
+  const [isIllustrationFloating, setIsIllustrationFloating] = useState<boolean>(false);
   const [illustrationCount, setIllustrationCount] = useState<number>(0);
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = (tab: 'description' | 'whiteboard' | 'illustrations' | 'game' | 'editorial' | 'solutions' | 'submissions') => {
     setInternalTab(tab);
     onTabChange?.(tab);
   };
+
+  const handleIllustrationCountChange = useCallback((cnt: number) => {
+    setIllustrationCount((prev) => (prev === cnt ? prev : cnt));
+  }, []);
+
+  // Horizontal scrollable tabs & vertical menu state
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const tabMenuRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState<boolean>(false);
+  const [canScrollRight, setCanScrollRight] = useState<boolean>(false);
+  const [isTabMenuOpen, setIsTabMenuOpen] = useState<boolean>(false);
+
+  const checkScroll = useCallback(() => {
+    if (!tabListRef.current) return;
+    const { scrollLeft, scrollWidth, clientWidth } = tabListRef.current;
+    setCanScrollLeft(scrollLeft > 4);
+    setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    checkScroll();
+    const el = tabListRef.current;
+    if (!el) return;
+
+    el.addEventListener('scroll', checkScroll, { passive: true });
+    window.addEventListener('resize', checkScroll);
+    return () => {
+      el.removeEventListener('scroll', checkScroll);
+      window.removeEventListener('resize', checkScroll);
+    };
+  }, [checkScroll, illustrationCount, submissions.length]);
+
+  // Automatically scroll active tab into view whenever activeTab changes
+  useEffect(() => {
+    if (!tabListRef.current) return;
+    const activeBtn = tabListRef.current.querySelector<HTMLElement>(`[data-tab="${activeTab}"]`);
+    if (activeBtn) {
+      activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    }
+    const timer = setTimeout(checkScroll, 350);
+    return () => clearTimeout(timer);
+  }, [activeTab, checkScroll]);
+
+  // Horizontal mousewheel scrolling on tab list
+  const handleTabWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (tabListRef.current && (e.deltaY !== 0 || e.deltaX !== 0)) {
+      tabListRef.current.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX;
+      checkScroll();
+    }
+  };
+
+  const scrollTabs = (direction: 'left' | 'right') => {
+    if (!tabListRef.current) return;
+    const offset = direction === 'left' ? -180 : 180;
+    tabListRef.current.scrollBy({ left: offset, behavior: 'smooth' });
+    setTimeout(checkScroll, 250);
+  };
+
+  // Close vertical tab menu on click outside
+  useEffect(() => {
+    if (!isTabMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (tabMenuRef.current && !tabMenuRef.current.contains(e.target as Node)) {
+        setIsTabMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isTabMenuOpen]);
+
+  const tabItems: Array<{
+    id: 'description' | 'whiteboard' | 'illustrations' | 'game' | 'editorial' | 'solutions' | 'submissions';
+    label: string;
+    icon: React.ComponentType<{ size?: number; color?: string; style?: React.CSSProperties }>;
+    badge?: number;
+    hasFloat?: boolean;
+  }> = [
+    { id: 'description', label: 'Instructions', icon: FileText },
+    { id: 'whiteboard', label: 'Whiteboard', icon: PenTool, hasFloat: true },
+    { id: 'illustrations', label: 'Illustrations', icon: ImageIcon, badge: illustrationCount > 0 ? illustrationCount : undefined },
+    { id: 'game', label: 'Game Intuition', icon: Gamepad2 },
+    { id: 'editorial', label: 'Editorial', icon: BookOpen },
+    { id: 'solutions', label: 'Solutions', icon: FlaskConical },
+    { id: 'submissions', label: 'Submissions', icon: Clock, badge: submissions.length > 0 ? submissions.length : undefined },
+  ];
 
   // Load problem illustrations count for tab badge
   useEffect(() => {
@@ -404,283 +505,380 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
       overflow: 'hidden',
       fontFamily: "'Inter', sans-serif",
     }}>
-      {/* Tab Navigation Header (Cognition Style) */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        height: '40px',
-        backgroundColor: '#FFFFFF',
-        borderBottom: '1px solid #E3E1DE',
-        padding: '0 12px',
-        gap: '4px',
-      }}>
-        <button
-          type="button"
-          onClick={() => setActiveTab('description')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            fontSize: '12px',
-            fontWeight: activeTab === 'description' ? 600 : 500,
-            letterSpacing: '-0.01em',
-            color: activeTab === 'description' ? '#000000' : '#6B6966',
-            backgroundColor: 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'description' ? '2px solid #000000' : '2px solid transparent',
-            cursor: 'pointer',
-            transition: 'color 0.15s ease',
-          }}
-        >
-          <FileText size={13} color={activeTab === 'description' ? '#000000' : '#6B6966'} />
-          <span>Instructions</span>
-        </button>
-
-        <div style={{ display: 'flex', alignItems: 'center' }}>
+      {/* Tab Navigation Header (Cognition Style with Scroll & Vertical Menu) */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          height: '40px',
+          backgroundColor: '#FFFFFF',
+          borderBottom: '1px solid #E3E1DE',
+          padding: '0 4px',
+          position: 'relative',
+          flexShrink: 0,
+        }}
+      >
+        {/* Left Scroll Arrow Button */}
+        {canScrollLeft && (
           <button
             type="button"
-            onClick={() => setActiveTab('whiteboard')}
+            onClick={() => scrollTabs('left')}
+            title="Scroll tabs left"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 10px',
-              fontSize: '12px',
-              fontWeight: activeTab === 'whiteboard' ? 600 : 500,
-              letterSpacing: '-0.01em',
-              color: activeTab === 'whiteboard' ? '#000000' : '#6B6966',
-              backgroundColor: 'transparent',
-              border: 'none',
-              borderBottom: activeTab === 'whiteboard' ? '2px solid #000000' : '2px solid transparent',
-              cursor: 'pointer',
-              transition: 'color 0.15s ease',
-            }}
-          >
-            <PenTool size={13} color={activeTab === 'whiteboard' ? '#000000' : '#6B6966'} />
-            <span>Whiteboard</span>
-            {isWhiteboardFloating && (
-              <span
-                style={{
-                  fontSize: '9px',
-                  fontWeight: 700,
-                  padding: '1px 5px',
-                  borderRadius: '3px',
-                  backgroundColor: '#DBEAFE',
-                  color: '#1D4ED8',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.02em',
-                }}
-              >
-                Float
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsWhiteboardFloating((prev) => !prev);
-            }}
-            title={isWhiteboardFloating ? 'Dock Whiteboard into panel' : 'Pop out Whiteboard into floating companion window'}
-            style={{
-              padding: '4px',
-              backgroundColor: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              color: isWhiteboardFloating ? '#2563EB' : '#94A3B8',
+              height: '32px',
+              width: '24px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: '3px',
-              marginRight: '4px',
-            }}
-          >
-            {isWhiteboardFloating ? <Minimize2 size={11} /> : <ExternalLink size={11} />}
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('illustrations')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            fontSize: '12px',
-            fontWeight: activeTab === 'illustrations' ? 600 : 500,
-            letterSpacing: '-0.01em',
-            color: activeTab === 'illustrations' ? '#000000' : '#6B6966',
-            backgroundColor: 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'illustrations' ? '2px solid #000000' : '2px solid transparent',
-            cursor: 'pointer',
-            transition: 'color 0.15s ease',
-          }}
-        >
-          <ImageIcon size={13} color={activeTab === 'illustrations' ? '#000000' : '#6B6966'} />
-          <span>Illustrations</span>
-          {illustrationCount > 0 && (
-            <span
-              style={{
-                backgroundColor: '#EAE7E3',
-                color: '#191919',
-                border: '1px solid #E3E1DE',
-                fontSize: '10px',
-                padding: '1px 5px',
-                borderRadius: '10px',
-                fontWeight: 600,
-                fontFamily: "'JetBrains Mono', monospace",
-              }}
-            >
-              {illustrationCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('game')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            fontSize: '12px',
-            fontWeight: activeTab === 'game' ? 600 : 500,
-            letterSpacing: '-0.01em',
-            color: activeTab === 'game' ? '#000000' : '#6B6966',
-            backgroundColor: 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'game' ? '2px solid #000000' : '2px solid transparent',
-            cursor: 'pointer',
-            transition: 'color 0.15s ease',
-          }}
-        >
-          <Gamepad2 size={13} color={activeTab === 'game' ? '#000000' : '#6B6966'} />
-          <span>Game Intuition</span>
-        </button>
-
-        {onOpenMindsEye && (
-          <button
-            type="button"
-            onClick={onOpenMindsEye}
-            title="Activate Guided Spatial Simulation (Mind's Eye)"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 12px',
-              fontSize: '12px',
-              fontWeight: 600,
-              letterSpacing: '-0.01em',
-              color: '#B45309',
-              backgroundColor: '#FEF3C7',
+              backgroundColor: '#FFFFFF',
+              border: 'none',
               borderRadius: '4px',
-              border: '1px solid #FDE68A',
               cursor: 'pointer',
-              transition: 'all 0.15s ease',
-              marginLeft: '2px',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = '#FDE68A';
-              e.currentTarget.style.borderColor = '#F59E0B';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = '#FEF3C7';
-              e.currentTarget.style.borderColor = '#FDE68A';
+              color: '#6B6966',
+              flexShrink: 0,
+              zIndex: 3,
+              boxShadow: '2px 0 6px rgba(0,0,0,0.06)',
             }}
           >
-            <Brain size={13} color="#D97706" />
-            <span>Mind's Eye</span>
+            <ChevronLeft size={14} />
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('editorial')}
+        {/* Scrollable Tabs Track */}
+        <div
+          ref={tabListRef}
+          onWheel={handleTabWheel}
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            fontSize: '12px',
-            fontWeight: activeTab === 'editorial' ? 600 : 500,
-            letterSpacing: '-0.01em',
-            color: activeTab === 'editorial' ? '#000000' : '#6B6966',
-            backgroundColor: 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'editorial' ? '2px solid #000000' : '2px solid transparent',
-            cursor: 'pointer',
-            transition: 'color 0.15s ease',
+            flex: 1,
+            height: '100%',
+            overflowX: 'auto',
+            overflowY: 'hidden',
+            scrollbarWidth: 'none',
+            msOverflowStyle: 'none',
+            gap: '2px',
+            padding: '0 4px',
           }}
         >
-          <BookOpen size={13} color={activeTab === 'editorial' ? '#000000' : '#6B6966'} />
-          <span>Editorial</span>
-        </button>
+          {tabItems.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('solutions')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            fontSize: '12px',
-            fontWeight: activeTab === 'solutions' ? 600 : 500,
-            letterSpacing: '-0.01em',
-            color: activeTab === 'solutions' ? '#000000' : '#6B6966',
-            backgroundColor: 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'solutions' ? '2px solid #000000' : '2px solid transparent',
-            cursor: 'pointer',
-            transition: 'color 0.15s ease',
-          }}
-        >
-          <FlaskConical size={13} color={activeTab === 'solutions' ? '#000000' : '#6B6966'} />
-          <span>Solutions</span>
-        </button>
+            if (tab.id === 'whiteboard') {
+              return (
+                <div key={tab.id} data-tab={tab.id} style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('whiteboard')}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '8px 9px',
+                      fontSize: '12px',
+                      fontWeight: isActive ? 600 : 500,
+                      letterSpacing: '-0.01em',
+                      color: isActive ? '#000000' : '#6B6966',
+                      backgroundColor: 'transparent',
+                      border: 'none',
+                      borderBottom: isActive ? '2px solid #000000' : '2px solid transparent',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                      transition: 'color 0.15s ease',
+                    }}
+                  >
+                    <Icon size={13} color={isActive ? '#000000' : '#6B6966'} />
+                    <span>Whiteboard</span>
+                    {isWhiteboardFloating && (
+                      <span
+                        style={{
+                          fontSize: '9px',
+                          fontWeight: 700,
+                          padding: '1px 4px',
+                          borderRadius: '3px',
+                          backgroundColor: '#DBEAFE',
+                          color: '#1D4ED8',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.02em',
+                        }}
+                      >
+                        Float
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsWhiteboardFloating((prev) => !prev);
+                    }}
+                    title={isWhiteboardFloating ? 'Dock Whiteboard into panel' : 'Pop out Whiteboard into floating companion window'}
+                    style={{
+                      padding: '3px',
+                      backgroundColor: 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: isWhiteboardFloating ? '#2563EB' : '#94A3B8',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: '3px',
+                      marginRight: '2px',
+                    }}
+                  >
+                    {isWhiteboardFloating ? <Minimize2 size={11} /> : <ExternalLink size={11} />}
+                  </button>
+                </div>
+              );
+            }
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('submissions')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            fontSize: '12px',
-            fontWeight: activeTab === 'submissions' ? 600 : 500,
-            letterSpacing: '-0.01em',
-            color: activeTab === 'submissions' ? '#000000' : '#6B6966',
-            backgroundColor: 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'submissions' ? '2px solid #000000' : '2px solid transparent',
-            cursor: 'pointer',
-            position: 'relative',
-            transition: 'color 0.15s ease',
-          }}
-        >
-          <Clock size={13} color={activeTab === 'submissions' ? '#000000' : '#6B6966'} />
-          <span>Submissions</span>
-          {submissions.length > 0 && (
-            <span style={{
-              backgroundColor: '#EAE7E3',
-              color: '#191919',
+            return (
+              <React.Fragment key={tab.id}>
+                <button
+                  type="button"
+                  data-tab={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '8px 10px',
+                    fontSize: '12px',
+                    fontWeight: isActive ? 600 : 500,
+                    letterSpacing: '-0.01em',
+                    color: isActive ? '#000000' : '#6B6966',
+                    backgroundColor: 'transparent',
+                    border: 'none',
+                    borderBottom: isActive ? '2px solid #000000' : '2px solid transparent',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    transition: 'color 0.15s ease',
+                  }}
+                >
+                  <Icon size={13} color={isActive ? '#000000' : '#6B6966'} />
+                  <span>{tab.label}</span>
+                  {tab.id === 'illustrations' && isIllustrationFloating && (
+                    <span
+                      style={{
+                        fontSize: '9px',
+                        fontWeight: 700,
+                        padding: '1px 4px',
+                        borderRadius: '3px',
+                        backgroundColor: '#E0F2FE',
+                        color: '#0284C7',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.02em',
+                        marginLeft: '2px',
+                      }}
+                    >
+                      Float
+                    </span>
+                  )}
+                  {tab.badge !== undefined && tab.badge > 0 && (
+                    <span
+                      style={{
+                        backgroundColor: '#EAE7E3',
+                        color: '#191919',
+                        border: '1px solid #E3E1DE',
+                        fontSize: '10px',
+                        padding: '1px 5px',
+                        borderRadius: '10px',
+                        fontWeight: 600,
+                        fontFamily: "'JetBrains Mono', monospace",
+                        marginLeft: '2px',
+                      }}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+
+                {tab.id === 'game' && onOpenMindsEye && (
+                  <button
+                    type="button"
+                    onClick={onOpenMindsEye}
+                    title="Activate Guided Spatial Simulation (Mind's Eye)"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '5px 9px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      letterSpacing: '-0.01em',
+                      color: '#B45309',
+                      backgroundColor: '#FEF3C7',
+                      borderRadius: '4px',
+                      border: '1px solid #FDE68A',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      transition: 'all 0.15s ease',
+                      margin: '0 2px',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = '#FDE68A';
+                      e.currentTarget.style.borderColor = '#F59E0B';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = '#FEF3C7';
+                      e.currentTarget.style.borderColor = '#FDE68A';
+                    }}
+                  >
+                    <Brain size={12} color="#D97706" />
+                    <span>Mind's Eye</span>
+                  </button>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </div>
+
+        {/* Right Scroll Arrow Button */}
+        {canScrollRight && (
+          <button
+            type="button"
+            onClick={() => scrollTabs('right')}
+            title="Scroll tabs right"
+            style={{
+              height: '32px',
+              width: '24px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: '#FFFFFF',
+              border: 'none',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              color: '#6B6966',
+              flexShrink: 0,
+              zIndex: 3,
+              boxShadow: '-2px 0 6px rgba(0,0,0,0.06)',
+            }}
+          >
+            <ChevronRight size={14} />
+          </button>
+        )}
+
+        {/* Vertical Tab Selector / All Tabs Dropdown */}
+        <div ref={tabMenuRef} style={{ position: 'relative', height: '100%', display: 'flex', alignItems: 'center', paddingLeft: '4px', paddingRight: '4px' }}>
+          <button
+            type="button"
+            onClick={() => setIsTabMenuOpen((prev) => !prev)}
+            title="All Tabs (Vertical Selection Menu)"
+            style={{
+              height: '28px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '0 7px',
+              backgroundColor: isTabMenuOpen ? '#EAE8E5' : '#F7F6F5',
               border: '1px solid #E3E1DE',
-              fontSize: '10px',
-              padding: '1px 5px',
-              borderRadius: '10px',
-              marginLeft: '2px',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              fontSize: '11px',
               fontWeight: 600,
-              fontFamily: "'JetBrains Mono', monospace",
-            }}>
-              {submissions.length}
-            </span>
+              color: '#191919',
+              flexShrink: 0,
+              transition: 'background-color 0.12s ease',
+            }}
+            onMouseEnter={(e) => {
+              if (!isTabMenuOpen) e.currentTarget.style.backgroundColor = '#EAE8E5';
+            }}
+            onMouseLeave={(e) => {
+              if (!isTabMenuOpen) e.currentTarget.style.backgroundColor = '#F7F6F5';
+            }}
+          >
+            <Layers size={13} color="#4A4845" />
+            <ChevronDown size={11} color="#6B6966" style={{ transform: isTabMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
+          </button>
+
+          {/* Vertical Dropdown Menu */}
+          {isTabMenuOpen && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 4px)',
+                right: '4px',
+                zIndex: 9999,
+                width: '190px',
+                backgroundColor: '#FFFFFF',
+                border: '1px solid #E3E1DE',
+                borderRadius: '6px',
+                boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.05)',
+                padding: '5px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+                animation: 'fadeIn 0.12s ease',
+              }}
+            >
+              <div style={{ padding: '4px 8px 6px', fontSize: '10px', fontWeight: 700, color: '#8A8784', textTransform: 'uppercase', letterSpacing: '0.04em', borderBottom: '1px solid #F0EEEB', marginBottom: '2px' }}>
+                Jump to Tab
+              </div>
+              {tabItems.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      setIsTabMenuOpen(false);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '6px 8px',
+                      borderRadius: '4px',
+                      backgroundColor: isActive ? '#F7F6F5' : 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '12px',
+                      fontWeight: isActive ? 600 : 500,
+                      color: isActive ? '#000000' : '#4A4845',
+                      textAlign: 'left',
+                      transition: 'background-color 0.1s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = '#F0EEEB';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = isActive ? '#F7F6F5' : 'transparent';
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Icon size={13} color={isActive ? '#000000' : '#6B6966'} />
+                      <span>{tab.label}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {tab.badge !== undefined && tab.badge > 0 && (
+                        <span
+                          style={{
+                            backgroundColor: '#EAE7E3',
+                            color: '#191919',
+                            fontSize: '10px',
+                            padding: '0 5px',
+                            borderRadius: '8px',
+                            fontWeight: 600,
+                            fontFamily: "'JetBrains Mono', monospace",
+                          }}
+                        >
+                          {tab.badge}
+                        </span>
+                      )}
+                      {isActive && <Check size={12} color="#000000" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           )}
-        </button>
+        </div>
       </div>
 
       {/* Main Content Body */}
@@ -790,6 +988,17 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
                   <Brain size={12} color="#D97706" />
                   <span>Mind's Eye Simulation</span>
                 </button>
+              )}
+
+              {onToggleTag && onAddTag && problem && (
+                <ProblemTagBar
+                  appliedTags={appliedTags}
+                  availableTags={availableTags}
+                  systemTags={systemTags}
+                  onToggleTag={onToggleTag}
+                  onAddTag={onAddTag}
+                  onDeleteTagGlobally={onDeleteTagGlobally}
+                />
               )}
 
               <button
@@ -992,14 +1201,17 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
           </div>
         )}
 
-        {/* Problem Illustrations & Diagrams Catalog */}
-        {activeTab === 'illustrations' && problem && (
-          <ProblemIllustrationsCatalog
-            key={problem.id}
-            problemId={problem.id}
-            problemTitle={problem.title}
-            onCountChange={(cnt) => setIllustrationCount(cnt)}
-          />
+        {/* Problem Illustrations & Diagrams Catalog: remains mounted and interactive when floating across tab switches */}
+        {(activeTab === 'illustrations' || isIllustrationFloating) && problem && (
+          <div style={{ display: activeTab === 'illustrations' ? 'flex' : 'none', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
+            <ProblemIllustrationsCatalog
+              key={problem.id}
+              problemId={problem.id}
+              problemTitle={problem.title}
+              onCountChange={handleIllustrationCountChange}
+              onFloatingChange={setIsIllustrationFloating}
+            />
+          </div>
         )}
 
         {activeTab === 'game' && (
@@ -1370,6 +1582,6 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = ({
       </div>
     </div>
   );
-};
+});
 
 export default ProblemDescription;

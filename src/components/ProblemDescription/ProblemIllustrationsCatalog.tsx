@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Image as ImageIcon,
   UploadCloud,
@@ -16,6 +17,9 @@ import {
   Edit2,
   CheckCircle2,
   Maximize2,
+  Minimize2,
+  Move,
+  Crosshair,
   Loader2,
   AlertCircle,
 } from 'lucide-react';
@@ -25,18 +29,29 @@ interface ProblemIllustrationsCatalogProps {
   problemId: string;
   problemTitle?: string;
   onCountChange?: (count: number) => void;
+  onFloatingChange?: (isFloating: boolean) => void;
 }
 
-export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogProps> = ({
+export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogProps> = React.memo(({
   problemId,
   problemTitle,
   onCountChange,
+  onFloatingChange,
 }) => {
   const [illustrations, setIllustrations] = useState<ProblemIllustrationDto[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Stable ref for parent count notification to prevent re-render cascades
+  const onCountChangeRef = useRef(onCountChange);
+  useEffect(() => {
+    onCountChangeRef.current = onCountChange;
+  }, [onCountChange]);
+
+  // Track if initial load for current problemId has finished
+  const hasLoadedProblemIdRef = useRef<string | null>(null);
 
   // Drag and drop state
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
@@ -48,9 +63,47 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
   // Copied markdown / link indicator
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Lightbox modal state
+  // Lightbox modal state & interactive draggable/resizable transform
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState<number>(1.0);
+  const [imagePan, setImagePan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState<boolean>(false);
+  const [isResizing, setIsResizing] = useState<boolean>(false);
+  const [activeHandle, setActiveHandle] = useState<string | null>(null);
+  const [isFloatingWindow, setIsFloatingWindow] = useState<boolean>(false);
+  const [floatingPos, setFloatingPos] = useState<{ x: number; y: number }>({ x: 60, y: 60 });
+  const [floatingSize, setFloatingSize] = useState<{ width: number; height: number }>({ width: 620, height: 480 });
+  const [isDraggingWindow, setIsDraggingWindow] = useState<boolean>(false);
+  const [isResizingWindow, setIsResizingWindow] = useState<boolean>(false);
+
+  const imageElementRef = useRef<HTMLImageElement>(null);
+  const panStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const resizeStartRef = useRef<{ centerX: number; centerY: number; initialDist: number; initialScale: number }>({
+    centerX: 0,
+    centerY: 0,
+    initialDist: 0,
+    initialScale: 1.0,
+  });
+  const windowDragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const windowResizeStartRef = useRef<{ startX: number; startY: number; startWidth: number; startHeight: number }>({
+    startX: 0,
+    startY: 0,
+    startWidth: 0,
+    startHeight: 0,
+  });
+  const viewportPointerStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const hasViewportMovedRef = useRef<boolean>(false);
+
+  // Notify parent of floating companion state so component stays mounted across tab switches
+  useEffect(() => {
+    onFloatingChange?.(Boolean(isFloatingWindow && previewIndex !== null));
+  }, [isFloatingWindow, previewIndex, onFloatingChange]);
+
+  const handleClosePreview = useCallback(() => {
+    setPreviewIndex(null);
+    setIsFloatingWindow(false);
+    onFloatingChange?.(false);
+  }, [onFloatingChange]);
 
   // Custom Delete Confirmation Modal state
   const [deleteTarget, setDeleteTarget] = useState<ProblemIllustrationDto | null>(null);
@@ -63,29 +116,33 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  // Fetch illustrations
-  const loadIllustrations = useCallback(async () => {
+  // Fetch illustrations - strictly depends ONLY on problemId
+  const loadIllustrations = useCallback(async (silent: boolean = false) => {
     if (!problemId) return;
-    setIsLoading(true);
+    // Only show full loading spinner on initial load for this problemId
+    if (!silent && hasLoadedProblemIdRef.current !== problemId) {
+      setIsLoading(true);
+    }
     setUploadError(null);
     try {
       const list = await api.getProblemIllustrations(problemId);
       setIllustrations(list);
-      onCountChange?.(list.length);
+      hasLoadedProblemIdRef.current = problemId;
+      onCountChangeRef.current?.(list.length);
     } catch (err: any) {
       console.error('Failed to load illustrations:', err);
     } finally {
       setIsLoading(false);
     }
-  }, [problemId, onCountChange]);
+  }, [problemId]);
 
   useEffect(() => {
     loadIllustrations();
   }, [loadIllustrations]);
 
   // Upload handler
-  const handleFileUpload = async (files: FileList | File[], isPasted: boolean = false) => {
-    if (!files || files.length === 0) return;
+  const handleFileUpload = useCallback(async (files: FileList | File[], isPasted: boolean = false) => {
+    if (!files || files.length === 0 || !problemId) return;
     setIsUploading(true);
     setUploadError(null);
 
@@ -100,7 +157,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
         await api.uploadProblemIllustration(problemId, file);
         uploadedCount++;
       }
-      await loadIllustrations();
+      await loadIllustrations(true);
       if (uploadedCount > 0) {
         showToast(
           isPasted
@@ -113,7 +170,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
     } finally {
       setIsUploading(false);
     }
-  };
+  }, [problemId, loadIllustrations]);
 
   // Direct Click "Paste Image from Clipboard" handler using Clipboard API
   const handlePasteFromClipboard = async () => {
@@ -194,7 +251,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
 
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [problemId, loadIllustrations]);
+  }, [handleFileUpload]);
 
   // Drag and Drop handlers
   const handleDragOver = (e: React.DragEvent) => {
@@ -289,15 +346,17 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
           if (!isDeleting) setDeleteTarget(null);
           return;
         }
-        setPreviewIndex(null);
+        handleClosePreview();
       } else if (e.key === 'Enter' && deleteTarget) {
         if (!isDeleting) handleConfirmDelete();
       } else if (e.key === 'ArrowRight' && !deleteTarget) {
         setPreviewIndex((prev) => (prev !== null && prev < illustrations.length - 1 ? prev + 1 : 0));
         setLightboxZoom(1.0);
+        setImagePan({ x: 0, y: 0 });
       } else if (e.key === 'ArrowLeft' && !deleteTarget) {
         setPreviewIndex((prev) => (prev !== null && prev > 0 ? prev - 1 : illustrations.length - 1));
         setLightboxZoom(1.0);
+        setImagePan({ x: 0, y: 0 });
       }
     };
 
@@ -319,6 +378,167 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
     } catch {
       return '';
     }
+  };
+
+  // Pan / drag image across canvas
+  const handlePointerDownPan = (e: React.PointerEvent) => {
+    if (
+      (e.target as HTMLElement).closest('.resize-handle') ||
+      (e.target as HTMLElement).closest('button') ||
+      (e.target as HTMLElement).closest('a')
+    ) {
+      return;
+    }
+    e.preventDefault();
+    setIsPanning(true);
+    hasViewportMovedRef.current = false;
+    viewportPointerStartRef.current = { x: e.clientX, y: e.clientY };
+    panStartRef.current = {
+      x: e.clientX - imagePan.x,
+      y: e.clientY - imagePan.y,
+    };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMovePan = (e: React.PointerEvent) => {
+    if (!isPanning) return;
+    e.preventDefault();
+    if (Math.hypot(e.clientX - viewportPointerStartRef.current.x, e.clientY - viewportPointerStartRef.current.y) > 4) {
+      hasViewportMovedRef.current = true;
+    }
+    const newX = e.clientX - panStartRef.current.x;
+    const newY = e.clientY - panStartRef.current.y;
+    setImagePan({ x: newX, y: newY });
+  };
+
+  const handlePointerUpPan = (e: React.PointerEvent) => {
+    if (isPanning) {
+      setIsPanning(false);
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+  };
+
+  // Interactive corner resize handles (NW, NE, SW, SE)
+  const handleResizeCornerDown = (handle: string, e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!imageElementRef.current) return;
+
+    const rect = imageElementRef.current.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const initialDist = Math.hypot(e.clientX - centerX, e.clientY - centerY);
+
+    resizeStartRef.current = {
+      centerX,
+      centerY,
+      initialDist: Math.max(20, initialDist),
+      initialScale: lightboxZoom,
+    };
+    setIsResizing(true);
+    setActiveHandle(handle);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handleResizeCornerMove = (e: React.PointerEvent) => {
+    if (!isResizing) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const { centerX, centerY, initialDist, initialScale } = resizeStartRef.current;
+    const currentDist = Math.hypot(e.clientX - centerX, e.clientY - centerY);
+    const ratio = currentDist / initialDist;
+    const newScale = Math.min(5.0, Math.max(0.25, Math.round(initialScale * ratio * 50) / 50));
+    setLightboxZoom(newScale);
+  };
+
+  const handleResizeCornerUp = (e: React.PointerEvent) => {
+    if (isResizing) {
+      setIsResizing(false);
+      setActiveHandle(null);
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+  };
+
+  // Mouse wheel zoom
+  const handleWheelZoom = (e: React.WheelEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const delta = e.deltaY < 0 ? 0.15 : -0.15;
+    setLightboxZoom((prev) => Math.min(5.0, Math.max(0.25, Math.round((prev + delta) * 20) / 20)));
+  };
+
+  // Floating window drag & resize
+  const handleWindowHeaderDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button') || (e.target as HTMLElement).closest('a')) return;
+    if (!isFloatingWindow) return;
+    e.preventDefault();
+    setIsDraggingWindow(true);
+    windowDragStartRef.current = {
+      x: e.clientX - floatingPos.x,
+      y: e.clientY - floatingPos.y,
+    };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handleWindowHeaderMove = (e: React.PointerEvent) => {
+    if (!isDraggingWindow) return;
+    e.preventDefault();
+    const newX = Math.max(10, Math.min(window.innerWidth - 120, e.clientX - windowDragStartRef.current.x));
+    const newY = Math.max(10, Math.min(window.innerHeight - 80, e.clientY - windowDragStartRef.current.y));
+    setFloatingPos({ x: newX, y: newY });
+  };
+
+  const handleWindowHeaderUp = (e: React.PointerEvent) => {
+    if (isDraggingWindow) {
+      setIsDraggingWindow(false);
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+  };
+
+  const handleWindowResizeDown = (e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsResizingWindow(true);
+    windowResizeStartRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startWidth: floatingSize.width,
+      startHeight: floatingSize.height,
+    };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handleWindowResizeMove = (e: React.PointerEvent) => {
+    if (!isResizingWindow) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const dx = e.clientX - windowResizeStartRef.current.startX;
+    const dy = e.clientY - windowResizeStartRef.current.startY;
+    setFloatingSize({
+      width: Math.max(340, Math.min(window.innerWidth - 40, windowResizeStartRef.current.startWidth + dx)),
+      height: Math.max(260, Math.min(window.innerHeight - 40, windowResizeStartRef.current.startHeight + dy)),
+    });
+  };
+
+  const handleWindowResizeUp = (e: React.PointerEvent) => {
+    if (isResizingWindow) {
+      setIsResizingWindow(false);
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+  };
+
+  const handleResetTransform = () => {
+    setImagePan({ x: 0, y: 0 });
+    setLightboxZoom(1.0);
   };
 
   const activePreviewItem = previewIndex !== null ? illustrations[previewIndex] : null;
@@ -697,6 +917,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                   onClick={() => {
                     setPreviewIndex(idx);
                     setLightboxZoom(1.0);
+                    setImagePan({ x: 0, y: 0 });
                   }}
                   style={{
                     height: '145px',
@@ -910,53 +1131,84 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
         )}
       </div>
 
-      {/* ================= LIGHTBOX PREVIEW MODAL (Dark Charcoal Theme) ================= */}
-      {previewIndex !== null && activePreviewItem && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 100000,
-            backgroundColor: 'rgba(20, 20, 19, 0.94)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-          onClick={() => setPreviewIndex(null)}
-        >
-          {/* Lightbox Topbar */}
+      {/* ================= LIGHTBOX PREVIEW (DRAGGABLE & RESIZABLE) ================= */}
+      {typeof document !== 'undefined' && previewIndex !== null && activePreviewItem &&
+        createPortal(
           <div
+            style={{
+              position: 'fixed',
+              inset: isFloatingWindow ? 'auto' : 0,
+              top: isFloatingWindow ? `${floatingPos.y}px` : 0,
+              left: isFloatingWindow ? `${floatingPos.x}px` : 0,
+              width: isFloatingWindow ? `${floatingSize.width}px` : '100vw',
+              height: isFloatingWindow ? `${floatingSize.height}px` : '100vh',
+              zIndex: 100000,
+              backgroundColor: isFloatingWindow ? '#18181B' : 'rgba(18, 18, 17, 0.94)',
+              backdropFilter: isFloatingWindow ? 'none' : 'blur(8px)',
+              borderRadius: isFloatingWindow ? '8px' : '0',
+              boxShadow: isFloatingWindow ? '0 25px 65px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.18)' : 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+            onClick={() => {
+              if (!isFloatingWindow && !hasViewportMovedRef.current) {
+                handleClosePreview();
+              }
+            }}
+          >
+          {/* Lightbox Topbar (Draggable in floating window mode) */}
+          <div
+            onPointerDown={handleWindowHeaderDown}
+            onPointerMove={handleWindowHeaderMove}
+            onPointerUp={handleWindowHeaderUp}
             style={{
               padding: '10px 18px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              backgroundColor: 'rgba(26, 25, 23, 0.95)',
+              backgroundColor: 'rgba(26, 25, 23, 0.96)',
               borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
               color: '#FFFFFF',
-              zIndex: 10,
+              zIndex: 30,
+              cursor: isFloatingWindow ? (isDraggingWindow ? 'grabbing' : 'grab') : 'default',
+              userSelect: 'none',
+              touchAction: 'none',
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <ImageIcon size={15} color="#FFFFFF" />
-              <div>
-                <h3 style={{ fontSize: '13px', fontWeight: 600, margin: 0, color: '#FFFFFF' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              {isFloatingWindow ? (
+                <Move size={14} color="#38BDF8" style={{ flexShrink: 0 }} />
+              ) : (
+                <ImageIcon size={15} color="#FFFFFF" style={{ flexShrink: 0 }} />
+              )}
+              <div style={{ minWidth: 0 }}>
+                <h3
+                  style={{
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    margin: 0,
+                    color: '#FFFFFF',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
                   {activePreviewItem.title}
                 </h3>
                 <span style={{ fontSize: '10.5px', color: '#A1A1AA' }}>
-                  {activePreviewItem.filename} · {formatFileSize(activePreviewItem.fileSize)} ·{' '}
-                  {formatDate(activePreviewItem.createdAt)}
+                  {activePreviewItem.filename} · {formatFileSize(activePreviewItem.fileSize)}
                 </span>
               </div>
             </div>
 
             {/* Lightbox Toolbar */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
               {/* Zoom Out */}
               <button
                 type="button"
-                onClick={() => setLightboxZoom((prev) => Math.max(0.4, Math.round((prev - 0.2) * 10) / 10))}
+                onClick={() => setLightboxZoom((prev) => Math.max(0.25, Math.round((prev - 0.2) * 10) / 10))}
                 style={{
                   padding: '5px 7px',
                   borderRadius: '3px',
@@ -970,14 +1222,14 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                 <ZoomOut size={13} />
               </button>
 
-              <span style={{ fontSize: '11px', color: '#D4D4D8', minWidth: '36px', textAlign: 'center' }}>
+              <span style={{ fontSize: '11px', color: '#D4D4D8', minWidth: '38px', textAlign: 'center' }}>
                 {Math.round(lightboxZoom * 100)}%
               </span>
 
               {/* Zoom In */}
               <button
                 type="button"
-                onClick={() => setLightboxZoom((prev) => Math.min(3.0, Math.round((prev + 0.2) * 10) / 10))}
+                onClick={() => setLightboxZoom((prev) => Math.min(5.0, Math.round((prev + 0.2) * 10) / 10))}
                 style={{
                   padding: '5px 7px',
                   borderRadius: '3px',
@@ -991,24 +1243,76 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                 <ZoomIn size={13} />
               </button>
 
-              {/* Reset Zoom */}
+              {/* Center Position */}
               <button
                 type="button"
-                onClick={() => setLightboxZoom(1.0)}
+                onClick={() => setImagePan({ x: 0, y: 0 })}
                 style={{
-                  padding: '5px 7px',
+                  padding: '5px 8px',
+                  borderRadius: '3px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  color: (imagePan.x !== 0 || imagePan.y !== 0) ? '#38BDF8' : '#D4D4D8',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '11px',
+                }}
+                title="Center image position"
+              >
+                <Crosshair size={12} />
+                <span>Center</span>
+              </button>
+
+              {/* Reset Zoom & Pan */}
+              <button
+                type="button"
+                onClick={handleResetTransform}
+                style={{
+                  padding: '5px 8px',
                   borderRadius: '3px',
                   backgroundColor: 'rgba(255, 255, 255, 0.08)',
                   border: '1px solid rgba(255, 255, 255, 0.12)',
                   color: '#FFFFFF',
                   cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '11px',
                 }}
-                title="Reset zoom to 100%"
+                title="Reset zoom and position (1:1)"
               >
-                <RotateCcw size={13} />
+                <RotateCcw size={12} />
+                <span>1:1</span>
               </button>
 
               <div style={{ width: '1px', height: '16px', backgroundColor: 'rgba(255, 255, 255, 0.15)', margin: '0 2px' }} />
+
+              {/* Toggle Floating Window / Fullscreen Mode */}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsFloatingWindow(!isFloatingWindow);
+                  handleResetTransform();
+                }}
+                style={{
+                  padding: '5px 8px',
+                  borderRadius: '3px',
+                  backgroundColor: isFloatingWindow ? 'rgba(56, 189, 248, 0.2)' : 'rgba(255, 255, 255, 0.08)',
+                  border: `1px solid ${isFloatingWindow ? '#38BDF8' : 'rgba(255, 255, 255, 0.12)'}`,
+                  color: isFloatingWindow ? '#38BDF8' : '#FFFFFF',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '11px',
+                }}
+                title={isFloatingWindow ? 'Switch to Fullscreen Lightbox' : 'Switch to Floating Window (drag & resize side-by-side)'}
+              >
+                {isFloatingWindow ? <Maximize2 size={12} /> : <Minimize2 size={12} />}
+                <span>{isFloatingWindow ? 'Full View' : 'Floating'}</span>
+              </button>
 
               {/* Download */}
               <a
@@ -1029,7 +1333,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                 }}
               >
                 <Download size={12} />
-                <span>Download</span>
+                <span>Save</span>
               </a>
 
               {/* Delete from Lightbox */}
@@ -1055,13 +1359,12 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                 title="Delete illustration"
               >
                 <Trash2 size={12} />
-                <span>Delete</span>
               </button>
 
               {/* Close */}
               <button
                 type="button"
-                onClick={() => setPreviewIndex(null)}
+                onClick={handleClosePreview}
                 style={{
                   padding: '5px 7px',
                   borderRadius: '3px',
@@ -1069,7 +1372,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                   border: '1px solid rgba(255, 255, 255, 0.12)',
                   color: '#FFFFFF',
                   cursor: 'pointer',
-                  marginLeft: '4px',
+                  marginLeft: '2px',
                 }}
                 title="Close (Esc)"
               >
@@ -1078,8 +1381,12 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
             </div>
           </div>
 
-          {/* Lightbox Center Image Viewport */}
+          {/* Lightbox Center Image Viewport (Interactive Drag & Pan & Wheel Zoom) */}
           <div
+            onWheel={handleWheelZoom}
+            onPointerDown={handlePointerDownPan}
+            onPointerMove={handlePointerMovePan}
+            onPointerUp={handlePointerUpPan}
             style={{
               flex: 1,
               position: 'relative',
@@ -1087,7 +1394,11 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
               alignItems: 'center',
               justifyContent: 'center',
               overflow: 'hidden',
-              padding: '20px',
+              padding: '24px',
+              cursor: isPanning ? 'grabbing' : 'grab',
+              userSelect: 'none',
+              touchAction: 'none',
+              backgroundColor: isFloatingWindow ? '#121214' : 'transparent',
             }}
           >
             {/* Left Prev Arrow */}
@@ -1098,6 +1409,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                   e.stopPropagation();
                   setPreviewIndex((prev) => (prev !== null && prev > 0 ? prev - 1 : illustrations.length - 1));
                   setLightboxZoom(1.0);
+                  setImagePan({ x: 0, y: 0 });
                 }}
                 style={{
                   position: 'absolute',
@@ -1119,33 +1431,182 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
               </button>
             )}
 
-            {/* Center Zoomable Image */}
+            {/* Center Draggable & Resizable Image Element */}
             <div
               onClick={(e) => e.stopPropagation()}
+              onDoubleClick={handleResetTransform}
               style={{
-                maxWidth: '90vw',
-                maxHeight: '82vh',
-                overflow: 'auto',
-                display: 'flex',
+                position: 'relative',
+                transform: `translate(${imagePan.x}px, ${imagePan.y}px)`,
+                display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                transition: isPanning || isResizing ? 'none' : 'transform 0.1s ease-out',
+                userSelect: 'none',
               }}
             >
-              <img
-                src={activePreviewItem.url}
-                alt={activePreviewItem.title}
+              {/* Scaled Wrapper */}
+              <div
                 style={{
+                  position: 'relative',
                   transform: `scale(${lightboxZoom})`,
                   transformOrigin: 'center center',
-                  transition: 'transform 0.15s ease-out',
-                  maxWidth: '100%',
-                  maxHeight: '80vh',
-                  objectFit: 'contain',
-                  borderRadius: '4px',
-                  boxShadow: '0 20px 50px rgba(0,0,0,0.6)',
-                  userSelect: 'none',
+                  transition: isResizing ? 'none' : 'transform 0.12s ease-out',
+                  display: 'inline-block',
                 }}
-              />
+              >
+                <img
+                  ref={imageElementRef}
+                  src={activePreviewItem.url}
+                  alt={activePreviewItem.title}
+                  draggable={false}
+                  style={{
+                    maxWidth: isFloatingWindow ? '100%' : '84vw',
+                    maxHeight: isFloatingWindow ? '100%' : '75vh',
+                    objectFit: 'contain',
+                    borderRadius: '4px',
+                    boxShadow: '0 25px 65px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.18)',
+                    userSelect: 'none',
+                    display: 'block',
+                    pointerEvents: 'none',
+                  }}
+                />
+
+                {/* Dashed Resizable Outline */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: '-2px',
+                    border: '1.5px dashed rgba(56, 189, 248, 0.65)',
+                    borderRadius: '5px',
+                    pointerEvents: 'none',
+                  }}
+                />
+
+                {/* 4 Interactive Corner Resize Handles */}
+                {/* Top-Left (NW) */}
+                <div
+                  className="resize-handle"
+                  onPointerDown={(e) => handleResizeCornerDown('nw', e)}
+                  onPointerMove={handleResizeCornerMove}
+                  onPointerUp={handleResizeCornerUp}
+                  style={{
+                    position: 'absolute',
+                    top: '-7px',
+                    left: '-7px',
+                    width: '14px',
+                    height: '14px',
+                    backgroundColor: activeHandle === 'nw' ? '#38BDF8' : '#FFFFFF',
+                    border: '2px solid #0284C7',
+                    borderRadius: '3px',
+                    cursor: 'nwse-resize',
+                    zIndex: 25,
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.6)',
+                    transform: `scale(${1 / Math.max(0.5, Math.min(2.5, lightboxZoom))})`,
+                    transformOrigin: 'center center',
+                    touchAction: 'none',
+                  }}
+                  title="Drag corner to resize image"
+                />
+
+                {/* Top-Right (NE) */}
+                <div
+                  className="resize-handle"
+                  onPointerDown={(e) => handleResizeCornerDown('ne', e)}
+                  onPointerMove={handleResizeCornerMove}
+                  onPointerUp={handleResizeCornerUp}
+                  style={{
+                    position: 'absolute',
+                    top: '-7px',
+                    right: '-7px',
+                    width: '14px',
+                    height: '14px',
+                    backgroundColor: activeHandle === 'ne' ? '#38BDF8' : '#FFFFFF',
+                    border: '2px solid #0284C7',
+                    borderRadius: '3px',
+                    cursor: 'nesw-resize',
+                    zIndex: 25,
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.6)',
+                    transform: `scale(${1 / Math.max(0.5, Math.min(2.5, lightboxZoom))})`,
+                    transformOrigin: 'center center',
+                    touchAction: 'none',
+                  }}
+                  title="Drag corner to resize image"
+                />
+
+                {/* Bottom-Left (SW) */}
+                <div
+                  className="resize-handle"
+                  onPointerDown={(e) => handleResizeCornerDown('sw', e)}
+                  onPointerMove={handleResizeCornerMove}
+                  onPointerUp={handleResizeCornerUp}
+                  style={{
+                    position: 'absolute',
+                    bottom: '-7px',
+                    left: '-7px',
+                    width: '14px',
+                    height: '14px',
+                    backgroundColor: activeHandle === 'sw' ? '#38BDF8' : '#FFFFFF',
+                    border: '2px solid #0284C7',
+                    borderRadius: '3px',
+                    cursor: 'nesw-resize',
+                    zIndex: 25,
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.6)',
+                    transform: `scale(${1 / Math.max(0.5, Math.min(2.5, lightboxZoom))})`,
+                    transformOrigin: 'center center',
+                    touchAction: 'none',
+                  }}
+                  title="Drag corner to resize image"
+                />
+
+                {/* Bottom-Right (SE - Primary Resize Grip) */}
+                <div
+                  className="resize-handle"
+                  onPointerDown={(e) => handleResizeCornerDown('se', e)}
+                  onPointerMove={handleResizeCornerMove}
+                  onPointerUp={handleResizeCornerUp}
+                  style={{
+                    position: 'absolute',
+                    bottom: '-7px',
+                    right: '-7px',
+                    width: '14px',
+                    height: '14px',
+                    backgroundColor: activeHandle === 'se' ? '#38BDF8' : '#FFFFFF',
+                    border: '2px solid #0284C7',
+                    borderRadius: '3px',
+                    cursor: 'nwse-resize',
+                    zIndex: 25,
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.6)',
+                    transform: `scale(${1 / Math.max(0.5, Math.min(2.5, lightboxZoom))})`,
+                    transformOrigin: 'center center',
+                    touchAction: 'none',
+                  }}
+                  title="Drag corner to resize image"
+                />
+
+                {/* Live Zoom Badge */}
+                {(isResizing || lightboxZoom !== 1.0) && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: '-28px',
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      backgroundColor: 'rgba(0, 0, 0, 0.85)',
+                      color: '#38BDF8',
+                      padding: '2px 8px',
+                      borderRadius: '10px',
+                      fontSize: '10px',
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      pointerEvents: 'none',
+                      border: '1px solid rgba(56, 189, 248, 0.4)',
+                    }}
+                  >
+                    {Math.round(lightboxZoom * 100)}%
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Right Next Arrow */}
@@ -1156,6 +1617,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                   e.stopPropagation();
                   setPreviewIndex((prev) => (prev !== null && prev < illustrations.length - 1 ? prev + 1 : 0));
                   setLightboxZoom(1.0);
+                  setImagePan({ x: 0, y: 0 });
                 }}
                 style={{
                   position: 'absolute',
@@ -1176,41 +1638,116 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                 <ChevronRight size={18} />
               </button>
             )}
+
+            {/* Bottom floating instruction pill */}
+            {!isFloatingWindow && (
+              <div
+                style={{
+                  position: 'absolute',
+                  bottom: '16px',
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  backgroundColor: 'rgba(26, 25, 23, 0.88)',
+                  backdropFilter: 'blur(6px)',
+                  border: '1px solid rgba(255, 255, 255, 0.15)',
+                  borderRadius: '20px',
+                  padding: '5px 14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontSize: '11px',
+                  color: '#D4D4D8',
+                  pointerEvents: 'none',
+                  zIndex: 15,
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
+                }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#38BDF8' }}>
+                  <Move size={12} /> Drag to pan
+                </span>
+                <span style={{ color: 'rgba(255,255,255,0.2)' }}>•</span>
+                <span>Drag corners or wheel to resize</span>
+                <span style={{ color: 'rgba(255,255,255,0.2)' }}>•</span>
+                <span>Double-click to reset</span>
+              </div>
+            )}
           </div>
 
           {/* Lightbox Footer Position */}
           <div
             style={{
-              padding: '8px',
-              textAlign: 'center',
+              padding: '6px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
               fontSize: '11px',
               color: '#A1A1AA',
-              backgroundColor: 'rgba(26, 25, 23, 0.95)',
+              backgroundColor: 'rgba(26, 25, 23, 0.96)',
+              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+              position: 'relative',
             }}
           >
-            {previewIndex + 1} of {illustrations.length} illustrations
+            <div>
+              {previewIndex + 1} of {illustrations.length} illustrations
+            </div>
+
+            {isFloatingWindow && (
+              <span style={{ fontSize: '10.5px', color: '#71717A' }}>
+                Drag topbar to move · Drag corner to resize
+              </span>
+            )}
+
+            {/* Floating Window Resize Grip at bottom right */}
+            {isFloatingWindow && (
+              <div
+                onPointerDown={handleWindowResizeDown}
+                onPointerMove={handleWindowResizeMove}
+                onPointerUp={handleWindowResizeUp}
+                style={{
+                  position: 'absolute',
+                  right: '0px',
+                  bottom: '0px',
+                  width: '18px',
+                  height: '18px',
+                  cursor: 'nwse-resize',
+                  zIndex: 40,
+                  display: 'flex',
+                  alignItems: 'flex-end',
+                  justifyContent: 'flex-end',
+                  padding: '3px',
+                  touchAction: 'none',
+                }}
+                title="Drag to resize window"
+              >
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                  <path d="M9 1L1 9M9 5L5 9M9 9L9 9" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </div>
+            )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ================= CUSTOM CONFIRMATION MODAL ================= */}
-      {deleteTarget && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 100010,
-            backgroundColor: 'rgba(0, 0, 0, 0.5)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-          }}
-          onClick={() => {
-            if (!isDeleting) setDeleteTarget(null);
-          }}
-        >
+      {typeof document !== 'undefined' && deleteTarget &&
+        createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 100010,
+              backgroundColor: 'rgba(0, 0, 0, 0.5)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+            }}
+            onClick={() => {
+              if (!isDeleting) setDeleteTarget(null);
+            }}
+          >
           <div
             style={{
               backgroundColor: '#FFFFFF',
@@ -1351,10 +1888,11 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
-};
+});
 
 export default ProblemIllustrationsCatalog;

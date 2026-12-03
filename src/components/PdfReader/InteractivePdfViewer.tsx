@@ -763,39 +763,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
             </span>
           )}
 
-          {/* Mind's Eye Guided Spatial Simulation Button directly on PDF Viewer Toolbar */}
-          {onOpenMindsEye && (
-            <button
-              type="button"
-              onClick={() => {
-                const textToUse = floatingSelection?.text || '';
-                const ctxToUse = floatingSelection?.context || '';
-                onOpenMindsEye(textToUse, ctxToUse);
-              }}
-              style={{
-                padding: '4px 10px',
-                backgroundColor: isNightMode ? '#1E293B' : '#191919',
-                border: '1px solid',
-                borderColor: isNightMode ? '#38BDF8' : '#000000',
-                borderRadius: '4px',
-                color: isNightMode ? '#38BDF8' : '#FFFFFF',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontSize: '11px',
-                fontWeight: 700,
-                boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
-                transition: 'opacity 0.15s ease',
-              }}
-              title="Launch Mind's Eye Guided Spatial Simulation for this page/problem"
-              onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.85')}
-              onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
-            >
-              <Brain size={13} color={isNightMode ? '#38BDF8' : '#FFFFFF'} />
-              <span>Mind's Eye</span>
-            </button>
-          )}
+
 
           {/* Find in Document Button */}
           <button

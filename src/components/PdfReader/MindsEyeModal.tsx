@@ -1,19 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Brain,
-  Eye,
-  EyeOff,
-  Play,
-  Pause,
-  RotateCcw,
   CheckCircle2,
   XCircle,
   Code,
-  Volume2,
   ArrowRight,
-  Clock,
-  Compass,
-  Layers,
   X,
   Check,
   Copy,
@@ -26,16 +17,6 @@ import {
   Search,
   Sparkles,
   RefreshCw,
-  Grid,
-  Bot,
-  Flag,
-  Ban,
-  MoveRight,
-  MoveDown,
-  ArrowDown,
-  GitBranch,
-  Boxes,
-  Target,
   Maximize2,
   Minimize2,
   Move,
@@ -119,347 +100,6 @@ export function extractTopicsFromDocument(text: string, defaultTitle?: string): 
   return topics;
 }
 
-interface DynamicSvgStudioProps {
-  model: SpatialMentalModelDto;
-  activeContent: string;
-  activeContext: string;
-}
-
-const sanitizeSvg = (svgRaw?: string): string => {
-  if (!svgRaw) return '';
-  let clean = svgRaw.replace(/^```(xml|svg)?/i, '').replace(/```$/, '').trim();
-  clean = clean.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
-  clean = clean.replace(/on\w+="[^"]*"/gi, '');
-  clean = clean.replace(/on\w+='[^']*'/gi, '');
-  clean = clean.replace(/javascript:/gi, '');
-  return clean;
-};
-
-const isValidSvgString = (svg?: string): boolean => {
-  if (!svg) return false;
-  const s = svg.trim();
-  if (!s.includes('<svg') || !s.includes('</svg>')) return false;
-  if (s.length < 400) return false;
-  if (s.includes('<!-- grid tiles -->') || s.includes('<!-- TODO') || s.includes('<!-- placeholder')) return false;
-  let count = 0;
-  if (s.includes('<rect')) count++;
-  if (s.includes('<circle')) count++;
-  if (s.includes('<line') || s.includes('<path')) count++;
-  if (s.includes('<text')) count++;
-  return count >= 2;
-};
-
-const clientSvgFallback = (model: SpatialMentalModelDto): string => {
-  const isDigit = (model.topic || '').toLowerCase().includes('digit') || 
-                  (model.spatialPrime?.targetOrConstraint || '').toLowerCase().includes('digit');
-  const isGrid = !isDigit && ((model.archetype || '').includes('GRID') || (model.archetype || '').includes('MATRIX'));
-  const title = (model.topic || 'Dynamic Spatial Anchor').replace(/[<>&]/g, '');
-
-  if (isDigit) {
-    return `<svg viewBox="0 0 600 240" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
-      <rect width="600" height="240" rx="8" fill="#141413" stroke="#2B2A27"/>
-      <defs>
-        <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#F59E0B"/>
-        </marker>
-      </defs>
-      <text x="30" y="28" fill="#E5E5E5" font-size="12" font-weight="700">DIGIT DP LATTICE · 4×7 DIGIT SUM MATRIX</text>
-      <text x="570" y="28" text-anchor="end" fill="#F59E0B" font-size="11">TARGET: N=3, SUM=6</text>
-      <g fill="#8A8784" font-size="10" text-anchor="middle">
-        <text x="85" y="48">s=0</text><text x="145" y="48">s=1</text><text x="205" y="48">s=2</text><text x="265" y="48">s=3</text><text x="325" y="48">s=4</text><text x="385" y="48">s=5</text><text x="445" y="48">s=6</text>
-      </g>
-      <!-- Row 0: Start -->
-      <text x="40" y="77" fill="#8A8784" font-size="10">d0</text>
-      <rect x="60" y="60" width="50" height="28" rx="4" fill="rgba(56,189,248,0.2)" stroke="#38BDF8" stroke-width="2"/>
-      <text x="85" y="78" fill="#38BDF8" font-size="11" font-weight="700" text-anchor="middle">S (1)</text>
-      <rect x="120" y="60" width="50" height="28" rx="4" fill="#1C1B19" stroke="#33322E"/>
-      <rect x="180" y="60" width="50" height="28" rx="4" fill="#1C1B19" stroke="#33322E"/>
-      <rect x="240" y="60" width="50" height="28" rx="4" fill="#1C1B19" stroke="#33322E"/>
-      <rect x="300" y="60" width="50" height="28" rx="4" fill="#1C1B19" stroke="#33322E"/>
-      <rect x="360" y="60" width="50" height="28" rx="4" fill="#1C1B19" stroke="#33322E"/>
-      <rect x="420" y="60" width="50" height="28" rx="4" fill="#1C1B19" stroke="#33322E"/>
-      <!-- Row 1: First digit -->
-      <text x="40" y="117" fill="#8A8784" font-size="10">d1</text>
-      <rect x="60" y="100" width="50" height="28" rx="4" fill="#1C1B19" stroke="#33322E"/>
-      <rect x="120" y="100" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#38BDF8"/>
-      <text x="145" y="118" fill="#FFFFFF" font-size="11" text-anchor="middle">1</text>
-      <rect x="180" y="100" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#38BDF8"/>
-      <text x="205" y="118" fill="#FFFFFF" font-size="11" text-anchor="middle">1</text>
-      <rect x="240" y="100" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#38BDF8"/>
-      <text x="265" y="118" fill="#FFFFFF" font-size="11" text-anchor="middle">1</text>
-      <rect x="300" y="100" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#38BDF8"/>
-      <text x="325" y="118" fill="#FFFFFF" font-size="11" text-anchor="middle">1</text>
-      <rect x="360" y="100" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#38BDF8"/>
-      <text x="385" y="118" fill="#FFFFFF" font-size="11" text-anchor="middle">1</text>
-      <rect x="420" y="100" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#38BDF8"/>
-      <text x="445" y="118" fill="#FFFFFF" font-size="11" text-anchor="middle">1</text>
-      <!-- Row 2: Second digit -->
-      <text x="40" y="157" fill="#8A8784" font-size="10">d2</text>
-      <rect x="60" y="140" width="50" height="28" rx="4" fill="#1C1B19" stroke="#33322E"/>
-      <rect x="120" y="140" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="145" y="158" fill="#A8A29E" font-size="11" text-anchor="middle">1</text>
-      <rect x="180" y="140" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="205" y="158" fill="#A8A29E" font-size="11" text-anchor="middle">2</text>
-      <rect x="240" y="140" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="265" y="158" fill="#A8A29E" font-size="11" text-anchor="middle">3</text>
-      <rect x="300" y="140" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="325" y="158" fill="#A8A29E" font-size="11" text-anchor="middle">4</text>
-      <rect x="360" y="140" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="385" y="158" fill="#A8A29E" font-size="11" text-anchor="middle">5</text>
-      <rect x="420" y="140" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="445" y="158" fill="#A8A29E" font-size="11" text-anchor="middle">6</text>
-      <!-- Row 3: Third digit & Goal -->
-      <text x="40" y="197" fill="#8A8784" font-size="10">d3</text>
-      <rect x="60" y="180" width="50" height="28" rx="4" fill="#1C1B19" stroke="#33322E"/>
-      <rect x="120" y="180" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="145" y="198" fill="#A8A29E" font-size="11" text-anchor="middle">1</text>
-      <rect x="180" y="180" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="205" y="198" fill="#A8A29E" font-size="11" text-anchor="middle">3</text>
-      <rect x="240" y="180" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="265" y="198" fill="#A8A29E" font-size="11" text-anchor="middle">6</text>
-      <rect x="300" y="180" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="325" y="198" fill="#A8A29E" font-size="11" text-anchor="middle">10</text>
-      <rect x="360" y="180" width="50" height="28" rx="4" fill="#1F1E1B" stroke="#383838"/>
-      <text x="385" y="198" fill="#A8A29E" font-size="11" text-anchor="middle">15</text>
-      <rect x="420" y="180" width="50" height="28" rx="4" fill="rgba(16,185,129,0.25)" stroke="#10B981" stroke-width="2"/>
-      <text x="445" y="198" fill="#34D399" font-size="11" font-weight="700" text-anchor="middle">G (21)</text>
-      <!-- Downward transition arrows -->
-      <line x1="85" y1="88" x2="140" y2="100" stroke="#F59E0B" stroke-width="1.5" marker-end="url(#arrow)"/>
-      <line x1="85" y1="88" x2="200" y2="100" stroke="#F59E0B" stroke-width="1.5" marker-end="url(#arrow)"/>
-      <line x1="85" y1="88" x2="260" y2="100" stroke="#F59E0B" stroke-width="1.5" marker-end="url(#arrow)"/>
-      <line x1="385" y1="168" x2="440" y2="180" stroke="#F59E0B" stroke-width="1.5" marker-end="url(#arrow)"/>
-      <!-- Invariant Panel -->
-      <rect x="485" y="60" width="105" height="148" rx="6" fill="#1A1917" stroke="#2B2A27"/>
-      <text x="537" y="80" fill="#F59E0B" font-size="10" font-weight="700" text-anchor="middle">INVARIANT</text>
-      <text x="495" y="105" fill="#38BDF8" font-size="9">● pos=0: dp=1</text>
-      <text x="495" y="125" fill="#E5E5E5" font-size="9">● pos=1..N</text>
-      <text x="495" y="145" fill="#E5E5E5" font-size="9">  d: 0..9</text>
-      <text x="495" y="170" fill="#10B981" font-size="9">★ dp[3][6]=21</text>
-      <text x="495" y="192" fill="#A8A29E" font-size="8">O(N × Sum)</text>
-    </svg>`;
-  }
-
-  if (isGrid) {
-    return `<svg viewBox="0 0 600 240" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
-      <rect width="600" height="240" rx="8" fill="#141413" stroke="#2B2A27"/>
-      <text x="30" y="32" fill="#E5E5E5" font-size="13" font-weight="700">${title}</text>
-      <text x="570" y="32" text-anchor="end" fill="#F59E0B" font-size="11">GRID MATRIX TRANSITION</text>
-      <g transform="translate(60, 60)">
-        <rect x="0" y="0" width="80" height="50" rx="6" fill="rgba(56,189,248,0.2)" stroke="#38BDF8" stroke-width="2"/>
-        <text x="40" y="30" fill="#38BDF8" font-size="12" font-weight="700" text-anchor="middle">START (0,0)</text>
-        <rect x="100" y="0" width="80" height="50" rx="6" fill="#1F1E1B" stroke="#383838"/>
-        <text x="140" y="30" fill="#A8A29E" font-size="12" text-anchor="middle">(0,1)</text>
-        <rect x="200" y="0" width="80" height="50" rx="6" fill="#1F1E1B" stroke="#383838"/>
-        <text x="240" y="30" fill="#A8A29E" font-size="12" text-anchor="middle">(0,2)</text>
-        <rect x="0" y="70" width="80" height="50" rx="6" fill="#1F1E1B" stroke="#383838"/>
-        <text x="40" y="100" fill="#A8A29E" font-size="12" text-anchor="middle">(1,0)</text>
-        <rect x="100" y="70" width="80" height="50" rx="6" fill="rgba(239,68,68,0.2)" stroke="#EF4444"/>
-        <text x="140" y="100" fill="#EF4444" font-size="12" font-weight="700" text-anchor="middle">BARRIER</text>
-        <rect x="200" y="70" width="80" height="50" rx="6" fill="rgba(16,185,129,0.2)" stroke="#10B981" stroke-width="2"/>
-        <text x="240" y="100" fill="#10B981" font-size="12" font-weight="700" text-anchor="middle">GOAL</text>
-      </g>
-      <rect x="380" y="60" width="190" height="150" rx="6" fill="#1A1917" stroke="#2B2A27"/>
-      <text x="395" y="85" fill="#F59E0B" font-size="11" font-weight="700">INVARIANT RULE</text>
-      <text x="395" y="115" fill="#38BDF8" font-size="11">● Origin state = 1</text>
-      <text x="395" y="145" fill="#E5E5E5" font-size="10">● dp[r][c] = dp[r-1][c] + dp[r][c-1]</text>
-      <text x="395" y="175" fill="#10B981" font-size="11">★ Converges to destination</text>
-    </svg>`;
-  }
-
-  return `<svg viewBox="0 0 600 240" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
-    <rect width="600" height="240" rx="8" fill="#141413" stroke="#2B2A27"/>
-    <text x="30" y="32" fill="#E5E5E5" font-size="13" font-weight="700">${title}</text>
-    <text x="570" y="32" text-anchor="end" fill="#F59E0B" font-size="11">${model.archetype || 'SPATIAL MODEL'}</text>
-    <g transform="translate(60, 90)">
-      <rect x="0" y="0" width="90" height="60" rx="6" fill="rgba(56,189,248,0.2)" stroke="#38BDF8" stroke-width="2"/>
-      <text x="45" y="35" fill="#38BDF8" font-size="13" font-weight="700" text-anchor="middle">START</text>
-      <line x1="90" y1="30" x2="160" y2="30" stroke="#F59E0B" stroke-width="2"/>
-      <rect x="160" y="0" width="120" height="60" rx="6" fill="#1F1E1B" stroke="#383838"/>
-      <text x="220" y="35" fill="#FFFFFF" font-size="13" font-weight="600" text-anchor="middle">STATE FLOW</text>
-      <line x1="280" y1="30" x2="350" y2="30" stroke="#F59E0B" stroke-width="2"/>
-      <rect x="350" y="0" width="90" height="60" rx="6" fill="rgba(16,185,129,0.2)" stroke="#10B981" stroke-width="2"/>
-      <text x="395" y="35" fill="#10B981" font-size="13" font-weight="700" text-anchor="middle">GOAL</text>
-    </g>
-    <text x="300" y="200" text-anchor="middle" fill="#A8A29E" font-size="11">${(model.spatialPrime?.targetOrConstraint || 'Spatial Invariant Traversal').replace(/[<>&]/g, '')}</text>
-  </svg>`;
-};
-
-const DynamicSvgStudio: React.FC<DynamicSvgStudioProps> = ({ model }) => {
-  const sanitizedSvg = useMemo(() => {
-    const raw = model.spatialPrime?.svgVisual;
-    const clean = sanitizeSvg(raw);
-    if (clean && isValidSvgString(clean)) {
-      return clean;
-    }
-    return clientSvgFallback(model);
-  }, [model]);
-
-  return (
-    <div
-      style={{
-        backgroundColor: '#121211',
-        border: '1px solid #2B2A27',
-        borderRadius: '10px',
-        padding: '20px',
-        marginBottom: '18px',
-        color: '#FFFFFF',
-        position: 'relative',
-        overflow: 'hidden',
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05), 0 4px 14px rgba(0,0,0,0.25)',
-      }}
-    >
-      {/* Studio Header Bar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          borderBottom: '1px solid #262522',
-          paddingBottom: '12px',
-          marginBottom: '16px',
-          flexWrap: 'wrap',
-          gap: '8px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div
-            style={{
-              padding: '3px 8px',
-              borderRadius: '4px',
-              backgroundColor: '#262522',
-              color: '#F59E0B',
-              fontSize: '11px',
-              fontWeight: 700,
-              fontFamily: '"JetBrains Mono", monospace',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-            }}
-          >
-            <Sparkles size={12} color="#F59E0B" />
-            <span>DYNAMIC VISUAL CLUE</span>
-          </div>
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 600,
-              color: '#8A8784',
-              fontFamily: '"JetBrains Mono", monospace',
-            }}
-          >
-            ARCHETYPE: {model.archetype || 'COGNITIVE_MODEL'}
-          </span>
-        </div>
-
-        {model.spatialPrime?.geometrySummary && (
-          <div
-            style={{
-              fontSize: '11px',
-              color: '#A8A29E',
-              backgroundColor: 'rgba(255, 255, 255, 0.04)',
-              padding: '3px 10px',
-              borderRadius: '12px',
-              border: '1px solid #2B2A27',
-            }}
-          >
-            {model.spatialPrime.geometrySummary}
-          </div>
-        )}
-      </div>
-
-      {/* Dynamic SVG Container */}
-      <div
-        style={{
-          width: '100%',
-          overflowX: 'auto',
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          borderRadius: '8px',
-          backgroundColor: '#141413',
-          border: '1px solid #262522',
-          padding: '12px',
-          boxSizing: 'border-box',
-        }}
-        dangerouslySetInnerHTML={{ __html: sanitizedSvg }}
-      />
-
-      {/* Component Entity Chips */}
-      {model.spatialPrime?.components && model.spatialPrime.components.length > 0 && (
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '8px',
-            marginTop: '16px',
-            justifyContent: 'center',
-          }}
-        >
-          {model.spatialPrime.components.map((comp, idx) => (
-            <div
-              key={idx}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid #2E2D2A',
-              }}
-            >
-              <span
-                style={{
-                  width: '18px',
-                  height: '18px',
-                  borderRadius: '4px',
-                  backgroundColor: comp.color || '#38BDF8',
-                  color: '#000000',
-                  fontWeight: 800,
-                  fontSize: '11px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontFamily: '"JetBrains Mono", monospace',
-                }}
-              >
-                {comp.symbol}
-              </span>
-              <span style={{ fontSize: '11px', fontWeight: 600, color: '#E5E5E5' }}>
-                {comp.name}: {comp.initialPosition}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Target Invariant Bar */}
-      {model.spatialPrime?.targetOrConstraint && (
-        <div
-          style={{
-            marginTop: '14px',
-            textAlign: 'center',
-            fontSize: '12px',
-            color: '#FDE047',
-            fontWeight: 600,
-            backgroundColor: 'rgba(253, 224, 71, 0.08)',
-            border: '1px solid rgba(253, 224, 71, 0.25)',
-            padding: '7px 16px',
-            borderRadius: '6px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-          }}
-        >
-          <Target size={14} color="#FDE047" />
-          <span>Target Constraint: {model.spatialPrime.targetOrConstraint}</span>
-        </div>
-      )}
-    </div>
-  );
-};
-
 interface MindsEyeModalProps {
   selectedContent?: string;
   contextText?: string;
@@ -480,11 +120,10 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   onOpenCodeEditor,
 }) => {
   // Navigation / Stage Flow:
-  // 1: Visual Prime (Eyes Open 10s Anchor)
-  // 2: Blind Guided Run (Eyes Closed + Voice Narration)
-  // 3: Reality Probe (Active Retrieval Question)
-  // 4: Code Bridge (Transcription & Invariant)
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+  // 1: Mental Story (Sensory Mental Simulation)
+  // 2: Reality Probe (Active Retrieval Question)
+  // 3: Code Bridge (Transcription & Invariant)
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
 
   // Active topic being simulated
   const [activeContent, setActiveContent] = useState<string>(selectedContent);
@@ -498,14 +137,12 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   const [model, setModel] = useState<SpatialMentalModelDto | null>(null);
   const [showContextScope, setShowContextScope] = useState<boolean>(false);
 
-  // Prime timer
-  const [primeCountdown, setPrimeCountdown] = useState<number>(10);
-
   // Reality Probe state
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [hasAnsweredProbe, setHasAnsweredProbe] = useState<boolean>(false);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
-  const timerRef = useRef<any>(null);
+  const [copiedStory, setCopiedStory] = useState<boolean>(false);
+  const [copiedActIndex, setCopiedActIndex] = useState<number | null>(null);
 
   // Extract detected topics from document
   const detectedTopics = useMemo(() => {
@@ -526,7 +163,6 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
     (topicTitle: string, topicContext?: string) => {
       setLoading(true);
       setCurrentStep(1);
-      setPrimeCountdown(10);
       setSelectedOption(null);
       setHasAnsweredProbe(false);
       setIsSelectingTopic(false);
@@ -567,23 +203,6 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
       setIsSelectingTopic(true);
     }
   }, [isOpen, selectedContent, contextText, loadModelForTopic]);
-
-  // Step 1 Prime Countdown
-  useEffect(() => {
-    if (currentStep !== 1 || loading || !model || isSelectingTopic) return;
-
-    timerRef.current = setInterval(() => {
-      setPrimeCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timerRef.current);
-  }, [currentStep, loading, model, isSelectingTopic]);
 
   // ================= FLOATING WINDOW DYNAMICS (Draggable, Resizable, Non-blocking) =================
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
@@ -726,10 +345,6 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
     }
   };
 
-  const handleProceedToSimulation = () => {
-    setCurrentStep(2);
-  };
-
   const handleCopyCode = async () => {
     if (!model?.codeBridge?.starterSnippet) return;
     try {
@@ -737,6 +352,67 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 2000);
     } catch {}
+  };
+
+  const getFullStoryText = useCallback((): string => {
+    if (!model?.audioScript) return '';
+    const phaseMap: Record<string, string> = {
+      ORIENTATION: 'Act I · The Landscape',
+      FIRST_EVALUATION: 'Act II · The First Step',
+      THE_MOVEMENT: 'Act III · The Movement & Obstacles',
+      THE_SNAP: 'Act IV · The Convergence Lock',
+      INVARIANT_TAKEAWAY: 'Act V · The Golden Invariant',
+    };
+
+    const sections: string[] = [];
+
+    if (model.audioScript.stages && model.audioScript.stages.length > 0) {
+      model.audioScript.stages.forEach((stage, idx) => {
+        const actTitle = phaseMap[stage.phase] || `Act ${idx + 1} · ${stage.phase.replace(/_/g, ' ')}`;
+        const block: string[] = [actTitle];
+        if (stage.actionHighlight && stage.actionHighlight.trim()) {
+          block.push(stage.actionHighlight.trim());
+        }
+        if (stage.instruction && stage.instruction.trim()) {
+          block.push(stage.instruction.trim());
+        }
+        sections.push(block.join('\n'));
+      });
+    } else if (model.audioScript.fullNarrationText) {
+      sections.push(model.audioScript.fullNarrationText.trim());
+    }
+
+    return sections.join('\n\n').trim();
+  }, [model]);
+
+  const handleCopyStory = async () => {
+    const text = getFullStoryText();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedStory(true);
+      setTimeout(() => setCopiedStory(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy story to clipboard:', err);
+    }
+  };
+
+  const handleCopyAct = async (stage: any, actTitle: string, index: number) => {
+    const block: string[] = [actTitle];
+    if (stage.actionHighlight && stage.actionHighlight.trim()) {
+      block.push(stage.actionHighlight.trim());
+    }
+    if (stage.instruction && stage.instruction.trim()) {
+      block.push(stage.instruction.trim());
+    }
+    const text = block.join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedActIndex(index);
+      setTimeout(() => setCopiedActIndex(null), 2000);
+    } catch (err) {
+      console.error('Failed to copy act to clipboard:', err);
+    }
   };
 
   if (!isOpen) return null;
@@ -855,6 +531,37 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {model?.audioScript && !isSelectingTopic && (
+              <button
+                type="button"
+                onClick={handleCopyStory}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '5px 10px',
+                  borderRadius: '5px',
+                  backgroundColor: copiedStory ? '#ECFDF5' : '#FFFFFF',
+                  border: `1px solid ${copiedStory ? '#A7F3D0' : '#E3E1DE'}`,
+                  color: copiedStory ? '#059669' : '#191919',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.12s ease',
+                }}
+                onMouseEnter={(e) => {
+                  if (!copiedStory) e.currentTarget.style.backgroundColor = '#F0EEEB';
+                }}
+                onMouseLeave={(e) => {
+                  if (!copiedStory) e.currentTarget.style.backgroundColor = '#FFFFFF';
+                }}
+                title="Copy the complete mental simulation story to clipboard"
+              >
+                {copiedStory ? <Check size={12} color="#059669" /> : <Copy size={12} color="#6B6966" />}
+                <span>{copiedStory ? 'Story Copied!' : 'Copy Story'}</span>
+              </button>
+            )}
+
             {!isSelectingTopic && (
               <button
                 type="button"
@@ -1132,10 +839,9 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
               }}
             >
               {[
-                { step: 1, label: '1. Visual Prime', icon: Eye },
-                { step: 2, label: '2. Mental Story', icon: BookOpen },
-                { step: 3, label: '3. Reality Probe', icon: ShieldCheck },
-                { step: 4, label: '4. Code Bridge', icon: Code },
+                { step: 1, label: '1. Mental Story', icon: BookOpen },
+                { step: 2, label: '2. Reality Probe', icon: ShieldCheck },
+                { step: 3, label: '3. Code Bridge', icon: Code },
               ].map((item) => {
                 const Icon = item.icon;
                 const isActive = currentStep === item.step;
@@ -1143,7 +849,7 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                 return (
                   <button
                     key={item.step}
-                    onClick={() => !loading && setCurrentStep(item.step as any)}
+                    onClick={() => !loading && setCurrentStep(item.step as 1 | 2 | 3)}
                     style={{
                       flex: 1,
                       display: 'flex',
@@ -1272,101 +978,8 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                 </div>
               ) : model ? (
                 <>
-                  {/* ================= STEP 1: VISUAL PRIME ================= */}
+                  {/* ================= STEP 1: MENTAL SIMULATION STORY ================= */}
                   {currentStep === 1 && (
-                    <div>
-                      <div style={{ marginBottom: '16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              fontSize: '11px',
-                              color: '#191919',
-                              fontWeight: 700,
-                              textTransform: 'uppercase',
-                              letterSpacing: '0.04em',
-                            }}
-                          >
-                            <Compass size={13} /> Step 1: Spatial Anchor (Eyes Open)
-                          </span>
-                          {primeCountdown > 0 ? (
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                backgroundColor: '#FEF2F2',
-                                color: '#DC2626',
-                                border: '1px solid #FECACA',
-                                padding: '1px 6px',
-                                borderRadius: '4px',
-                                fontWeight: 600,
-                              }}
-                            >
-                              Anchor in memory ({primeCountdown}s)
-                            </span>
-                          ) : (
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                backgroundColor: '#F0FDF4',
-                                color: '#16A34A',
-                                border: '1px solid #BBF7D0',
-                                padding: '1px 6px',
-                                borderRadius: '4px',
-                                fontWeight: 600,
-                              }}
-                            >
-                              Anchor Ready
-                            </span>
-                          )}
-                        </div>
-                        <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#000000' }}>
-                          {model.topic || activeContent || 'Algorithmic Problem Space'}
-                        </h3>
-                        <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#4B4845', lineHeight: 1.5 }}>
-                          {model.spatialPrime.visualAnchor}
-                        </p>
-                      </div>
-
-                      {/* Dynamic Groq SVG Visual Studio */}
-                      <DynamicSvgStudio
-                        model={model}
-                        activeContent={activeContent}
-                        activeContext={activeContext}
-                      />
-
-                      {/* Actions */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px' }}>
-                        <button
-                          onClick={handleProceedToSimulation}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            padding: '10px 20px',
-                            borderRadius: '6px',
-                            backgroundColor: '#000000',
-                            border: 'none',
-                            color: '#FFFFFF',
-                            fontSize: '13px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            transition: 'opacity 0.15s ease',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.88')}
-                          onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
-                        >
-                          <BookOpen size={15} />
-                          <span>Anchor Ready → Read Simulation Story</span>
-                          <ArrowRight size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ================= STEP 2: MENTAL SIMULATION STORY ================= */}
-                  {currentStep === 2 && (
                     <div
                       style={{
                         display: 'flex',
@@ -1413,17 +1026,50 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                           </span>
                         </div>
 
-                        <h3
-                          style={{
-                            margin: '0 0 6px 0',
-                            fontSize: '18px',
-                            fontWeight: 700,
-                            color: '#000000',
-                            letterSpacing: '-0.01em',
-                          }}
-                        >
-                          The Mental Simulation Story
-                        </h3>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', marginBottom: '6px' }}>
+                          <h3
+                            style={{
+                              margin: 0,
+                              fontSize: '18px',
+                              fontWeight: 700,
+                              color: '#000000',
+                              letterSpacing: '-0.01em',
+                            }}
+                          >
+                            The Mental Simulation Story
+                          </h3>
+
+                          <button
+                            type="button"
+                            onClick={handleCopyStory}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '5px 12px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: copiedStory ? '#059669' : '#191919',
+                              backgroundColor: copiedStory ? '#ECFDF5' : '#FFFFFF',
+                              border: `1px solid ${copiedStory ? '#A7F3D0' : '#D1CFCA'}`,
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              transition: 'all 0.15s ease',
+                              boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
+                              flexShrink: 0,
+                            }}
+                            onMouseEnter={(e) => {
+                              if (!copiedStory) e.currentTarget.style.backgroundColor = '#F0EEEB';
+                            }}
+                            onMouseLeave={(e) => {
+                              if (!copiedStory) e.currentTarget.style.backgroundColor = '#FFFFFF';
+                            }}
+                            title="Copy the entire 5-act mental simulation story"
+                          >
+                            {copiedStory ? <Check size={13} color="#059669" /> : <Copy size={13} color="#191919" />}
+                            <span>{copiedStory ? 'Story Copied!' : 'Copy Story'}</span>
+                          </button>
+                        </div>
                         <p
                           style={{
                             margin: 0,
@@ -1501,21 +1147,45 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                                     {phaseInfo.title}
                                   </span>
 
-                                  {stage.actionHighlight && (
-                                    <span
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    {stage.actionHighlight && (
+                                      <span
+                                        style={{
+                                          fontSize: '11px',
+                                          fontWeight: 600,
+                                          color: '#6B6966',
+                                          backgroundColor: '#F7F6F5',
+                                          border: '1px solid #E3E1DE',
+                                          padding: '1px 8px',
+                                          borderRadius: '4px',
+                                        }}
+                                      >
+                                        {stage.actionHighlight}
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyAct(stage, phaseInfo.title, sIdx)}
                                       style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        padding: '2px 7px',
                                         fontSize: '11px',
-                                        fontWeight: 600,
-                                        color: '#6B6966',
-                                        backgroundColor: '#F7F6F5',
-                                        border: '1px solid #E3E1DE',
-                                        padding: '1px 8px',
+                                        fontWeight: 500,
+                                        color: copiedActIndex === sIdx ? '#059669' : '#6B6966',
+                                        backgroundColor: copiedActIndex === sIdx ? '#ECFDF5' : '#F7F6F5',
+                                        border: `1px solid ${copiedActIndex === sIdx ? '#A7F3D0' : '#E3E1DE'}`,
                                         borderRadius: '4px',
+                                        cursor: 'pointer',
+                                        transition: 'all 0.12s ease',
                                       }}
+                                      title="Copy this act"
                                     >
-                                      {stage.actionHighlight}
-                                    </span>
-                                  )}
+                                      {copiedActIndex === sIdx ? <Check size={11} color="#059669" /> : <Copy size={11} />}
+                                      <span>{copiedActIndex === sIdx ? 'Copied' : 'Copy'}</span>
+                                    </button>
+                                  </div>
                                 </div>
                                 <p
                                   style={{
@@ -1541,21 +1211,48 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                               border: '1px solid #E3E1DE',
                               borderRadius: '8px',
                               padding: '20px 24px',
-                              fontSize: '14px',
-                              color: '#191919',
-                              lineHeight: 1.75,
-                              whiteSpace: 'pre-line',
                               marginBottom: '26px',
                             }}
                           >
-                            {model.audioScript.fullNarrationText}
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '10px' }}>
+                              <button
+                                type="button"
+                                onClick={handleCopyStory}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '4px 9px',
+                                  fontSize: '11px',
+                                  fontWeight: 600,
+                                  color: copiedStory ? '#059669' : '#191919',
+                                  backgroundColor: copiedStory ? '#ECFDF5' : '#F7F6F5',
+                                  border: `1px solid ${copiedStory ? '#A7F3D0' : '#E3E1DE'}`,
+                                  borderRadius: '5px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {copiedStory ? <Check size={12} color="#059669" /> : <Copy size={12} />}
+                                <span>{copiedStory ? 'Story Copied!' : 'Copy Story'}</span>
+                              </button>
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '14px',
+                                color: '#191919',
+                                lineHeight: 1.75,
+                                whiteSpace: 'pre-line',
+                              }}
+                            >
+                              {model.audioScript.fullNarrationText}
+                            </div>
                           </div>
                         )
                       )}
 
                       {/* Proceed to Reality Probe Button */}
                       <button
-                        onClick={() => setCurrentStep(3)}
+                        onClick={() => setCurrentStep(2)}
                         style={{
                           display: 'flex',
                           alignItems: 'center',
@@ -1580,8 +1277,8 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                     </div>
                   )}
 
-                  {/* ================= STEP 3: REALITY PROBE ================= */}
-                  {currentStep === 3 && (
+                  {/* ================= STEP 2: REALITY PROBE ================= */}
+                  {currentStep === 2 && (
                     <div>
                       <div style={{ marginBottom: '16px' }}>
                         <span
@@ -1596,7 +1293,7 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                             letterSpacing: '0.04em',
                           }}
                         >
-                          <ShieldCheck size={13} /> Step 3: Active Retrieval Verification
+                          <ShieldCheck size={13} /> Step 2: Active Retrieval Verification
                         </span>
                         <h3 style={{ margin: '4px 0 0 0', fontSize: '18px', fontWeight: 700, color: '#000000' }}>
                           Verify Your Internal Simulation
@@ -1730,7 +1427,7 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
 
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px' }}>
                         <button
-                          onClick={() => setCurrentStep(4)}
+                          onClick={() => setCurrentStep(3)}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -1753,8 +1450,8 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                     </div>
                   )}
 
-                  {/* ================= STEP 4: CODE BRIDGE ================= */}
-                  {currentStep === 4 && (
+                  {/* ================= STEP 3: CODE BRIDGE ================= */}
+                  {currentStep === 3 && (
                     <div>
                       <div style={{ marginBottom: '16px' }}>
                         <span
@@ -1769,7 +1466,7 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                             letterSpacing: '0.04em',
                           }}
                         >
-                          <Code size={13} /> Step 4: Mental Model Transcription
+                          <Code size={13} /> Step 3: Mental Model Transcription
                         </span>
                         <h3 style={{ margin: '4px 0 0 0', fontSize: '18px', fontWeight: 700, color: '#000000' }}>
                           From Mind's Eye to Clean Code
