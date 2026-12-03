@@ -35,6 +35,18 @@ class SpatialMentalModelServiceTest {
         SpatialMentalModelDto slidingWindow = service.generateFallback("Sliding window dynamic frame", "");
         assertNotNull(slidingWindow);
         assertNotNull(slidingWindow.getCodeBridge().getStarterSnippet());
+
+        SpatialMentalModelDto intervals = service.generateFallback("Merge overlapping intervals meeting schedule", "");
+        assertNotNull(intervals);
+        assertEquals(5, intervals.getAudioScript().getStages().size());
+        assertEquals("TIMELINE", intervals.getAudioScript().getStages().get(0).getVisualFrame().get("kind").asText());
+        assertFalse(intervals.getAudioScript().getStages().get(0).getVisualFrame().get("bars").isEmpty());
+
+        SpatialMentalModelDto dijkstra = service.generateFallback("Dijkstra shortest path in weighted graph", "");
+        assertNotNull(dijkstra);
+        assertEquals(5, dijkstra.getAudioScript().getStages().size());
+        assertEquals("COMPOSITE", dijkstra.getAudioScript().getStages().get(0).getVisualFrame().get("kind").asText());
+        assertEquals(2, dijkstra.getAudioScript().getStages().get(0).getVisualFrame().get("frames").size());
     }
 
     @Test
@@ -56,5 +68,9 @@ class SpatialMentalModelServiceTest {
         assertFalse(model.getSpatialPrime().getComponents().isEmpty(), "Components should not be empty");
         assertNotNull(model.getAudioScript().getFullNarrationText(), "Full narration script must exist");
         assertFalse(model.getRealityProbe().getOptions().isEmpty(), "Reality probe must have multiple choice options");
+        model.getAudioScript().getStages().forEach(st -> {
+            assertNotNull(st.getVisualFrame(), "Each stage should include a visualFrame");
+            assertTrue(st.getVisualFrame().hasNonNull("kind"), "Each visualFrame should include a kind");
+        });
     }
 }
