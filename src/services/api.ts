@@ -89,11 +89,197 @@ export interface SpatialComponentDto {
   color?: string;
 }
 
+export type SpatialVisualState =
+  | 'normal'
+  | 'start'
+  | 'active'
+  | 'match'
+  | 'goal'
+  | 'blocked'
+  | 'dim'
+  | (string & {});
+
+export interface SpatialArrayCell {
+  label?: string;
+  value: string;
+  state?: SpatialVisualState;
+}
+
+export interface SpatialArrayPointer {
+  index: number;
+  name: string;
+  color?: string;
+}
+
+export interface SpatialArrayArc {
+  from: number;
+  to: number;
+  label?: string;
+}
+
+export interface SpatialArrayFrame {
+  kind: 'ARRAY';
+  caption?: string;
+  formula?: string;
+  cells: SpatialArrayCell[];
+  pointers?: SpatialArrayPointer[];
+  windowRange?: [number, number];
+  arcs?: SpatialArrayArc[];
+}
+
+export interface SpatialGridCell {
+  value: string;
+  state?: SpatialVisualState;
+}
+
+export interface SpatialGridArrow {
+  from: [number, number];
+  to: [number, number];
+  label?: string;
+}
+
+export interface SpatialGridFrame {
+  kind: 'GRID';
+  caption?: string;
+  formula?: string;
+  rowHeaders?: string[];
+  colHeaders?: string[];
+  rows: SpatialGridCell[][];
+  arrows?: SpatialGridArrow[];
+}
+
+export interface SpatialGraphNode {
+  id: string;
+  label: string;
+  sublabel?: string;
+  x?: number;
+  y?: number;
+  state?: SpatialVisualState;
+}
+
+export interface SpatialGraphEdge {
+  from: string;
+  to: string;
+  label?: string;
+  state?: SpatialVisualState;
+  directed?: boolean;
+}
+
+export interface SpatialTreeGraphFrame {
+  kind: 'TREE' | 'GRAPH';
+  caption?: string;
+  formula?: string;
+  nodes: SpatialGraphNode[];
+  edges: SpatialGraphEdge[];
+}
+
+export interface SpatialStackItem {
+  label: string;
+  state?: SpatialVisualState;
+}
+
+export interface SpatialStackRejected {
+  label: string;
+  reason?: string;
+}
+
+export interface SpatialStackCapacity {
+  used: number;
+  total: number;
+  unit?: string;
+}
+
+export interface SpatialStackFrame {
+  kind: 'STACK';
+  caption?: string;
+  formula?: string;
+  items: SpatialStackItem[];
+  incoming?: SpatialStackItem;
+  rejected?: SpatialStackRejected[];
+  capacity?: SpatialStackCapacity;
+}
+
+export interface SpatialBalanceFrame {
+  kind: 'BALANCE';
+  caption?: string;
+  formula?: string;
+  leftTitle: string;
+  leftItems: string[];
+  leftCount: number;
+  rightTitle: string;
+  rightItems: string[];
+  rightCount: number;
+  markerLabel: string;
+  passed: boolean;
+}
+
+export interface SpatialCardItem {
+  title: string;
+  items: string[];
+  state?: SpatialVisualState;
+}
+
+export interface SpatialCardsFrame {
+  kind: 'CARDS';
+  caption?: string;
+  formula?: string;
+  cards: SpatialCardItem[];
+}
+
+export interface SpatialTimelineBar {
+  id?: string;
+  label: string;
+  start: number;
+  end: number;
+  lane?: number;
+  state?: SpatialVisualState;
+  sublabel?: string;
+}
+
+export interface SpatialTimelineEvent {
+  at: number;
+  label: string;
+  color?: string;
+}
+
+export interface SpatialTimelineFrame {
+  kind: 'TIMELINE';
+  caption?: string;
+  formula?: string;
+  min?: number;
+  max?: number;
+  unit?: string;
+  laneLabels?: string[];
+  bars: SpatialTimelineBar[];
+  markers?: SpatialTimelineEvent[];
+}
+
+export interface SpatialCompositeFrame {
+  kind: 'COMPOSITE';
+  caption?: string;
+  formula?: string;
+  layout?: 'split' | 'stack';
+  frames: SpatialVisualFrame[];
+}
+
+export type SpatialVisualFrame =
+  | SpatialArrayFrame
+  | SpatialGridFrame
+  | SpatialTreeGraphFrame
+  | SpatialStackFrame
+  | SpatialBalanceFrame
+  | SpatialCardsFrame
+  | SpatialTimelineFrame
+  | SpatialCompositeFrame;
+
 export interface SpatialStageDto {
   phase: string;
+  title?: string;
   instruction: string;
+  mentalCue?: string;
   durationSeconds: number;
   actionHighlight?: string;
+  visualFrame?: SpatialVisualFrame;
 }
 
 export interface SpatialPrimeDto {
@@ -138,6 +324,7 @@ export interface SpatialMentalModelRequest {
   content: string;
   context?: string;
   documentTitle?: string;
+  forceRegenerate?: boolean;
 }
 
 export interface GameIntuitionData {

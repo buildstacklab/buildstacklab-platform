@@ -48,6 +48,38 @@ import {
 import { useCourseScopedSelection } from '../hooks/useCourseScopedSelection';
 import { useProblemTags } from '../hooks/useProblemTags';
 
+function formatMindsEyeProblemContext(targetProblem: ProblemDto, cases: TestCaseDto[]) {
+  const constraintsText = Array.isArray(targetProblem.constraints)
+    ? targetProblem.constraints.filter(Boolean).join('\n')
+    : String(targetProblem.constraints || '');
+  const safeConstraints = constraintsText.trim() || 'Standard algorithmic constraints apply.';
+
+  const matchingCases = cases.filter((tc) => !tc.problemId || tc.problemId === targetProblem.id);
+  const sampleOnly = matchingCases.filter((tc) => tc.sample || tc.isSample);
+  const pickedCases = (sampleOnly.length > 0 ? sampleOnly : matchingCases).slice(0, 3);
+  const examplesBlock = pickedCases
+    .map((tc, idx) => {
+      const lines = [
+        `Example ${idx + 1}:`,
+        `Input: ${tc.input}`,
+        `Expected Output: ${tc.expectedOutput}`,
+      ];
+      if (tc.explanation && tc.explanation.trim()) {
+        lines.push(`Explanation: ${tc.explanation.trim()}`);
+      }
+      return lines.join('\n');
+    })
+    .join('\n\n');
+
+  const tagsText = (targetProblem.tags || []).join(', ') || 'Algorithms';
+  const examplesSection = examplesBlock ? `\n\nSample Examples:\n${examplesBlock}` : '';
+
+  return {
+    contextText: `Problem: ${targetProblem.title}\nDifficulty: ${targetProblem.difficulty || 'Medium'}\n\nDescription:\n${targetProblem.description || ''}${examplesSection}\n\nConstraints:\n${safeConstraints}\n\nTags:\n${tagsText}`,
+    documentText: `# ${targetProblem.title}\n\n${targetProblem.description || ''}${examplesBlock ? `\n\n## Sample Examples\n${examplesBlock}` : ''}\n\n## Constraints\n${safeConstraints}`,
+  };
+}
+
 // Stale / mismatched template detector that prevents cross-problem code leakage without ever wiping real user code
 const isLegacyHardcodedTemplate = (codeStr: string | null | undefined, prob?: ProblemDto | null, lang?: string): boolean => {
   if (!codeStr || !codeStr.trim()) return false;
@@ -359,7 +391,10 @@ export const LeetCodeLayout: React.FC = () => {
   // Modals for PROD-103
   const [isCatalogOpen, setIsCatalogOpen] = useState<boolean>(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
-  const [mindsEyeProblem, setMindsEyeProblem] = useState<ProblemDto | null>(null);
+  const [mindsEyeLaunch, setMindsEyeLaunch] = useState<{
+    problem: ProblemDto;
+    sampleCases: TestCaseDto[];
+  } | null>(null);
 
   const [language, setLanguage] = useState<string>('Java');
   const [code, setCode] = useState<string>('');
@@ -379,9 +414,36 @@ export const LeetCodeLayout: React.FC = () => {
     setIsRegenerateModalOpen(true);
   }, [problem?.id]);
 
+  const openMindsEyeForProblem = useCallback(
+    async (targetProblem: ProblemDto) => {
+      const existing =
+        targetProblem.id === problem?.id
+          ? testCases.filter((tc) => !tc.problemId || tc.problemId === targetProblem.id)
+          : [];
+      if (existing.length > 0) {
+        setMindsEyeLaunch({ problem: targetProblem, sampleCases: existing });
+        return;
+      }
+      try {
+        const fetched = await api.getTestCases(targetProblem.id);
+        setMindsEyeLaunch({ problem: targetProblem, sampleCases: fetched || [] });
+      } catch {
+        setMindsEyeLaunch({ problem: targetProblem, sampleCases: [] });
+      }
+    },
+    [problem?.id, testCases]
+  );
+
   const handleOpenMindsEye = useCallback(() => {
-    if (problem) setMindsEyeProblem(problem);
-  }, [problem]);
+    if (problem) {
+      void openMindsEyeForProblem(problem);
+    }
+  }, [problem, openMindsEyeForProblem]);
+
+  const mindsEyePayload = useMemo(() => {
+    if (!mindsEyeLaunch) return null;
+    return formatMindsEyeProblemContext(mindsEyeLaunch.problem, mindsEyeLaunch.sampleCases);
+  }, [mindsEyeLaunch]);
 
   const handleConfirmRegenerateTestCases = useCallback(async () => {
     if (!problem?.id) return;
@@ -1703,7 +1765,9 @@ export const LeetCodeLayout: React.FC = () => {
         userStats={userStats}
         onSelectProblem={handleSelectProblem}
         onOpenCreateModal={() => setIsCreateModalOpen(true)}
-        onOpenMindsEye={(p) => setMindsEyeProblem(p)}
+        onOpenMindsEye={(p) => {
+          void openMindsEyeForProblem(p);
+        }}
       />
 
       {/* PROD-103 Create Problem Modal */}
@@ -1971,14 +2035,14 @@ export const LeetCodeLayout: React.FC = () => {
       )}
 
       {/* Mind's Eye Guided Spatial Simulation Modal for Problems */}
-      {mindsEyeProblem && (
+      {mindsEyeLaunch && mindsEyePayload && (
         <MindsEyeModal
           isOpen={true}
-          onClose={() => setMindsEyeProblem(null)}
-          selectedContent={mindsEyeProblem.title}
-          contextText={`Problem: ${mindsEyeProblem.title}\nDifficulty: ${mindsEyeProblem.difficulty || 'Medium'}\n\nDescription:\n${mindsEyeProblem.description || ''}\n\nConstraints:\n${mindsEyeProblem.constraints || 'Standard algorithmic constraints apply.'}\n\nTags:\n${(mindsEyeProblem.tags || []).join(', ') || 'Algorithms'}`}
-          documentTitle={mindsEyeProblem.title}
-          documentText={`# ${mindsEyeProblem.title}\n\n${mindsEyeProblem.description || ''}\n\n## Constraints\n${mindsEyeProblem.constraints || ''}`}
+          onClose={() => setMindsEyeLaunch(null)}
+          selectedContent={mindsEyeLaunch.problem.title}
+          contextText={mindsEyePayload.contextText}
+          documentTitle={mindsEyeLaunch.problem.title}
+          documentText={mindsEyePayload.documentText}
           onOpenCodeEditor={(snippet) => {
             if (snippet && snippet.trim()) {
               handleCodeChange(snippet);

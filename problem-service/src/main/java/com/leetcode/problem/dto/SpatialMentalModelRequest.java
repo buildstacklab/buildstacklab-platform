@@ -4,6 +4,7 @@ public class SpatialMentalModelRequest {
     private String content;
     private String context;
     private String documentTitle;
+    private boolean forceRegenerate;
 
     public SpatialMentalModelRequest() {}
 
@@ -11,6 +12,13 @@ public class SpatialMentalModelRequest {
         this.content = content;
         this.context = context;
         this.documentTitle = documentTitle;
+    }
+
+    public SpatialMentalModelRequest(String content, String context, String documentTitle, boolean forceRegenerate) {
+        this.content = content;
+        this.context = context;
+        this.documentTitle = documentTitle;
+        this.forceRegenerate = forceRegenerate;
     }
 
     public String getContent() {
@@ -35,5 +43,13 @@ public class SpatialMentalModelRequest {
 
     public void setDocumentTitle(String documentTitle) {
         this.documentTitle = documentTitle;
+    }
+
+    public boolean isForceRegenerate() {
+        return forceRegenerate;
+    }
+
+    public void setForceRegenerate(boolean forceRegenerate) {
+        this.forceRegenerate = forceRegenerate;
     }
 }

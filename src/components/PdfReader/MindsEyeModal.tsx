@@ -8,6 +8,7 @@ import {
   X,
   Check,
   Copy,
+  ChevronLeft,
   ChevronRight,
   ChevronDown,
   ChevronUp,
@@ -17,6 +18,11 @@ import {
   Search,
   Sparkles,
   RefreshCw,
+  RotateCcw,
+  Play,
+  Pause,
+  Layers,
+  Eye,
   Maximize2,
   Minimize2,
   Move,
@@ -24,7 +30,73 @@ import {
 import api, {
   SpatialMentalModelDto,
   SpatialMentalModelRequest,
+  SpatialStageDto,
 } from '../../services/api';
+import { SpatialDiagramRenderer } from './SpatialDiagramRenderer';
+
+interface StagePhaseMeta {
+  title: string;
+  shortTitle: string;
+  color: string;
+  border: string;
+  bg: string;
+}
+
+const STAGE_PHASE_META: Record<string, StagePhaseMeta> = {
+  ORIENTATION: {
+    title: 'Scene 1 · Initial Setup',
+    shortTitle: 'Setup',
+    color: '#0369A1',
+    border: '#BAE6FD',
+    bg: '#F0F9FF',
+  },
+  FIRST_EVALUATION: {
+    title: 'Scene 2 · First Check',
+    shortTitle: 'First Check',
+    color: '#B45309',
+    border: '#FDE68A',
+    bg: '#FFFBEB',
+  },
+  THE_MOVEMENT: {
+    title: 'Scene 3 · Key Transition',
+    shortTitle: 'Transition',
+    color: '#B91C1C',
+    border: '#FECACA',
+    bg: '#FEF2F2',
+  },
+  THE_SNAP: {
+    title: 'Scene 4 · Result Clicks',
+    shortTitle: 'Resolution',
+    color: '#047857',
+    border: '#A7F3D0',
+    bg: '#ECFDF5',
+  },
+  INVARIANT_TAKEAWAY: {
+    title: 'Scene 5 · Core Rule',
+    shortTitle: 'Core Rule',
+    color: '#6D28D9',
+    border: '#DDD6FE',
+    bg: '#F5F3FF',
+  },
+};
+
+function getStageMeta(stage: SpatialStageDto, idx: number): StagePhaseMeta {
+  const base = STAGE_PHASE_META[stage.phase];
+  const cleanTitle = stage.title?.trim();
+  if (base) {
+    return cleanTitle
+      ? { ...base, title: `Scene ${idx + 1} · ${cleanTitle}`, shortTitle: cleanTitle }
+      : base;
+  }
+  const readablePhase = cleanTitle || stage.phase.replace(/_/g, ' ');
+  return {
+    title: `Scene ${idx + 1} · ${readablePhase}`,
+    shortTitle: readablePhase,
+    color: '#191919',
+    border: '#E3E1DE',
+    bg: '#F7F6F5',
+  };
+}
 
 export interface ExtractedTopicItem {
   title: string;
@@ -137,6 +209,12 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   const [model, setModel] = useState<SpatialMentalModelDto | null>(null);
   const [showContextScope, setShowContextScope] = useState<boolean>(false);
 
+  // Interactive Scene Player state
+  const [activeStageIdx, setActiveStageIdx] = useState<number>(0);
+  const [showAllScenes, setShowAllScenes] = useState<boolean>(false);
+  const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
+  const requestSeqRef = useRef<number>(0);
+
   // Reality Probe state
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [hasAnsweredProbe, setHasAnsweredProbe] = useState<boolean>(false);
@@ -160,9 +238,13 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
 
   // Fetch or generate model function
   const loadModelForTopic = useCallback(
-    (topicTitle: string, topicContext?: string) => {
+    (topicTitle: string, topicContext?: string, forceRegenerate = false) => {
+      const seq = requestSeqRef.current + 1;
+      requestSeqRef.current = seq;
       setLoading(true);
       setCurrentStep(1);
+      setActiveStageIdx(0);
+      setIsAutoPlaying(false);
       setSelectedOption(null);
       setHasAnsweredProbe(false);
       setIsSelectingTopic(false);
@@ -173,23 +255,28 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
         content: topicTitle,
         context: topicContext || '',
         documentTitle: documentTitle,
+        forceRegenerate,
       };
 
       api
         .getSpatialMentalModel(req)
         .then((data) => {
+          if (requestSeqRef.current !== seq) return;
           if (data) {
             setModel(data);
           }
           setLoading(false);
         })
         .catch((err) => {
+          if (requestSeqRef.current !== seq) return;
           console.warn('Mental model load error:', err);
           setLoading(false);
         });
     },
     [documentTitle]
   );
+
+  const stages = useMemo(() => model?.audioScript?.stages ?? [], [model?.audioScript?.stages]);
 
   // Initialize on modal open
   useEffect(() => {
@@ -203,6 +290,53 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
       setIsSelectingTopic(true);
     }
   }, [isOpen, selectedContent, contextText, loadModelForTopic]);
+
+  const effectiveAutoPlay =
+    isOpen &&
+    isAutoPlaying &&
+    currentStep === 1 &&
+    !showAllScenes &&
+    stages.length > 1 &&
+    activeStageIdx < stages.length - 1;
+
+  // Auto-play progression across visual scenes
+  useEffect(() => {
+    if (!effectiveAutoPlay) {
+      return;
+    }
+    const sec = stages[activeStageIdx]?.durationSeconds || 5;
+    const delayMs = Math.max(3200, Math.min(7000, sec * 1000));
+    const timer = window.setTimeout(() => {
+      const nextIdx = Math.min(stages.length - 1, activeStageIdx + 1);
+      setActiveStageIdx(nextIdx);
+      if (nextIdx >= stages.length - 1) {
+        setIsAutoPlaying(false);
+      }
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [effectiveAutoPlay, activeStageIdx, stages]);
+
+  // Keyboard navigation (Left/Right arrows) inside Scene Player
+  useEffect(() => {
+    if (!isOpen || isSelectingTopic || loading || currentStep !== 1 || showAllScenes || stages.length <= 1) {
+      return;
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setIsAutoPlaying(false);
+        setActiveStageIdx((prev) => Math.min(stages.length - 1, prev + 1));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setIsAutoPlaying(false);
+        setActiveStageIdx((prev) => Math.max(0, prev - 1));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSelectingTopic, loading, currentStep, showAllScenes, stages.length]);
 
   // ================= FLOATING WINDOW DYNAMICS (Draggable, Resizable, Non-blocking) =================
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
@@ -356,25 +490,21 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
 
   const getFullStoryText = useCallback((): string => {
     if (!model?.audioScript) return '';
-    const phaseMap: Record<string, string> = {
-      ORIENTATION: 'Act I · The Landscape',
-      FIRST_EVALUATION: 'Act II · The First Step',
-      THE_MOVEMENT: 'Act III · The Movement & Obstacles',
-      THE_SNAP: 'Act IV · The Convergence Lock',
-      INVARIANT_TAKEAWAY: 'Act V · The Golden Invariant',
-    };
 
     const sections: string[] = [];
 
     if (model.audioScript.stages && model.audioScript.stages.length > 0) {
       model.audioScript.stages.forEach((stage, idx) => {
-        const actTitle = phaseMap[stage.phase] || `Act ${idx + 1} · ${stage.phase.replace(/_/g, ' ')}`;
-        const block: string[] = [actTitle];
+        const meta = getStageMeta(stage, idx);
+        const block: string[] = [meta.title];
         if (stage.actionHighlight && stage.actionHighlight.trim()) {
           block.push(stage.actionHighlight.trim());
         }
         if (stage.instruction && stage.instruction.trim()) {
           block.push(stage.instruction.trim());
+        }
+        if (stage.mentalCue && stage.mentalCue.trim()) {
+          block.push(`Key Picture: ${stage.mentalCue.trim()}`);
         }
         sections.push(block.join('\n'));
       });
@@ -397,13 +527,16 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
     }
   };
 
-  const handleCopyAct = async (stage: any, actTitle: string, index: number) => {
+  const handleCopyAct = async (stage: SpatialStageDto, actTitle: string, index: number) => {
     const block: string[] = [actTitle];
     if (stage.actionHighlight && stage.actionHighlight.trim()) {
       block.push(stage.actionHighlight.trim());
     }
     if (stage.instruction && stage.instruction.trim()) {
       block.push(stage.instruction.trim());
+    }
+    if (stage.mentalCue && stage.mentalCue.trim()) {
+      block.push(`Key Picture: ${stage.mentalCue.trim()}`);
     }
     const text = block.join('\n');
     try {
@@ -413,6 +546,133 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
     } catch (err) {
       console.error('Failed to copy act to clipboard:', err);
     }
+  };
+
+  const renderSceneCard = (stage: SpatialStageDto, sIdx: number, compactDiagram: boolean) => {
+    const phaseInfo = getStageMeta(stage, sIdx);
+    const showVisualFrame = Boolean(stage.visualFrame || (sIdx === 0 && model?.spatialPrime?.svgVisual));
+
+    return (
+      <div
+        key={`scene-${sIdx}`}
+        style={{
+          backgroundColor: '#FFFFFF',
+          border: '1px solid #E3E1DE',
+          borderRadius: '10px',
+          padding: compactDiagram ? '16px 18px' : '18px 20px',
+          boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '8px',
+          }}
+        >
+          <span
+            style={{
+              fontSize: '11.5px',
+              fontWeight: 700,
+              color: phaseInfo.color,
+              backgroundColor: phaseInfo.bg,
+              border: `1px solid ${phaseInfo.border}`,
+              padding: '3px 10px',
+              borderRadius: '5px',
+              fontFamily: '"JetBrains Mono", monospace',
+              letterSpacing: '0.01em',
+            }}
+          >
+            {phaseInfo.title}
+          </span>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {stage.actionHighlight && (
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: '#4B5563',
+                  backgroundColor: '#F7F6F5',
+                  border: '1px solid #E3E1DE',
+                  padding: '2px 8px',
+                  borderRadius: '5px',
+                }}
+              >
+                {stage.actionHighlight}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => handleCopyAct(stage, phaseInfo.title, sIdx)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px 8px',
+                fontSize: '11px',
+                fontWeight: 500,
+                color: copiedActIndex === sIdx ? '#059669' : '#6B6966',
+                backgroundColor: copiedActIndex === sIdx ? '#ECFDF5' : '#F7F6F5',
+                border: `1px solid ${copiedActIndex === sIdx ? '#A7F3D0' : '#E3E1DE'}`,
+                borderRadius: '5px',
+                cursor: 'pointer',
+                transition: 'all 0.12s ease',
+              }}
+              title="Copy this scene"
+            >
+              {copiedActIndex === sIdx ? <Check size={11} color="#059669" /> : <Copy size={11} />}
+              <span>{copiedActIndex === sIdx ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+        </div>
+
+        {showVisualFrame && (
+          <SpatialDiagramRenderer
+            frame={stage.visualFrame}
+            fallbackSvg={sIdx === 0 ? model?.spatialPrime?.svgVisual : undefined}
+            stagePhase={stage.phase}
+            compact={compactDiagram}
+          />
+        )}
+
+        <p
+          style={{
+            margin: 0,
+            fontSize: '14px',
+            color: '#191919',
+            lineHeight: 1.68,
+            whiteSpace: 'pre-line',
+          }}
+        >
+          {stage.instruction}
+        </p>
+
+        {stage.mentalCue && stage.mentalCue.trim() && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '8px',
+              backgroundColor: '#FFFBEB',
+              border: '1px solid #FDE68A',
+              borderRadius: '7px',
+              padding: '9px 12px',
+            }}
+          >
+            <Eye size={14} color="#B45309" style={{ marginTop: 2, flexShrink: 0 }} />
+            <div style={{ fontSize: '12.5px', color: '#78350F', lineHeight: 1.45 }}>
+              <strong style={{ color: '#92400E' }}>Hold This Picture:</strong> {stage.mentalCue}
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   if (!isOpen) return null;
@@ -559,6 +819,36 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
               >
                 {copiedStory ? <Check size={12} color="#059669" /> : <Copy size={12} color="#6B6966" />}
                 <span>{copiedStory ? 'Story Copied!' : 'Copy Story'}</span>
+              </button>
+            )}
+
+            {!isSelectingTopic && activeContent.trim() && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => loadModelForTopic(activeContent, activeContext, true)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '5px 10px',
+                  borderRadius: '5px',
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #E3E1DE',
+                  color: loading ? '#999692' : '#191919',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: loading ? 'not-allowed' : 'pointer',
+                  transition: 'background-color 0.12s ease',
+                }}
+                onMouseEnter={(e) => {
+                  if (!loading) e.currentTarget.style.backgroundColor = '#F0EEEB';
+                }}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FFFFFF')}
+                title="Generate a fresh visual walkthrough bypassing cache"
+              >
+                <RotateCcw size={12} color="#6B6966" />
+                <span>Regenerate</span>
               </button>
             )}
 
@@ -978,243 +1268,90 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                 </div>
               ) : model ? (
                 <>
-                  {/* ================= STEP 1: MENTAL SIMULATION STORY ================= */}
-                  {currentStep === 1 && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'flex-start',
-                        padding: '10px 0 24px 0',
-                        maxWidth: '720px',
-                        margin: '0 auto',
-                      }}
-                    >
-                      {/* Story Header Card */}
+                  {/* ================= STEP 1: INTERACTIVE VISUAL WALKTHROUGH ================= */}
+                  {currentStep === 1 && (() => {
+                    const hasStages = stages.length > 0;
+                    const clampedStageIdx = hasStages ? Math.min(activeStageIdx, stages.length - 1) : 0;
+                    const activeStage = hasStages ? stages[clampedStageIdx] : null;
+                    const components = model.spatialPrime?.components || [];
+
+                    return (
                       <div
                         style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'flex-start',
+                          padding: '6px 0 24px 0',
                           width: '100%',
-                          backgroundColor: '#F7F6F5',
-                          border: '1px solid #E3E1DE',
-                          borderRadius: '8px',
-                          padding: '18px 22px',
-                          marginBottom: '20px',
-                          boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+                          maxWidth: '820px',
+                          margin: '0 auto',
+                          gap: '14px',
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              color: '#000000',
-                              backgroundColor: '#EAE8E5',
-                              padding: '2px 8px',
-                              borderRadius: '4px',
-                              letterSpacing: '0.04em',
-                              textTransform: 'uppercase',
-                            }}
-                          >
-                            <Sparkles size={12} color="#191919" /> Sensory Mental Simulation
-                          </span>
-                          <span style={{ fontSize: '11px', color: '#8A8784', fontWeight: 500 }}>
-                            5 Acts · Physical Embodiment
-                          </span>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', marginBottom: '6px' }}>
-                          <h3
-                            style={{
-                              margin: 0,
-                              fontSize: '18px',
-                              fontWeight: 700,
-                              color: '#000000',
-                              letterSpacing: '-0.01em',
-                            }}
-                          >
-                            The Mental Simulation Story
-                          </h3>
-
-                          <button
-                            type="button"
-                            onClick={handleCopyStory}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '5px 12px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              color: copiedStory ? '#059669' : '#191919',
-                              backgroundColor: copiedStory ? '#ECFDF5' : '#FFFFFF',
-                              border: `1px solid ${copiedStory ? '#A7F3D0' : '#D1CFCA'}`,
-                              borderRadius: '6px',
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease',
-                              boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
-                              flexShrink: 0,
-                            }}
-                            onMouseEnter={(e) => {
-                              if (!copiedStory) e.currentTarget.style.backgroundColor = '#F0EEEB';
-                            }}
-                            onMouseLeave={(e) => {
-                              if (!copiedStory) e.currentTarget.style.backgroundColor = '#FFFFFF';
-                            }}
-                            title="Copy the entire 5-act mental simulation story"
-                          >
-                            {copiedStory ? <Check size={13} color="#059669" /> : <Copy size={13} color="#191919" />}
-                            <span>{copiedStory ? 'Story Copied!' : 'Copy Story'}</span>
-                          </button>
-                        </div>
-                        <p
-                          style={{
-                            margin: 0,
-                            fontSize: '13px',
-                            color: '#6B6966',
-                            lineHeight: 1.55,
-                          }}
-                        >
-                          {model.audioScript?.intro ||
-                            'Read each scene slowly. Close your eyes for a moment after each act to mentally visualize the physical motion and invariant.'}
-                        </p>
-                      </div>
-
-                      {/* 5-Act Narrative Cards */}
-                      {model.audioScript?.stages && model.audioScript.stages.length > 0 ? (
+                        {/* Header & Spatial Prime Anchor Strip */}
                         <div
                           style={{
                             width: '100%',
+                            backgroundColor: '#F7F6F5',
+                            border: '1px solid #E3E1DE',
+                            borderRadius: '10px',
+                            padding: '15px 18px',
+                            boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: '14px',
-                            marginBottom: '26px',
+                            gap: '10px',
                           }}
                         >
-                          {model.audioScript.stages.map((stage, sIdx) => {
-                            const phaseMap: Record<string, { title: string; color: string; border: string; bg: string }> = {
-                              ORIENTATION: { title: 'Act I · The Landscape', color: '#0369A1', border: '#BAE6FD', bg: '#F0F9FF' },
-                              FIRST_EVALUATION: { title: 'Act II · The First Step', color: '#B45309', border: '#FDE68A', bg: '#FFFBEB' },
-                              THE_MOVEMENT: { title: 'Act III · The Movement & Obstacles', color: '#B91C1C', border: '#FECACA', bg: '#FEF2F2' },
-                              THE_SNAP: { title: 'Act IV · The Convergence Lock', color: '#047857', border: '#A7F3D0', bg: '#ECFDF5' },
-                              INVARIANT_TAKEAWAY: { title: 'Act V · The Golden Invariant', color: '#6D28D9', border: '#DDD6FE', bg: '#F5F3FF' },
-                            };
-                            const phaseInfo = phaseMap[stage.phase] || {
-                              title: `Act ${sIdx + 1} · ${stage.phase.replace(/_/g, ' ')}`,
-                              color: '#191919',
-                              border: '#E3E1DE',
-                              bg: '#F7F6F5',
-                            };
-
-                            return (
-                              <div
-                                key={sIdx}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span
                                 style={{
-                                  backgroundColor: '#FFFFFF',
-                                  border: '1px solid #E3E1DE',
-                                  borderRadius: '8px',
-                                  padding: '16px 20px',
-                                  boxShadow: '0 1px 3px rgba(0,0,0,0.02)',
-                                  transition: 'border-color 0.15s ease',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  color: '#000000',
+                                  backgroundColor: '#EAE8E5',
+                                  padding: '2px 8px',
+                                  borderRadius: '4px',
+                                  letterSpacing: '0.04em',
+                                  textTransform: 'uppercase',
                                 }}
                               >
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    marginBottom: '10px',
-                                    flexWrap: 'wrap',
-                                    gap: '6px',
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      fontSize: '11px',
-                                      fontWeight: 700,
-                                      color: phaseInfo.color,
-                                      backgroundColor: phaseInfo.bg,
-                                      border: `1px solid ${phaseInfo.border}`,
-                                      padding: '2px 8px',
-                                      borderRadius: '4px',
-                                      fontFamily: '"JetBrains Mono", monospace',
-                                      letterSpacing: '0.02em',
-                                    }}
-                                  >
-                                    {phaseInfo.title}
-                                  </span>
+                                <Sparkles size={12} color="#191919" /> Step-by-Step Visual Simulation
+                              </span>
+                              {model.archetype && (
+                                <span style={{ fontSize: '11px', color: '#6B6966', fontWeight: 600 }}>
+                                  {model.archetype.replace(/_/g, ' ')}
+                                </span>
+                              )}
+                            </div>
 
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    {stage.actionHighlight && (
-                                      <span
-                                        style={{
-                                          fontSize: '11px',
-                                          fontWeight: 600,
-                                          color: '#6B6966',
-                                          backgroundColor: '#F7F6F5',
-                                          border: '1px solid #E3E1DE',
-                                          padding: '1px 8px',
-                                          borderRadius: '4px',
-                                        }}
-                                      >
-                                        {stage.actionHighlight}
-                                      </span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCopyAct(stage, phaseInfo.title, sIdx)}
-                                      style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '4px',
-                                        padding: '2px 7px',
-                                        fontSize: '11px',
-                                        fontWeight: 500,
-                                        color: copiedActIndex === sIdx ? '#059669' : '#6B6966',
-                                        backgroundColor: copiedActIndex === sIdx ? '#ECFDF5' : '#F7F6F5',
-                                        border: `1px solid ${copiedActIndex === sIdx ? '#A7F3D0' : '#E3E1DE'}`,
-                                        borderRadius: '4px',
-                                        cursor: 'pointer',
-                                        transition: 'all 0.12s ease',
-                                      }}
-                                      title="Copy this act"
-                                    >
-                                      {copiedActIndex === sIdx ? <Check size={11} color="#059669" /> : <Copy size={11} />}
-                                      <span>{copiedActIndex === sIdx ? 'Copied' : 'Copy'}</span>
-                                    </button>
-                                  </div>
-                                </div>
-                                <p
-                                  style={{
-                                    margin: 0,
-                                    fontSize: '14px',
-                                    color: '#191919',
-                                    lineHeight: 1.7,
-                                    whiteSpace: 'pre-line',
-                                  }}
-                                >
-                                  {stage.instruction}
-                                </p>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        model.audioScript?.fullNarrationText && (
-                          <div
-                            style={{
-                              width: '100%',
-                              backgroundColor: '#FFFFFF',
-                              border: '1px solid #E3E1DE',
-                              borderRadius: '8px',
-                              padding: '20px 24px',
-                              marginBottom: '26px',
-                            }}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '10px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <button
+                                type="button"
+                                onClick={() => setShowAllScenes((prev) => !prev)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '5px 10px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  color: '#191919',
+                                  backgroundColor: showAllScenes ? '#EAE8E5' : '#FFFFFF',
+                                  border: '1px solid #D1CFCA',
+                                  borderRadius: '6px',
+                                  cursor: 'pointer',
+                                }}
+                                title="Switch between Scene Player and All Scenes view"
+                              >
+                                <Layers size={12} />
+                                <span>{showAllScenes ? 'Movie Mode' : 'All Scenes'}</span>
+                              </button>
+
                               <button
                                 type="button"
                                 onClick={handleCopyStory}
@@ -1222,60 +1359,337 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: '5px',
-                                  padding: '4px 9px',
-                                  fontSize: '11px',
+                                  padding: '5px 10px',
+                                  fontSize: '11.5px',
                                   fontWeight: 600,
                                   color: copiedStory ? '#059669' : '#191919',
-                                  backgroundColor: copiedStory ? '#ECFDF5' : '#F7F6F5',
-                                  border: `1px solid ${copiedStory ? '#A7F3D0' : '#E3E1DE'}`,
-                                  borderRadius: '5px',
+                                  backgroundColor: copiedStory ? '#ECFDF5' : '#FFFFFF',
+                                  border: `1px solid ${copiedStory ? '#A7F3D0' : '#D1CFCA'}`,
+                                  borderRadius: '6px',
                                   cursor: 'pointer',
                                 }}
+                                title="Copy the complete walkthrough"
                               >
-                                {copiedStory ? <Check size={12} color="#059669" /> : <Copy size={12} />}
-                                <span>{copiedStory ? 'Story Copied!' : 'Copy Story'}</span>
+                                {copiedStory ? <Check size={12} color="#059669" /> : <Copy size={12} color="#191919" />}
+                                <span>{copiedStory ? 'Copied!' : 'Copy'}</span>
                               </button>
                             </div>
+                          </div>
+
+                          <p
+                            style={{
+                              margin: 0,
+                              fontSize: '13.5px',
+                              color: '#191919',
+                              lineHeight: 1.55,
+                              fontWeight: 500,
+                            }}
+                          >
+                            {model.audioScript?.intro ||
+                              'Step through each picture below to watch how the inputs change into the final answer.'}
+                          </p>
+
+                          {(model.spatialPrime?.visualAnchor || model.spatialPrime?.targetOrConstraint || components.length > 0) && (
                             <div
                               style={{
-                                fontSize: '14px',
-                                color: '#191919',
-                                lineHeight: 1.75,
-                                whiteSpace: 'pre-line',
+                                borderTop: '1px solid #E3E1DE',
+                                paddingTop: '10px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '8px',
                               }}
                             >
-                              {model.audioScript.fullNarrationText}
+                              {model.spatialPrime?.visualAnchor && (
+                                <div style={{ fontSize: '12.5px', color: '#374151', lineHeight: 1.45 }}>
+                                  <strong style={{ color: '#000000' }}>Mental Picture:</strong>{' '}
+                                  {model.spatialPrime.visualAnchor}
+                                  {model.spatialPrime.targetOrConstraint ? (
+                                    <span style={{ color: '#6B6966' }}> — Goal: {model.spatialPrime.targetOrConstraint}</span>
+                                  ) : null}
+                                </div>
+                              )}
+                              {components.length > 0 && (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                  {components.map((comp, cIdx) => (
+                                    <span
+                                      key={`comp-${cIdx}`}
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '5px',
+                                        fontSize: '11px',
+                                        backgroundColor: '#FFFFFF',
+                                        border: '1px solid #E3E1DE',
+                                        borderRadius: '6px',
+                                        padding: '3px 8px',
+                                        color: '#191919',
+                                      }}
+                                    >
+                                      <strong
+                                        style={{
+                                          color: comp.color || '#0369A1',
+                                          fontFamily: '"JetBrains Mono", monospace',
+                                        }}
+                                      >
+                                        {comp.symbol}
+                                      </strong>
+                                      <span style={{ fontWeight: 600 }}>{comp.name}</span>
+                                      {comp.initialPosition && (
+                                        <span style={{ color: '#6B6966' }}>({comp.initialPosition})</span>
+                                      )}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        )
-                      )}
+                          )}
+                        </div>
 
-                      {/* Proceed to Reality Probe Button */}
-                      <button
-                        onClick={() => setCurrentStep(2)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '10px 24px',
-                          borderRadius: '6px',
-                          backgroundColor: '#000000',
-                          border: 'none',
-                          color: '#FFFFFF',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          transition: 'opacity 0.15s ease',
-                        }}
-                        onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.88')}
-                        onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
-                      >
-                        <ShieldCheck size={15} />
-                        <span>I Have Visualized This → Test with Reality Probe</span>
-                        <ArrowRight size={14} />
-                      </button>
-                    </div>
-                  )}
+                        {/* Interactive Movie Player OR All Scenes View */}
+                        {hasStages ? (
+                          showAllScenes ? (
+                            <div
+                              style={{
+                                width: '100%',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '14px',
+                                marginBottom: '6px',
+                              }}
+                            >
+                              {stages.map((stage, sIdx) => renderSceneCard(stage, sIdx, true))}
+                            </div>
+                          ) : (
+                            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                              {/* Scene Scrubber Bar */}
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  flexWrap: 'wrap',
+                                  gap: '8px',
+                                  backgroundColor: '#FFFFFF',
+                                  border: '1px solid #E3E1DE',
+                                  borderRadius: '8px',
+                                  padding: '8px 12px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  {stages.map((st, idx) => {
+                                    const meta = getStageMeta(st, idx);
+                                    const isCurrent = idx === clampedStageIdx;
+                                    return (
+                                      <button
+                                        key={`tab-${idx}`}
+                                        type="button"
+                                        onClick={() => {
+                                          setIsAutoPlaying(false);
+                                          setActiveStageIdx(idx);
+                                        }}
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '5px',
+                                          padding: '4px 10px',
+                                          borderRadius: '6px',
+                                          border: isCurrent ? '1px solid #000000' : '1px solid #E3E1DE',
+                                          backgroundColor: isCurrent ? '#000000' : '#F7F6F5',
+                                          color: isCurrent ? '#FFFFFF' : '#4B5563',
+                                          fontSize: '11.5px',
+                                          fontWeight: isCurrent ? 700 : 600,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        <span>{idx + 1}.</span>
+                                        <span>{meta.shortTitle}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!isAutoPlaying && clampedStageIdx >= stages.length - 1) {
+                                      setActiveStageIdx(0);
+                                    }
+                                    setIsAutoPlaying((prev) => !prev);
+                                  }}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    padding: '4px 10px',
+                                    borderRadius: '6px',
+                                    border: `1px solid ${isAutoPlaying ? '#0284C7' : '#D1CFCA'}`,
+                                    backgroundColor: isAutoPlaying ? '#E0F2FE' : '#FFFFFF',
+                                    color: isAutoPlaying ? '#0369A1' : '#191919',
+                                    fontSize: '11.5px',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  {isAutoPlaying ? <Pause size={12} /> : <Play size={12} />}
+                                  <span>{isAutoPlaying ? 'Pause' : 'Auto-Play'}</span>
+                                </button>
+                              </div>
+
+                              {/* Current Scene Card */}
+                              {activeStage && renderSceneCard(activeStage, clampedStageIdx, false)}
+
+                              {/* Scene Stepper Buttons */}
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '10px',
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  disabled={clampedStageIdx === 0}
+                                  onClick={() => {
+                                    setIsAutoPlaying(false);
+                                    setActiveStageIdx((prev) => Math.max(0, prev - 1));
+                                  }}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    padding: '8px 14px',
+                                    borderRadius: '6px',
+                                    backgroundColor: '#FFFFFF',
+                                    border: '1px solid #D1CFCA',
+                                    color: clampedStageIdx === 0 ? '#B5B3AF' : '#191919',
+                                    fontSize: '12.5px',
+                                    fontWeight: 600,
+                                    cursor: clampedStageIdx === 0 ? 'not-allowed' : 'pointer',
+                                  }}
+                                >
+                                  <ChevronLeft size={14} />
+                                  <span>Previous Scene</span>
+                                </button>
+
+                                <span style={{ fontSize: '12px', color: '#6B6966', fontWeight: 600 }}>
+                                  Scene {clampedStageIdx + 1} of {stages.length} (Use ← / → keys)
+                                </span>
+
+                                {clampedStageIdx < stages.length - 1 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIsAutoPlaying(false);
+                                      setActiveStageIdx((prev) => Math.min(stages.length - 1, prev + 1));
+                                    }}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px',
+                                      padding: '8px 18px',
+                                      borderRadius: '6px',
+                                      backgroundColor: '#000000',
+                                      border: 'none',
+                                      color: '#FFFFFF',
+                                      fontSize: '12.5px',
+                                      fontWeight: 600,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    <span>Next Scene</span>
+                                    <ChevronRight size={14} />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCurrentStep(2)}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px',
+                                      padding: '8px 18px',
+                                      borderRadius: '6px',
+                                      backgroundColor: '#059669',
+                                      border: 'none',
+                                      color: '#FFFFFF',
+                                      fontSize: '12.5px',
+                                      fontWeight: 600,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    <ShieldCheck size={14} />
+                                    <span>Test Understanding</span>
+                                    <ArrowRight size={14} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )
+                        ) : (
+                          model.audioScript?.fullNarrationText && (
+                            <div
+                              style={{
+                                width: '100%',
+                                backgroundColor: '#FFFFFF',
+                                border: '1px solid #E3E1DE',
+                                borderRadius: '8px',
+                                padding: '18px 20px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '12px',
+                              }}
+                            >
+                              {model.spatialPrime?.svgVisual && (
+                                <SpatialDiagramRenderer
+                                  fallbackSvg={model.spatialPrime.svgVisual}
+                                  stagePhase="VISUAL"
+                                />
+                              )}
+                              <div
+                                style={{
+                                  fontSize: '14px',
+                                  color: '#191919',
+                                  lineHeight: 1.75,
+                                  whiteSpace: 'pre-line',
+                                }}
+                              >
+                                {model.audioScript.fullNarrationText}
+                              </div>
+                            </div>
+                          )
+                        )}
+
+                        {/* Direct Reality Probe CTA (always accessible) */}
+                        <button
+                          type="button"
+                          onClick={() => setCurrentStep(2)}
+                          style={{
+                            marginTop: '6px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '10px 24px',
+                            borderRadius: '6px',
+                            backgroundColor: '#000000',
+                            border: 'none',
+                            color: '#FFFFFF',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            transition: 'opacity 0.15s ease',
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.88')}
+                          onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
+                        >
+                          <ShieldCheck size={15} />
+                          <span>I Have Visualized This → Test with Reality Probe</span>
+                          <ArrowRight size={14} />
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   {/* ================= STEP 2: REALITY PROBE ================= */}
                   {currentStep === 2 && (
