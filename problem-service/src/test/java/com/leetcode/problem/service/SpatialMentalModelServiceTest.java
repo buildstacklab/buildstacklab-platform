@@ -21,6 +21,7 @@ class SpatialMentalModelServiceTest {
         assertNotNull(twoPointer.getCodeBridge());
         assertFalse(twoPointer.getRealityProbe().getOptions().isEmpty());
         assertEquals(0, twoPointer.getRealityProbe().getCorrectOptionIndex());
+        assertTrue(twoPointer.getAudioScript().getStages().get(0).getVisualFrame().get("cells").get(0).hasNonNull("reason"));
 
         SpatialMentalModelDto stack = service.generateFallback("Monotonic stack next greater element", "");
         assertNotNull(stack);

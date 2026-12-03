@@ -1,13 +1,17 @@
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
 import type {
+  SpatialArrayCell,
   SpatialArrayFrame,
   SpatialBalanceFrame,
+  SpatialCardItem,
   SpatialCardsFrame,
   SpatialCompositeFrame,
   SpatialGraphEdge,
   SpatialGraphNode,
+  SpatialGridCell,
   SpatialGridFrame,
   SpatialStackFrame,
+  SpatialStackItem,
   SpatialTimelineBar,
   SpatialTimelineFrame,
   SpatialTreeGraphFrame,
@@ -31,7 +35,18 @@ interface StatePalette {
   dot: string;
   badgeBg: string;
   label: string;
+  summary: string;
 }
+
+interface TooltipPayload {
+  title: string;
+  state?: SpatialVisualState;
+  reason: string;
+  tags: string[];
+  anchorRect: { left: number; right: number; top: number; bottom: number; width: number };
+}
+
+type InspectHandler = (payload: TooltipPayload) => void;
 
 const STATE_PALETTES: Record<string, StatePalette> = {
   start: {
@@ -43,6 +58,7 @@ const STATE_PALETTES: Record<string, StatePalette> = {
     dot: '#fbbf24',
     badgeBg: 'rgba(180, 83, 9, 0.55)',
     label: 'Start',
+    summary: 'Starting anchor or base value for this step.',
   },
   active: {
     bg: 'rgba(56, 189, 248, 0.18)',
@@ -53,6 +69,7 @@ const STATE_PALETTES: Record<string, StatePalette> = {
     dot: '#38bdf8',
     badgeBg: 'rgba(3, 105, 161, 0.6)',
     label: 'Active',
+    summary: 'Currently being compared, checked, or updated right now.',
   },
   match: {
     bg: 'rgba(16, 185, 129, 0.18)',
@@ -63,6 +80,7 @@ const STATE_PALETTES: Record<string, StatePalette> = {
     dot: '#34d399',
     badgeBg: 'rgba(4, 120, 87, 0.6)',
     label: 'Match',
+    summary: 'Qualifies as a valid partial candidate or solved subproblem.',
   },
   goal: {
     bg: 'rgba(34, 197, 94, 0.24)',
@@ -73,6 +91,7 @@ const STATE_PALETTES: Record<string, StatePalette> = {
     dot: '#4ade80',
     badgeBg: 'rgba(21, 128, 61, 0.65)',
     label: 'Answer',
+    summary: 'Locked in as the target result or winning choice for this scene.',
   },
   blocked: {
     bg: 'rgba(239, 68, 68, 0.15)',
@@ -83,6 +102,7 @@ const STATE_PALETTES: Record<string, StatePalette> = {
     dot: '#f87171',
     badgeBg: 'rgba(185, 28, 28, 0.55)',
     label: 'Skipped / Blocked',
+    summary: 'Ruled out, blocked, or failed the condition here.',
   },
   dim: {
     bg: 'rgba(30, 41, 59, 0.42)',
@@ -93,6 +113,7 @@ const STATE_PALETTES: Record<string, StatePalette> = {
     dot: '#475569',
     badgeBg: 'rgba(30, 41, 59, 0.8)',
     label: 'Idle',
+    summary: 'Already settled or outside the current active focus.',
   },
   normal: {
     bg: 'rgba(30, 41, 59, 0.85)',
@@ -103,7 +124,277 @@ const STATE_PALETTES: Record<string, StatePalette> = {
     dot: '#94a3b8',
     badgeBg: 'rgba(51, 65, 85, 0.7)',
     label: 'State',
+    summary: 'Reference element held unchanged at this step.',
   },
+};
+
+function getElementInspectProps(
+  buildPayload: () => Omit<TooltipPayload, 'anchorRect'>,
+  onInspect?: InspectHandler,
+  onClearInspect?: () => void
+) {
+  if (!onInspect) return {};
+  const emit = (el: Element | SVGElement) => {
+    const r = el.getBoundingClientRect();
+    onInspect({
+      ...buildPayload(),
+      anchorRect: {
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+      },
+    });
+  };
+  return {
+    tabIndex: 0,
+    onMouseEnter: (e: React.MouseEvent<Element>) => emit(e.currentTarget),
+    onMouseLeave: () => onClearInspect?.(),
+    onFocus: (e: React.FocusEvent<Element>) => emit(e.currentTarget),
+    onBlur: () => onClearInspect?.(),
+    onClick: (e: React.MouseEvent<Element>) => emit(e.currentTarget),
+  };
+}
+
+function buildArrayCellTooltip(
+  cell: SpatialArrayCell,
+  idx: number,
+  frame: SpatialArrayFrame,
+  pointersAtIdx: { name: string }[],
+  inWindow: boolean,
+  validWindow: number[] | null
+): Omit<TooltipPayload, 'anchorRect'> {
+  const pal = getStatePalette(cell.state);
+  const labelText = cell.label && cell.label.trim() ? cell.label.trim() : `idx ${idx}`;
+  const title = `Position ${idx} (${labelText}) · Value: ${cell.value}`;
+
+  const tags: string[] = [];
+  pointersAtIdx.forEach((p) => tags.push(`Pointer: ${p.name}`));
+  if (inWindow && validWindow) {
+    tags.push(`Window [${validWindow[0]}..${validWindow[1]}]`);
+  }
+
+  const arcs = Array.isArray(frame.arcs) ? frame.arcs : [];
+  const arcNotes: string[] = [];
+  arcs.forEach((a) => {
+    if (Math.round(a.from) === idx) {
+      const lbl = a.label ? ` (${a.label})` : '';
+      tags.push(`Out -> Pos ${a.to}${lbl}`);
+      arcNotes.push(`Connects out to position ${a.to}${lbl}.`);
+    }
+    if (Math.round(a.to) === idx && Math.round(a.from) !== idx) {
+      const lbl = a.label ? ` (${a.label})` : '';
+      tags.push(`In <- Pos ${a.from}${lbl}`);
+      arcNotes.push(`Updated from position ${a.from}${lbl}.`);
+    }
+  });
+
+  const sentences: string[] = [];
+  if (cell.reason && cell.reason.trim()) {
+    sentences.push(cell.reason.trim());
+  } else {
+    sentences.push(pal.summary);
+    if (pointersAtIdx.length > 0) {
+      sentences.push(`Tracked by pointer${pointersAtIdx.length > 1 ? 's' : ''} ${pointersAtIdx.map((p) => p.name).join(', ')}.`);
+    }
+    if (inWindow && validWindow) {
+      sentences.push(`Part of the current active slice [${validWindow[0]}..${validWindow[1]}].`);
+    }
+    arcNotes.forEach((n) => sentences.push(n));
+  }
+
+  return {
+    title,
+    state: cell.state,
+    reason: sentences.join(' '),
+    tags,
+  };
+}
+
+function buildGridCellTooltip(
+  cell: SpatialGridCell,
+  r: number,
+  c: number,
+  frame: SpatialGridFrame
+): Omit<TooltipPayload, 'anchorRect'> {
+  const pal = getStatePalette(cell.state);
+  const rLabel = frame.rowHeaders?.[r] ?? `row ${r}`;
+  const cLabel = frame.colHeaders?.[c] ?? `col ${c}`;
+  const tags: string[] = [];
+  const arrowNotes: string[] = [];
+  (frame.arrows || []).forEach((a) => {
+    if (Array.isArray(a.from) && a.from[0] === r && a.from[1] === c) {
+      const lbl = a.label ? ` (${a.label})` : '';
+      tags.push(`Out -> [${a.to[0]},${a.to[1]}]${lbl}`);
+      arrowNotes.push(`Feeds into cell [${a.to[0]}, ${a.to[1]}]${lbl}.`);
+    }
+    if (Array.isArray(a.to) && a.to[0] === r && a.to[1] === c) {
+      const lbl = a.label ? ` (${a.label})` : '';
+      tags.push(`In <- [${a.from[0]},${a.from[1]}]${lbl}`);
+      arrowNotes.push(`Computed from cell [${a.from[0]}, ${a.from[1]}]${lbl}.`);
+    }
+  });
+
+  const reason =
+    cell.reason && cell.reason.trim()
+      ? cell.reason.trim()
+      : [pal.summary, ...arrowNotes].join(' ');
+
+  return {
+    title: `Cell (${rLabel}, ${cLabel}) · Value: ${cell.value}`,
+    state: cell.state,
+    reason,
+    tags,
+  };
+}
+
+function buildNodeTooltip(
+  node: SpatialGraphNode,
+  edges: SpatialGraphEdge[]
+): Omit<TooltipPayload, 'anchorRect'> {
+  const pal = getStatePalette(node.state);
+  const tags: string[] = [];
+  edges.forEach((e) => {
+    if (e.from === node.id) {
+      tags.push(`-> ${e.to}${e.label ? ` (${e.label})` : ''}`);
+    } else if (e.to === node.id) {
+      tags.push(`<- ${e.from}${e.label ? ` (${e.label})` : ''}`);
+    }
+  });
+  const reason =
+    node.reason && node.reason.trim()
+      ? node.reason.trim()
+      : `${pal.summary}${node.sublabel ? ` Role: ${node.sublabel}.` : ''}`;
+  return {
+    title: `Node ${node.label}${node.sublabel ? ` · ${node.sublabel}` : ''}`,
+    state: node.state,
+    reason,
+    tags: tags.slice(0, 4),
+  };
+}
+
+function buildStackItemTooltip(
+  item: SpatialStackItem,
+  idx: number,
+  total: number,
+  isIncoming: boolean
+): Omit<TooltipPayload, 'anchorRect'> {
+  const pal = getStatePalette(item.state);
+  const roleTag = isIncoming ? 'Incoming Candidate' : idx === total - 1 ? 'Top of Stack' : `Depth #${idx + 1}`;
+  const defaultReason = isIncoming
+    ? 'Waiting to enter from the top — compared against the current top item.'
+    : pal.summary;
+  return {
+    title: `${roleTag}: ${item.label}`,
+    state: item.state,
+    reason: item.reason?.trim() || defaultReason,
+    tags: [roleTag],
+  };
+}
+
+function buildTimelineBarTooltip(bar: SpatialTimelineBar, unit?: string): Omit<TooltipPayload, 'anchorRect'> {
+  const pal = getStatePalette(bar.state);
+  const rangeText =
+    Math.abs(bar.end - bar.start) < 1e-6
+      ? `@ ${bar.start}${unit || ''}`
+      : `[${bar.start}${unit || ''} .. ${bar.end}${unit || ''}]`;
+  return {
+    title: `${bar.label} ${rangeText}`,
+    state: bar.state,
+    reason: bar.reason?.trim() || (bar.sublabel ? `${pal.summary} (${bar.sublabel})` : pal.summary),
+    tags: bar.sublabel ? [bar.sublabel] : [],
+  };
+}
+
+function buildCardTooltip(card: SpatialCardItem): Omit<TooltipPayload, 'anchorRect'> {
+  const pal = getStatePalette(card.state);
+  return {
+    title: card.title,
+    state: card.state,
+    reason: card.reason?.trim() || pal.summary,
+    tags: card.items?.length ? [`${card.items.length} item${card.items.length > 1 ? 's' : ''}`] : [],
+  };
+}
+
+const DiagramFloatingTooltip: React.FC<{ data: TooltipPayload }> = ({ data }) => {
+  const pal = getStatePalette(data.state);
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const maxWidth = 290;
+  const half = maxWidth / 2;
+  const rawCenter = (data.anchorRect.left + data.anchorRect.right) / 2;
+  const clampedLeft = Math.max(half + 12, Math.min(vw - half - 12, rawCenter));
+  const showBelow = data.anchorRect.top < 140;
+
+  return (
+    <div
+      role="tooltip"
+      style={{
+        position: 'fixed',
+        left: clampedLeft,
+        top: showBelow ? data.anchorRect.bottom + 10 : data.anchorRect.top - 10,
+        transform: showBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
+        width: 'max-content',
+        maxWidth,
+        backgroundColor: '#020617',
+        border: `1.5px solid ${pal.border}`,
+        borderRadius: 9,
+        padding: '9px 11px',
+        boxShadow: '0 12px 28px rgba(2, 6, 23, 0.68)',
+        pointerEvents: 'none',
+        zIndex: 210000,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 5,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ fontSize: 11.5, fontWeight: 800, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+          {data.title}
+        </span>
+        <span
+          style={{
+            fontSize: 9.5,
+            fontWeight: 800,
+            color: pal.text,
+            backgroundColor: pal.badgeBg,
+            border: `1px solid ${pal.border}`,
+            borderRadius: 999,
+            padding: '1px 6px',
+            whiteSpace: 'nowrap',
+            textTransform: 'uppercase',
+            letterSpacing: '0.04em',
+          }}
+        >
+          {pal.label}
+        </span>
+      </div>
+      <div style={{ fontSize: 11.5, color: '#cbd5e1', lineHeight: 1.45 }}>
+        {data.reason}
+      </div>
+      {data.tags.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+          {data.tags.map((tag, idx) => (
+            <span
+              key={`tt-tag-${idx}`}
+              style={{
+                fontSize: 9.5,
+                fontWeight: 700,
+                color: '#7dd3fc',
+                backgroundColor: 'rgba(56, 189, 248, 0.14)',
+                border: '1px solid rgba(56, 189, 248, 0.3)',
+                borderRadius: 5,
+                padding: '1px 6px',
+                fontFamily: 'var(--font-mono)',
+              }}
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 };
 
 function getStatePalette(state?: SpatialVisualState): StatePalette {
@@ -174,7 +465,9 @@ const ArrayFrameView: React.FC<{
   frame: SpatialArrayFrame;
   svgIdPrefix: string;
   compact?: boolean;
-}> = ({ frame, svgIdPrefix, compact }) => {
+  onInspect?: InspectHandler;
+  onClearInspect?: () => void;
+}> = ({ frame, svgIdPrefix, compact, onInspect, onClearInspect }) => {
   const cells = Array.isArray(frame.cells) ? frame.cells : [];
   if (cells.length === 0) {
     return <EmptyFrameNotice message="No cells available for this sequence step." />;
@@ -330,9 +623,24 @@ const ArrayFrameView: React.FC<{
 
           {cells.map((cell, idx) => {
             const pal = getStatePalette(cell.state);
+            const pointersHere = pointersByIndex.get(idx) || [];
+            const inWindow = Boolean(validWindow && idx >= validWindow[0] && idx <= validWindow[1]);
+            const hasArc = arcs.some((a) => Math.round(a.from) === idx || Math.round(a.to) === idx);
+            const isHighlighted =
+              (cell.state && cell.state.toLowerCase() !== 'normal') ||
+              pointersHere.length > 0 ||
+              inWindow ||
+              hasArc ||
+              Boolean(cell.reason);
+            const inspectProps = getElementInspectProps(
+              () => buildArrayCellTooltip(cell, idx, frame, pointersHere, inWindow, validWindow),
+              onInspect,
+              onClearInspect
+            );
             return (
               <div
                 key={`cell-${idx}`}
+                {...inspectProps}
                 style={{
                   width: slotW,
                   minHeight: compact ? 52 : 62,
@@ -348,8 +656,26 @@ const ArrayFrameView: React.FC<{
                   padding: '6px 4px',
                   position: 'relative',
                   zIndex: 1,
+                  cursor: onInspect ? (isHighlighted ? 'help' : 'pointer') : 'default',
+                  outline: 'none',
+                  transition: 'transform 0.12s ease, box-shadow 0.12s ease',
                 }}
               >
+                {isHighlighted && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      top: 4,
+                      right: 4,
+                      width: 5,
+                      height: 5,
+                      borderRadius: '50%',
+                      backgroundColor: pal.dot,
+                      opacity: 0.9,
+                    }}
+                  />
+                )}
                 {cell.label && (
                   <span
                     style={{
@@ -442,7 +768,9 @@ const GridFrameView: React.FC<{
   frame: SpatialGridFrame;
   svgIdPrefix: string;
   compact?: boolean;
-}> = ({ frame, svgIdPrefix, compact }) => {
+  onInspect?: InspectHandler;
+  onClearInspect?: () => void;
+}> = ({ frame, svgIdPrefix, compact, onInspect, onClearInspect }) => {
   const rows = Array.isArray(frame.rows) ? frame.rows : [];
   if (rows.length === 0) {
     return <EmptyFrameNotice message="No grid rows available for this step." />;
@@ -520,9 +848,15 @@ const GridFrameView: React.FC<{
               {row.map((cell, c) => {
                 const pal = getStatePalette(cell.state);
                 const isBlocked = (cell.state || '').toLowerCase() === 'blocked';
+                const inspectProps = getElementInspectProps(
+                  () => buildGridCellTooltip(cell, r, c, frame),
+                  onInspect,
+                  onClearInspect
+                );
                 return (
                   <div
                     key={`gc-${r}-${c}`}
+                    {...inspectProps}
                     style={{
                       width: cellW,
                       height: cellH,
@@ -541,6 +875,8 @@ const GridFrameView: React.FC<{
                       color: pal.text,
                       fontFamily: 'var(--font-mono)',
                       textAlign: 'center',
+                      cursor: onInspect ? 'help' : 'default',
+                      outline: 'none',
                     }}
                   >
                     {cell.value}
@@ -781,7 +1117,9 @@ const TreeGraphFrameView: React.FC<{
   frame: SpatialTreeGraphFrame;
   svgIdPrefix: string;
   compact?: boolean;
-}> = ({ frame, svgIdPrefix, compact }) => {
+  onInspect?: InspectHandler;
+  onClearInspect?: () => void;
+}> = ({ frame, svgIdPrefix, compact, onInspect, onClearInspect }) => {
   const nodes = Array.isArray(frame.nodes) ? frame.nodes : [];
   const edges = Array.isArray(frame.edges) ? frame.edges : [];
   if (nodes.length === 0) {
@@ -921,8 +1259,17 @@ const TreeGraphFrameView: React.FC<{
         const pal = getStatePalette(node.state);
         const rx = node.px - node.boxW / 2;
         const ry = node.py - node.boxH / 2;
+        const inspectProps = getElementInspectProps(
+          () => buildNodeTooltip(node, edges),
+          onInspect,
+          onClearInspect
+        );
         return (
-          <g key={`node-${node.id}`}>
+          <g
+            key={`node-${node.id}`}
+            {...inspectProps}
+            style={{ cursor: onInspect ? 'help' : 'default', outline: 'none' }}
+          >
             <rect
               x={rx}
               y={ry}
@@ -976,7 +1323,11 @@ const TreeGraphFrameView: React.FC<{
 /* 4. STACK / KNAPSACK CONTAINER VIEW                                         */
 /* -------------------------------------------------------------------------- */
 
-const StackFrameView: React.FC<{ frame: SpatialStackFrame }> = ({ frame }) => {
+const StackFrameView: React.FC<{
+  frame: SpatialStackFrame;
+  onInspect?: InspectHandler;
+  onClearInspect?: () => void;
+}> = ({ frame, onInspect, onClearInspect }) => {
   const items = Array.isArray(frame.items) ? frame.items : [];
   const rejected = Array.isArray(frame.rejected) ? frame.rejected : [];
   const cap = frame.capacity;
@@ -1044,9 +1395,15 @@ const StackFrameView: React.FC<{ frame: SpatialStackFrame }> = ({ frame }) => {
             items.map((item, idx) => {
               const pal = getStatePalette(item.state);
               const isTop = idx === items.length - 1;
+              const inspectProps = getElementInspectProps(
+                () => buildStackItemTooltip(item, idx, items.length, false),
+                onInspect,
+                onClearInspect
+              );
               return (
                 <div
                   key={`stk-${idx}`}
+                  {...inspectProps}
                   style={{
                     border: `1.5px solid ${pal.border}`,
                     backgroundColor: pal.bg,
@@ -1057,6 +1414,8 @@ const StackFrameView: React.FC<{ frame: SpatialStackFrame }> = ({ frame }) => {
                     justifyContent: 'space-between',
                     gap: 8,
                     boxShadow: pal.glow,
+                    cursor: onInspect ? 'help' : 'default',
+                    outline: 'none',
                   }}
                 >
                   <span style={{ fontSize: 12.5, fontWeight: 700, color: pal.text, fontFamily: 'var(--font-mono)' }}>
@@ -1087,23 +1446,35 @@ const StackFrameView: React.FC<{ frame: SpatialStackFrame }> = ({ frame }) => {
         {/* Incoming / Rejected sidebar */}
         {(frame.incoming || rejected.length > 0) && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {frame.incoming && (
-              <div
-                style={{
-                  border: `1.5px solid ${getStatePalette(frame.incoming.state || 'active').border}`,
-                  backgroundColor: getStatePalette(frame.incoming.state || 'active').bg,
-                  borderRadius: 8,
-                  padding: '9px 11px',
-                }}
-              >
-                <div style={{ fontSize: 10, fontWeight: 800, color: '#7dd3fc', letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: 4 }}>
-                  Next Candidate
+            {frame.incoming && (() => {
+              const inc = frame.incoming;
+              const incPal = getStatePalette(inc.state || 'active');
+              const inspectProps = getElementInspectProps(
+                () => buildStackItemTooltip(inc, 0, items.length, true),
+                onInspect,
+                onClearInspect
+              );
+              return (
+                <div
+                  {...inspectProps}
+                  style={{
+                    border: `1.5px solid ${incPal.border}`,
+                    backgroundColor: incPal.bg,
+                    borderRadius: 8,
+                    padding: '9px 11px',
+                    cursor: onInspect ? 'help' : 'default',
+                    outline: 'none',
+                  }}
+                >
+                  <div style={{ fontSize: 10, fontWeight: 800, color: '#7dd3fc', letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: 4 }}>
+                    Next Candidate
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                    {inc.label}
+                  </div>
                 </div>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
-                  {frame.incoming.label}
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {rejected.length > 0 && (
               <div
@@ -1245,7 +1616,11 @@ const BalanceFrameView: React.FC<{ frame: SpatialBalanceFrame }> = ({ frame }) =
 /* 6. COMPARISON CARDS VIEW                                                   */
 /* -------------------------------------------------------------------------- */
 
-const CardsFrameView: React.FC<{ frame: SpatialCardsFrame }> = ({ frame }) => {
+const CardsFrameView: React.FC<{
+  frame: SpatialCardsFrame;
+  onInspect?: InspectHandler;
+  onClearInspect?: () => void;
+}> = ({ frame, onInspect, onClearInspect }) => {
   const cards = Array.isArray(frame.cards) ? frame.cards : [];
   if (cards.length === 0) {
     return <EmptyFrameNotice message="No comparison cards available for this step." />;
@@ -1255,9 +1630,15 @@ const CardsFrameView: React.FC<{ frame: SpatialCardsFrame }> = ({ frame }) => {
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
       {cards.map((card, idx) => {
         const pal = getStatePalette(card.state);
+        const inspectProps = getElementInspectProps(
+          () => buildCardTooltip(card),
+          onInspect,
+          onClearInspect
+        );
         return (
           <div
             key={`sc-${idx}`}
+            {...inspectProps}
             style={{
               borderRadius: 9,
               border: `1.5px solid ${pal.border}`,
@@ -1267,6 +1648,8 @@ const CardsFrameView: React.FC<{ frame: SpatialCardsFrame }> = ({ frame }) => {
               display: 'flex',
               flexDirection: 'column',
               gap: 6,
+              cursor: onInspect ? 'help' : 'default',
+              outline: 'none',
             }}
           >
             <div style={{ fontSize: 12, fontWeight: 800, color: pal.text, borderBottom: `1px solid ${pal.border}55`, paddingBottom: 5 }}>
@@ -1313,10 +1696,12 @@ function formatTickValue(val: number, unit?: string): string {
   return unit ? `${rounded}${unit}` : rounded;
 }
 
-const TimelineFrameView: React.FC<{ frame: SpatialTimelineFrame; compact?: boolean }> = ({
-  frame,
-  compact,
-}) => {
+const TimelineFrameView: React.FC<{
+  frame: SpatialTimelineFrame;
+  compact?: boolean;
+  onInspect?: InspectHandler;
+  onClearInspect?: () => void;
+}> = ({ frame, compact, onInspect, onClearInspect }) => {
   const bars = Array.isArray(frame.bars) ? frame.bars : [];
   const markers = Array.isArray(frame.markers) ? frame.markers : [];
   if (bars.length === 0 && markers.length === 0) {
@@ -1527,9 +1912,15 @@ const TimelineFrameView: React.FC<{ frame: SpatialTimelineFrame; compact?: boole
                   const pal = getStatePalette(bar.state);
 
                   if (isMilestone) {
+                    const inspectProps = getElementInspectProps(
+                      () => buildTimelineBarTooltip(bar, frame.unit),
+                      onInspect,
+                      onClearInspect
+                    );
                     return (
                       <div
                         key={`bar-${laneIdx}-${bIdx}`}
+                        {...inspectProps}
                         style={{
                           position: 'absolute',
                           left: `${leftPct}%`,
@@ -1539,6 +1930,8 @@ const TimelineFrameView: React.FC<{ frame: SpatialTimelineFrame; compact?: boole
                           alignItems: 'center',
                           gap: 6,
                           zIndex: 3,
+                          cursor: onInspect ? 'help' : 'default',
+                          outline: 'none',
                         }}
                       >
                         <span
@@ -1575,10 +1968,16 @@ const TimelineFrameView: React.FC<{ frame: SpatialTimelineFrame; compact?: boole
                   const isNarrow = rawWidthPct < 14;
                   const safeWidthPct = Math.max(1.8, rawWidthPct);
                   const placeNarrowLeft = isNarrow && leftPct > 72;
+                  const inspectProps = getElementInspectProps(
+                    () => buildTimelineBarTooltip(bar, frame.unit),
+                    onInspect,
+                    onClearInspect
+                  );
 
                   return (
                     <div
                       key={`bar-${laneIdx}-${bIdx}`}
+                      {...inspectProps}
                       style={{
                         position: 'absolute',
                         left: `${leftPct}%`,
@@ -1595,6 +1994,8 @@ const TimelineFrameView: React.FC<{ frame: SpatialTimelineFrame; compact?: boole
                         padding: '0 8px',
                         gap: 6,
                         zIndex: 2,
+                        cursor: onInspect ? 'help' : 'default',
+                        outline: 'none',
                       }}
                     >
                       <span
@@ -1683,7 +2084,9 @@ const CompositeFrameView: React.FC<{
   svgIdPrefix: string;
   compact?: boolean;
   depth: number;
-}> = ({ frame, svgIdPrefix, compact, depth }) => {
+  onInspect?: InspectHandler;
+  onClearInspect?: () => void;
+}> = ({ frame, svgIdPrefix, compact, depth, onInspect, onClearInspect }) => {
   const subFrames = Array.isArray(frame.frames) ? frame.frames : [];
   if (subFrames.length === 0) {
     return <EmptyFrameNotice message="No sub-diagrams available for this split view." />;
@@ -1765,6 +2168,8 @@ const CompositeFrameView: React.FC<{
             svgIdPrefix={`${svgIdPrefix}-sub-${idx}`}
             compact={compact ?? true}
             depth={depth + 1}
+            onInspect={onInspect}
+            onClearInspect={onClearInspect}
           />
         </div>
       ))}
@@ -1782,7 +2187,9 @@ const VisualFrameBody: React.FC<{
   svgIdPrefix: string;
   compact?: boolean;
   depth?: number;
-}> = ({ frame, fallbackSvg, svgIdPrefix, compact, depth = 0 }) => {
+  onInspect?: InspectHandler;
+  onClearInspect?: () => void;
+}> = ({ frame, fallbackSvg, svgIdPrefix, compact, depth = 0, onInspect, onClearInspect }) => {
   if (!frame) {
     if (fallbackSvg) {
       return (
@@ -1797,22 +2204,62 @@ const VisualFrameBody: React.FC<{
 
   switch (frame.kind) {
     case 'ARRAY':
-      return <ArrayFrameView frame={frame} svgIdPrefix={svgIdPrefix} compact={compact} />;
+      return (
+        <ArrayFrameView
+          frame={frame}
+          svgIdPrefix={svgIdPrefix}
+          compact={compact}
+          onInspect={onInspect}
+          onClearInspect={onClearInspect}
+        />
+      );
     case 'GRID':
-      return <GridFrameView frame={frame} svgIdPrefix={svgIdPrefix} compact={compact} />;
+      return (
+        <GridFrameView
+          frame={frame}
+          svgIdPrefix={svgIdPrefix}
+          compact={compact}
+          onInspect={onInspect}
+          onClearInspect={onClearInspect}
+        />
+      );
     case 'TREE':
     case 'GRAPH':
-      return <TreeGraphFrameView frame={frame} svgIdPrefix={svgIdPrefix} compact={compact} />;
+      return (
+        <TreeGraphFrameView
+          frame={frame}
+          svgIdPrefix={svgIdPrefix}
+          compact={compact}
+          onInspect={onInspect}
+          onClearInspect={onClearInspect}
+        />
+      );
     case 'STACK':
-      return <StackFrameView frame={frame} />;
+      return <StackFrameView frame={frame} onInspect={onInspect} onClearInspect={onClearInspect} />;
     case 'BALANCE':
       return <BalanceFrameView frame={frame} />;
     case 'CARDS':
-      return <CardsFrameView frame={frame} />;
+      return <CardsFrameView frame={frame} onInspect={onInspect} onClearInspect={onClearInspect} />;
     case 'TIMELINE':
-      return <TimelineFrameView frame={frame} compact={compact} />;
+      return (
+        <TimelineFrameView
+          frame={frame}
+          compact={compact}
+          onInspect={onInspect}
+          onClearInspect={onClearInspect}
+        />
+      );
     case 'COMPOSITE':
-      return <CompositeFrameView frame={frame} svgIdPrefix={svgIdPrefix} compact={compact} depth={depth} />;
+      return (
+        <CompositeFrameView
+          frame={frame}
+          svgIdPrefix={svgIdPrefix}
+          compact={compact}
+          depth={depth}
+          onInspect={onInspect}
+          onClearInspect={onClearInspect}
+        />
+      );
     default:
       return fallbackSvg ? (
         <div dangerouslySetInnerHTML={{ __html: fallbackSvg }} />
@@ -1834,8 +2281,19 @@ export const SpatialDiagramRenderer: React.FC<SpatialDiagramRendererProps> = ({
 }) => {
   const svgIdPrefix = useId().replace(/:/g, '');
   const safeSvg = sanitizeSvgMarkup(fallbackSvg);
+  const [hovered, setHovered] = useState<{ frameRef: SpatialVisualFrame; tip: TooltipPayload } | null>(null);
 
+  const activeTip = frame && hovered?.frameRef === frame ? hovered.tip : null;
   const activeStates = frame ? collectStates(frame) : [];
+
+  const handleInspect: InspectHandler = (tip) => {
+    if (!frame) return;
+    setHovered({ frameRef: frame, tip });
+  };
+
+  const handleClearInspect = () => {
+    setHovered(null);
+  };
 
   return (
     <div
@@ -1914,11 +2372,13 @@ export const SpatialDiagramRenderer: React.FC<SpatialDiagramRendererProps> = ({
           fallbackSvg={safeSvg}
           svgIdPrefix={svgIdPrefix}
           compact={compact}
+          onInspect={handleInspect}
+          onClearInspect={handleClearInspect}
         />
       </div>
 
-      {/* Contextual Color Legend */}
-      {activeStates.length > 0 && (
+      {/* Contextual Color Legend + Interactive Hover Prompt */}
+      {(activeStates.length > 0 || frame) && (
         <div
           style={{
             display: 'flex',
@@ -1926,28 +2386,45 @@ export const SpatialDiagramRenderer: React.FC<SpatialDiagramRendererProps> = ({
             gap: 12,
             borderTop: '1px solid rgba(51, 65, 85, 0.5)',
             paddingTop: 8,
-            justifyContent: 'flex-end',
+            alignItems: 'center',
+            justifyContent: 'space-between',
           }}
         >
-          {activeStates.map((st) => {
-            const pal = getStatePalette(st);
-            return (
-              <div key={`leg-${st}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    backgroundColor: pal.dot,
-                    boxShadow: `0 0 6px ${pal.dot}`,
-                  }}
-                />
-                <span style={{ fontSize: 10.5, fontWeight: 600, color: '#94a3b8' }}>{pal.label}</span>
-              </div>
-            );
-          })}
+          <div style={{ fontSize: 11, color: activeTip ? '#e2e8f0' : '#64748b', flex: '1 1 200px', lineHeight: 1.35 }}>
+            {activeTip ? (
+              <span>
+                <strong style={{ color: '#7dd3fc', fontFamily: 'var(--font-mono)' }}>{activeTip.title}:</strong>{' '}
+                {activeTip.reason}
+              </span>
+            ) : (
+              <span>Hover or tap any element to see why it is highlighted</span>
+            )}
+          </div>
+          {activeStates.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'flex-end' }}>
+              {activeStates.map((st) => {
+                const pal = getStatePalette(st);
+                return (
+                  <div key={`leg-${st}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        backgroundColor: pal.dot,
+                        boxShadow: `0 0 6px ${pal.dot}`,
+                      }}
+                    />
+                    <span style={{ fontSize: 10.5, fontWeight: 600, color: '#94a3b8' }}>{pal.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
+
+      {activeTip && <DiagramFloatingTooltip data={activeTip} />}
     </div>
   );
 };

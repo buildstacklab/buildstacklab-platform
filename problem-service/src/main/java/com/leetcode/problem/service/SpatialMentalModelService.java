@@ -73,7 +73,7 @@ public class SpatialMentalModelService {
         }
 
         String contextSig = Integer.toHexString(context.hashCode());
-        String cacheKey = ("v10|" + content + "|" + docTitle + "|" + contextSig).toLowerCase(Locale.ROOT);
+        String cacheKey = ("v11|" + content + "|" + docTitle + "|" + contextSig).toLowerCase(Locale.ROOT);
         if (!forceRegenerate) {
             SpatialMentalModelDto cached = cache.get(cacheKey);
             if (cached != null && cached.getSpatialPrime() != null && hasValidStageVisuals(cached)) {
@@ -167,19 +167,20 @@ public class SpatialMentalModelService {
                    - Scene 3 (`CORE_MECHANIC`): Show the key trick/comparison/reuse happening mid-way with exact numbers.
                    - Scene 4 (`RESOLUTION`): Show the final step arriving at the exact sample answer!
                    - Scene 5 (`KEY_TAKEAWAY`): Show the clean summary pattern/table so the learner can reconstruct the algorithm for any input.
+                   - TOOLTIP REASONS: Whenever an element has `state` other than `"normal"` (especially in `ARRAY`, `GRID`, `TREE`, `GRAPH`, `STACK`, or `TIMELINE`), include a short `"reason"` field (6-14 words in plain English) explaining WHY that specific index, cell, node, or bar is highlighted right now.
 
                 ### SUPPORTED `visualFrame` SCHEMAS (PICK THE BEST `kind` PER SCENE):
                 1. `"kind": "ARRAY"`:
-                   { "kind": "ARRAY", "caption": "...", "cells": [{"label":"idx 0","value":"2","state":"normal|start|active|match|goal|blocked|dim"}], "pointers": [{"index":0,"name":"L","color":"#38BDF8"}], "windowRange": [1,3], "arcs": [{"from":0,"to":3,"label":"swap"}], "formula": "2 + 22 = 24 > 18" }
+                   { "kind": "ARRAY", "caption": "...", "cells": [{"label":"idx 0","value":"2","state":"normal|start|active|match|goal|blocked|dim","reason":"why highlighted"}], "pointers": [{"index":0,"name":"L","color":"#38BDF8"}], "windowRange": [1,3], "arcs": [{"from":0,"to":3,"label":"swap"}], "formula": "2 + 22 = 24 > 18" }
                 2. `"kind": "GRID"`:
-                   { "kind": "GRID", "caption": "...", "rowHeaders": ["r0","r1"], "colHeaders": ["c0","c1"], "rows": [[{"value":"1","state":"start"},{"value":"1","state":"active"}],[{"value":"1","state":"normal"},{"value":"X","state":"blocked"}]], "arrows": [{"from":[0,1],"to":[1,1],"label":"1"}], "formula": "Top(1) + Left(0) = 1" }
+                   { "kind": "GRID", "caption": "...", "rowHeaders": ["r0","r1"], "colHeaders": ["c0","c1"], "rows": [[{"value":"1","state":"start","reason":"..."},{"value":"1","state":"active","reason":"..."}],[{"value":"1","state":"normal"},{"value":"X","state":"blocked","reason":"obstacle"}]], "arrows": [{"from":[0,1],"to":[1,1],"label":"1"}], "formula": "Top(1) + Left(0) = 1" }
                 3. `"kind": "TREE"`:
-                   { "kind": "TREE", "caption": "...", "nodes": [{"id":"n1","label":"2","sublabel":"root","x":50,"y":22,"state":"active"},{"id":"n2","label":"1","sublabel":"1 way","x":25,"y":70,"state":"match"},{"id":"n3","label":"3","sublabel":"1 way","x":75,"y":70,"state":"goal"}], "edges": [{"from":"n1","to":"n2","label":"<2","state":"active"}], "formula": "1 left x 1 right = 1 tree" }
+                   { "kind": "TREE", "caption": "...", "nodes": [{"id":"n1","label":"2","sublabel":"root","x":50,"y":22,"state":"active","reason":"current root candidate"},{"id":"n2","label":"1","sublabel":"1 way","x":25,"y":70,"state":"match"},{"id":"n3","label":"3","sublabel":"1 way","x":75,"y":70,"state":"goal"}], "edges": [{"from":"n1","to":"n2","label":"<2","state":"active"}], "formula": "1 left x 1 right = 1 tree" }
                    (Note: x and y are percentages 10..90 inside the diagram!)
                 4. `"kind": "GRAPH"`:
-                   { "kind": "GRAPH", "caption": "...", "nodes": [{"id":"0","label":"0","sublabel":"start","x":18,"y":50,"state":"start"}], "edges": [{"from":"0","to":"1","directed":true,"label":"","state":"active"}], "formula": "..." }
+                   { "kind": "GRAPH", "caption": "...", "nodes": [{"id":"0","label":"0","sublabel":"start","x":18,"y":50,"state":"start","reason":"starting source node"}], "edges": [{"from":"0","to":"1","directed":true,"label":"","state":"active"}], "formula": "..." }
                 5. `"kind": "STACK"`:
-                   { "kind": "STACK", "caption": "...", "items": [{"label":"30","state":"match"}], "incoming": {"label":"25","state":"active"}, "rejected": [{"label":"20","reason":"20 < 25 popped"}], "capacity": {"used":25,"total":30,"unit":""}, "formula": "30 > 25 -> stack [30, 25]" }
+                   { "kind": "STACK", "caption": "...", "items": [{"label":"30","state":"match","reason":"kept because 30 > 25"}], "incoming": {"label":"25","state":"active","reason":"entering candidate"}, "rejected": [{"label":"20","reason":"20 < 25 popped"}], "capacity": {"used":25,"total":30,"unit":""}, "formula": "30 > 25 -> stack [30, 25]" }
                 6. `"kind": "BALANCE"`:
                    { "kind": "BALANCE", "caption": "...", "leftTitle": "Sellers <= 110", "leftItems": ["90","110"], "leftCount": 2, "rightTitle": "Buyers >= 110", "rightItems": ["120","10000"], "rightCount": 2, "markerLabel": "Price X = 110", "passed": true, "formula": "2 >= 2 (Valid!)" }
                 7. `"kind": "CARDS"`:
@@ -400,6 +401,9 @@ public class SpatialMentalModelService {
             c.put("label", cell[0]);
             c.put("value", cell[1]);
             c.put("state", cell[2]);
+            if (cell.length > 3 && cell[3] != null && !cell[3].isBlank()) {
+                c.put("reason", cell[3]);
+            }
         }
         if (pointers != null && !pointers.isEmpty()) {
             ArrayNode pArr = f.putArray("pointers");
@@ -1723,9 +1727,12 @@ public class SpatialMentalModelService {
                         8,
                         arrayFrame("L starts at smallest (2) and R starts at largest (22)", "2 + 22 = 24 (Too big for 18)",
                                 List.of(
-                                        new String[]{"0", "2", "start"}, new String[]{"1", "7", "normal"},
-                                        new String[]{"2", "11", "normal"}, new String[]{"3", "15", "normal"},
-                                        new String[]{"4", "18", "normal"}, new String[]{"5", "22", "active"}
+                                        new String[]{"0", "2", "start", "Left finger L starts at the smallest number (2)."},
+                                        new String[]{"1", "7", "normal"},
+                                        new String[]{"2", "11", "normal"},
+                                        new String[]{"3", "15", "normal"},
+                                        new String[]{"4", "18", "normal"},
+                                        new String[]{"5", "22", "active", "Right finger R starts at the largest number (22)."}
                                 ),
                                 List.of(new Object[]{0, "L", "#38BDF8"}, new Object[]{5, "R", "#F472B6"}),
                                 null, null)),
@@ -1735,9 +1742,12 @@ public class SpatialMentalModelService {
                         9,
                         arrayFrame("Sliding R left shrinks sum: 24 -> 20 -> 17", "2 + 15 = 17 (Too small for 18!)",
                                 List.of(
-                                        new String[]{"0", "2", "start"}, new String[]{"1", "7", "normal"},
-                                        new String[]{"2", "11", "normal"}, new String[]{"3", "15", "active"},
-                                        new String[]{"4", "18", "dim"}, new String[]{"5", "22", "dim"}
+                                        new String[]{"0", "2", "start", "Held at L while shrinking R leftward."},
+                                        new String[]{"1", "7", "normal"},
+                                        new String[]{"2", "11", "normal"},
+                                        new String[]{"3", "15", "active", "R stops at 15 because 2 + 15 = 17 is now under target 18."},
+                                        new String[]{"4", "18", "dim", "Ruled out: 2 + 18 = 20 > 18."},
+                                        new String[]{"5", "22", "dim", "Ruled out: 2 + 22 = 24 > 18."}
                                 ),
                                 List.of(new Object[]{0, "L", "#38BDF8"}, new Object[]{3, "R", "#F472B6"}),
                                 null, null)),
@@ -1747,9 +1757,12 @@ public class SpatialMentalModelService {
                         9,
                         arrayFrame("2 is ruled out -> L moves to 7; 7 + 15 = 22 > 18", "7 + 15 = 22 (Too big -> slide R left)",
                                 List.of(
-                                        new String[]{"0", "2", "dim"}, new String[]{"1", "7", "active"},
-                                        new String[]{"2", "11", "normal"}, new String[]{"3", "15", "active"},
-                                        new String[]{"4", "18", "dim"}, new String[]{"5", "22", "dim"}
+                                        new String[]{"0", "2", "dim", "Ruled out: pairing 2 with R (15) only reached 17 < 18."},
+                                        new String[]{"1", "7", "active", "L advances right to 7 to increase the pair sum."},
+                                        new String[]{"2", "11", "normal"},
+                                        new String[]{"3", "15", "active", "Paired with L=7 gives 22, which is > 18."},
+                                        new String[]{"4", "18", "dim"},
+                                        new String[]{"5", "22", "dim"}
                                 ),
                                 List.of(new Object[]{1, "L", "#38BDF8"}, new Object[]{3, "R", "#F472B6"}),
                                 null, null)),
@@ -1759,9 +1772,12 @@ public class SpatialMentalModelService {
                         8,
                         arrayFrame("L=7 and R=11 sum to exact target 18!", "7 + 11 = 18 (Found!)",
                                 List.of(
-                                        new String[]{"0", "2", "dim"}, new String[]{"1", "7", "goal"},
-                                        new String[]{"2", "11", "goal"}, new String[]{"3", "15", "dim"},
-                                        new String[]{"4", "18", "dim"}, new String[]{"5", "22", "dim"}
+                                        new String[]{"0", "2", "dim"},
+                                        new String[]{"1", "7", "goal", "Selected! 7 + 11 hits exact target 18."},
+                                        new String[]{"2", "11", "goal", "Selected! R slid left onto 11 to match 7 + 11 = 18."},
+                                        new String[]{"3", "15", "dim", "Dropped after 7 + 15 = 22 exceeded target 18."},
+                                        new String[]{"4", "18", "dim"},
+                                        new String[]{"5", "22", "dim"}
                                 ),
                                 List.of(new Object[]{1, "L", "#10B981"}, new Object[]{2, "R", "#10B981"}),
                                 null, List.<Object[]>of(new Object[]{1, 2, "7 + 11 = 18"}))),

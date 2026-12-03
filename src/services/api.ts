@@ -103,6 +103,7 @@ export interface SpatialArrayCell {
   label?: string;
   value: string;
   state?: SpatialVisualState;
+  reason?: string;
 }
 
 export interface SpatialArrayPointer {
@@ -130,6 +131,7 @@ export interface SpatialArrayFrame {
 export interface SpatialGridCell {
   value: string;
   state?: SpatialVisualState;
+  reason?: string;
 }
 
 export interface SpatialGridArrow {
@@ -155,6 +157,7 @@ export interface SpatialGraphNode {
   x?: number;
   y?: number;
   state?: SpatialVisualState;
+  reason?: string;
 }
 
 export interface SpatialGraphEdge {
@@ -176,6 +179,7 @@ export interface SpatialTreeGraphFrame {
 export interface SpatialStackItem {
   label: string;
   state?: SpatialVisualState;
+  reason?: string;
 }
 
 export interface SpatialStackRejected {
@@ -217,6 +221,7 @@ export interface SpatialCardItem {
   title: string;
   items: string[];
   state?: SpatialVisualState;
+  reason?: string;
 }
 
 export interface SpatialCardsFrame {
@@ -234,6 +239,7 @@ export interface SpatialTimelineBar {
   lane?: number;
   state?: SpatialVisualState;
   sublabel?: string;
+  reason?: string;
 }
 
 export interface SpatialTimelineEvent {
