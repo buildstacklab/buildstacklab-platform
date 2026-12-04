@@ -313,10 +313,11 @@ public class AiProblemGeneratorService {
             - Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", or "HARD").
             - Specify clear "invariants": [3-4 strict systems constraints like "Capacity: 1 <= capacity <= 1000", "Thread safety: Up to 32 concurrent worker threads", "Zero deadlocks", "No busy-waiting spinlocks; await condition variables"].
             - "category": e.g., "Concurrency", "Memory Management", "Kernel Primitives", "I/O & Scheduling".
-            - starterTemplates: MUST contain STARTER BOILERPLATE (scaffolding/stubs) for all 5 languages: "Java", "Python3", "C++", "TypeScript", and "JavaScript".
-              CRITICAL: DO NOT PROVIDE THE SOLUTION in starterTemplates!
-              Provide ONLY the class structure, member fields/declarations, and empty method stubs containing "// TODO: Implement thread-safe synchronization" and placeholder returns (e.g., return false;, return null;, return 0;, or pass).
-              The user must write the synchronization and core algorithm logic themselves!
+            - starterTemplates: MUST contain well-structured, multi-line STARTER BOILERPLATE (scaffolding/stubs) for all 5 languages: "Java", "Python3", "C++", "TypeScript", and "JavaScript".
+              FORMATTING & DESIGN RULES:
+              * NEVER collapse a class, method, or function body onto a single line! Always format with explicit \n line breaks and 4-space indentation.
+              * Use a descriptive domain class name matching the problem (never generic "ProblemClass" or "Solution").
+              * CRITICAL: DO NOT PROVIDE THE SOLUTION in starterTemplates! Provide ONLY the class structure, synchronization/state field placeholders, constructor, empty method stubs with "// TODO: Implement thread-safe synchronization", and compiling placeholder return values (e.g., return false;, return null;, return 0;, return [];, or pass).
             - testHarnessCode: A comprehensive executable verification harness or stress-test snippet demonstrating concurrent safety with explicit assertions (e.g., verifying mutual exclusion, zero deadlock, race-free throughput, or simulated thread run results).
 
             Exact JSON Schema:
@@ -333,9 +334,11 @@ public class AiProblemGeneratorService {
                     "Zero deadlock guarantee under high contention"
                   ],
                   "starterTemplates": {
-                    "Java": "public class ProblemClass {\\n    // TODO: Declare synchronization primitives (locks, conditions, atomics)\\n\\n    public boolean execute() {\\n        // TODO: Implement thread-safe synchronization\\n        return false;\\n    }\\n}",
-                    "Python3": "import threading\\n\\nclass ProblemClass:\\n    def __init__(self):\\n        # TODO: Initialize synchronization primitives\\n        pass\\n\\n    def execute(self) -> bool:\\n        # TODO: Implement thread-safe synchronization\\n        return False",
-                    "C++": "#include <mutex>\\n#include <condition_variable>\\n\\nclass ProblemClass {\\n    // TODO: Synchronization primitives\\npublic:\\n    bool execute() {\\n        // TODO: Implement thread-safe synchronization\\n        return false;\\n    }\\n};"
+                    "Java": "import java.util.concurrent.locks.*;\\n\\npublic class DomainCoordinator {\\n    // TODO: Declare synchronization primitives (locks, conditions, atomics)\\n\\n    public DomainCoordinator(int capacity) {\\n        // TODO: Initialize synchronization state\\n    }\\n\\n    public boolean execute() {\\n        // TODO: Implement thread-safe synchronization\\n        return false;\\n    }\\n}",
+                    "Python3": "import threading\\n\\nclass DomainCoordinator:\\n    def __init__(self, capacity: int):\\n        # TODO: Initialize synchronization primitives\\n        pass\\n\\n    def execute(self) -> bool:\\n        # TODO: Implement thread-safe synchronization\\n        return False",
+                    "C++": "#include <mutex>\\n#include <condition_variable>\\n\\nclass DomainCoordinator {\\n    // TODO: Declare synchronization primitives\\npublic:\\n    DomainCoordinator(int capacity) {\\n        // TODO: Initialize synchronization state\\n    }\\n\\n    bool execute() {\\n        // TODO: Implement thread-safe synchronization\\n        return false;\\n    }\\n};",
+                    "TypeScript": "class DomainCoordinator {\\n    constructor(capacity: number) {\\n        // TODO: Initialize concurrency structures\\n    }\\n\\n    execute(): boolean {\\n        // TODO: Implement thread-safe synchronization\\n        return false;\\n    }\\n}",
+                    "JavaScript": "class DomainCoordinator {\\n    constructor(capacity) {\\n        // TODO: Initialize concurrency structures\\n    }\\n\\n    execute() {\\n        // TODO: Implement thread-safe synchronization\\n        return false;\\n    }\\n}"
                   },
                   "testHarnessCode": "Threads: 16 producers, 16 consumers\\nDeadlocks: 0\\nStatus: PASSED"
                 }
@@ -372,10 +375,11 @@ public class AiProblemGeneratorService {
             - Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", or "HARD").
             - Specify clear "invariants": [3-4 strict database storage constraints like "Log Sequence Number (LSN) strictly monotonically increasing", "All leaf pages must reside at identical depth", "Zero dirty frames unwritten before commit", "Compaction guarantees sorted non-overlapping runs"].
             - "category": e.g., "Indexing & Storage", "Durability & ACID", "Caching & In-Memory", "Transaction Isolation", "Storage Engines", "Query Engine".
-            - starterTemplates: MUST contain STARTER BOILERPLATE (scaffolding/stubs) for all 5 languages: "Java", "Python3", "C++", "TypeScript", and "JavaScript".
-              CRITICAL: DO NOT PROVIDE THE SOLUTION in starterTemplates!
-              Provide ONLY the class structure, member fields/declarations, and empty method stubs containing "// TODO: Implement..." and placeholder returns (e.g., return false;, return null;, return 0;, or pass).
-              The user must write the storage engine and algorithm logic themselves!
+            - starterTemplates: MUST contain well-structured, multi-line STARTER BOILERPLATE (scaffolding/stubs) for all 5 languages: "Java", "Python3", "C++", "TypeScript", and "JavaScript".
+              FORMATTING & DESIGN RULES:
+              * NEVER collapse a class, method, or function body onto a single line! Always format with explicit \n line breaks and 4-space indentation.
+              * Use a descriptive storage component class name matching the problem (never generic "ProblemClass" or "Solution").
+              * CRITICAL: DO NOT PROVIDE THE SOLUTION in starterTemplates! Provide ONLY the class structure, storage field declarations, constructor, empty method stubs containing "// TODO: Implement storage engine logic", and compiling placeholder return values (e.g., return false;, return null;, return 0;, return [];, or pass).
             - testHarnessCode: A comprehensive executable verification harness or simulation demonstrating storage correctness with explicit assertions (e.g., verifying monotonic LSN, crash recovery redo/undo, compaction tombstone purging, or operations run results).
 
             Exact JSON Schema:
@@ -392,9 +396,11 @@ public class AiProblemGeneratorService {
                     "Monotonic LSN guarantees zero data loss"
                   ],
                   "starterTemplates": {
-                    "Java": "public class ProblemClass {\\n    // TODO: Declare storage structures\\n\\n    public boolean execute() {\\n        // TODO: Implement storage engine logic\\n        return false;\\n    }\\n}",
-                    "Python3": "class ProblemClass:\\n    def __init__(self):\\n        # TODO: Initialize storage state\\n        pass\\n\\n    def execute(self) -> bool:\\n        # TODO: Implement storage engine logic\\n        return False",
-                    "C++": "#include <vector>\\n\\nclass ProblemClass {\\n    // TODO: Storage structures\\npublic:\\n    bool execute() {\\n        // TODO: Implement storage engine logic\\n        return false;\\n    }\\n};"
+                    "Java": "import java.util.*;\\n\\npublic class StorageEngine {\\n    // TODO: Declare storage structures\\n\\n    public StorageEngine(int capacity) {\\n        // TODO: Initialize storage state\\n    }\\n\\n    public boolean execute() {\\n        // TODO: Implement storage engine logic\\n        return false;\\n    }\\n}",
+                    "Python3": "class StorageEngine:\\n    def __init__(self, capacity: int):\\n        # TODO: Initialize storage state\\n        pass\\n\\n    def execute(self) -> bool:\\n        # TODO: Implement storage engine logic\\n        return False",
+                    "C++": "#include <vector>\\n#include <unordered_map>\\n\\nclass StorageEngine {\\n    // TODO: Declare storage structures\\npublic:\\n    StorageEngine(int capacity) {\\n        // TODO: Initialize storage state\\n    }\\n\\n    bool execute() {\\n        // TODO: Implement storage engine logic\\n        return false;\\n    }\\n};",
+                    "TypeScript": "class StorageEngine {\\n    constructor(capacity: number) {\\n        // TODO: Initialize storage state\\n    }\\n\\n    execute(): boolean {\\n        // TODO: Implement storage engine logic\\n        return false;\\n    }\\n}",
+                    "JavaScript": "class StorageEngine {\\n    constructor(capacity) {\\n        // TODO: Initialize storage state\\n    }\\n\\n    execute() {\\n        // TODO: Implement storage engine logic\\n        return false;\\n    }\\n}"
                   },
                   "testHarnessCode": "Operations: 10,000\\nInvariants: VERIFIED\\nStatus: PASSED"
                 }
@@ -453,7 +459,7 @@ public class AiProblemGeneratorService {
                   "Failure recovery & cascade prevention"
                 ]
               }
-            - "starterTemplates": Low-Level Design (LLD) code templates for "Java", "Python3", and "C++" implementing the core design interface or class.
+            - "starterTemplates": Well-structured, multi-line Low-Level Design (LLD) boilerplate for all 5 languages ("Java", "Python3", "C++", "TypeScript", and "JavaScript") defining the core component class, constructor, and key API method stubs with "// TODO:" guidance and compiling default return values. NEVER collapse a class or method onto a single line; always format with \n line breaks and 4-space indentation.
             
             Exact JSON Schema:
             {
@@ -473,9 +479,11 @@ public class AiProblemGeneratorService {
                     "Strict idempotency verification"
                   ],
                   "starterTemplates": {
-                    "Java": "public class SystemComponent {\\n    // TODO: Implement LLD component\\n}",
-                    "Python3": "class SystemComponent:\\n    pass",
-                    "C++": "class SystemComponent {};"
+                    "Java": "import java.util.*;\\n\\npublic class SystemComponent {\\n    // TODO: Declare component fields\\n\\n    public SystemComponent(int capacity) {\\n        // TODO: Initialize component state\\n    }\\n\\n    public boolean process(String requestId) {\\n        // TODO: Implement LLD component logic\\n        return false;\\n    }\\n}",
+                    "Python3": "class SystemComponent:\\n    def __init__(self, capacity: int):\\n        # TODO: Initialize component state\\n        pass\\n\\n    def process(self, request_id: str) -> bool:\\n        # TODO: Implement LLD component logic\\n        return False",
+                    "C++": "#include <string>\\n#include <unordered_map>\\n\\nclass SystemComponent {\\n    // TODO: Declare component fields\\npublic:\\n    SystemComponent(int capacity) {\\n        // TODO: Initialize component state\\n    }\\n\\n    bool process(const std::string& requestId) {\\n        // TODO: Implement LLD component logic\\n        return false;\\n    }\\n};",
+                    "TypeScript": "class SystemComponent {\\n    constructor(capacity: number) {\\n        // TODO: Initialize component state\\n    }\\n\\n    process(requestId: string): boolean {\\n        // TODO: Implement LLD component logic\\n        return false;\\n    }\\n}",
+                    "JavaScript": "class SystemComponent {\\n    constructor(capacity) {\\n        // TODO: Initialize component state\\n    }\\n\\n    process(requestId) {\\n        // TODO: Implement LLD component logic\\n        return false;\\n    }\\n}"
                   },
                   "testHarnessCode": "{\\"scale\\":\\"100K QPS\\",\\"defaultDau\\":10000000,\\"defaultReadsPerUser\\":20,\\"defaultWritesPerUser\\":2,\\"defaultPayloadKb\\":1.0,\\"retentionYears\\":3,\\"architectureNodes\\":[{\\"name\\":\\"API Gateway\\",\\"role\\":\\"Routing\\",\\"tech\\":\\"Envoy\\",\\"icon\\":\\"Server\\"}],\\"keyTradeoffs\\":[{\\"dimension\\":\\"Sync vs Async\\",\\"decision\\":\\"Async\\",\\"rationale\\":\\"Buffers burst\\"}],\\"interviewChecklist\\":[\\"Checklist 1\\"]}"
                 }
@@ -511,13 +519,17 @@ public class AiProblemGeneratorService {
             - DO NOT use raw LaTeX dollar signs ($ or $$). Instead, use clean code formatting (`d^k`, `log2(n)`, `*`, `-`) so it renders cleanly.
             - Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", or "HARD").
             - Provide Example 1 (and optionally Example 2) with Input, Output, and clear step-by-step Explanation.
-            - starterTemplates: MUST contain functional method signatures with IDENTICAL problem-specific method name (e.g. rob, twoSum, uniquePaths, maxProfit, or clean descriptive camelCase) and parameter types for ALL 5 languages.
-              IMPORTANT: Every template MUST contain a valid default return statement (e.g., return 0;, return false;, return {};, return null;, or pass in Python) so that the starter code compiles out-of-the-box.
-              * "Java": class Solution { public <ReturnType> <methodName>(<Params>) { return <defaultValue>; } }
-              * "Python3": class Solution:\n    def <methodName>(self, <params>) -> <ReturnType>:\n        pass
-              * "C++": #include <vector>\n#include <string>\n\nusing namespace std;\n\nclass Solution {\npublic:\n    <ReturnType> <methodName>(<Params>) {\n        return <defaultValue>;\n    }\n};
-              * "TypeScript": function <methodName>(<params>): <ReturnType> {\n    return <defaultValue>;\n};
-              * "JavaScript": var <methodName> = function(<params>) {\n    return <defaultValue>;\n};
+            - starterTemplates: MUST provide LeetCode-grade, multi-line starter templates for ALL 5 languages ("Java", "Python3", "C++", "TypeScript", "JavaScript") using the SAME descriptive, problem-specific camelCase <methodName> (e.g., minMaxPairBalance, computeOptimalCut, twoSum — NEVER generic "solve") and matching parameter names across languages.
+              STRICT FORMATTING & COMPILATION RULES:
+              1. NEVER output single-line templates (never "class Solution { public int f() { return 0; } }"). Every template MUST use explicit \n line breaks and consistent 4-space indentation matching standard IDE formatting.
+              2. Include "// Write your solution here" (or "# Write your solution here" in Python3) and JSDoc @param/@return annotations for JavaScript.
+              3. Every template MUST include a valid compiling default return statement (e.g., return 0;, return 0L;, return false;, return new ArrayList<>();, return {};, return "";, or return 0 / pass in Python) so starter code compiles out-of-the-box.
+              4. Language structure:
+                 * "Java": class Solution with 4-space indented public <ReturnType> <methodName>(<Params>)
+                 * "Python3": class Solution with 4-space indented def <methodName>(self, <params>) -> <ReturnType>
+                 * "C++": #include headers, blank line, using namespace std;, blank line, class Solution with public: at column 0 and 4-space indented method
+                 * "TypeScript": function <methodName>(<params>): <ReturnType> with 4-space indented body
+                 * "JavaScript": JSDoc comment followed by var <methodName> = function(<params>) with 4-space indented body
             - testCases: MUST contain 3 to 4 concrete, valid test cases formatted as:
               * "input": string like "param1 = val1, param2 = val2"
               * "expectedOutput": exact expected result string like "2", "true", or "[\"a\",\"b\"]"
@@ -534,11 +546,11 @@ public class AiProblemGeneratorService {
                   "constraints": ["1 <= n <= 10^4"],
                   "tags": ["Topic1", "Topic2"],
                   "starterTemplates": {
-                    "Java": "class Solution {\\n    public int solve(int n, int[][] edges) {\\n        \\n    }\\n}",
-                    "Python3": "class Solution:\\n    def solve(self, n: int, edges: List[List[int]]) -> int:\\n        pass",
-                    "C++": "#include <vector>\\n\\nusing namespace std;\\n\\nclass Solution {\\npublic:\\n    int solve(int n, vector<vector<int>>& edges) {\\n        \\n    }\\n};",
-                    "TypeScript": "function solve(n: number, edges: number[][]): number {\\n\\n};",
-                    "JavaScript": "var solve = function(n, edges) {\\n\\n};"
+                    "Java": "class Solution {\\n    public int minMaxBalance(int[] nums, int target) {\\n        // Write your solution here\\n        return 0;\\n    }\\n}",
+                    "Python3": "class Solution:\\n    def minMaxBalance(self, nums: List[int], target: int) -> int:\\n        # Write your solution here\\n        return 0",
+                    "C++": "#include <vector>\\n\\nusing namespace std;\\n\\nclass Solution {\\npublic:\\n    int minMaxBalance(vector<int>& nums, int target) {\\n        // Write your solution here\\n        return 0;\\n    }\\n};",
+                    "TypeScript": "function minMaxBalance(nums: number[], target: number): number {\\n    // Write your solution here\\n    return 0;\\n};",
+                    "JavaScript": "/**\\n * @param {number[]} nums\\n * @param {number} target\\n * @return {number}\\n */\\nvar minMaxBalance = function(nums, target) {\\n    // Write your solution here\\n    return 0;\\n};"
                   },
                   "testCases": [
                     {
@@ -689,27 +701,22 @@ public class AiProblemGeneratorService {
             }
             p.setTags(tags);
 
-            Map<String, String> templates = new HashMap<>();
+            Map<String, String> templates = new LinkedHashMap<>();
             if (pNode.has("starterTemplates") && pNode.get("starterTemplates").isObject()) {
                 JsonNode tNode = pNode.get("starterTemplates");
-                tNode.fieldNames().forEachRemaining(lang -> templates.put(lang, tNode.get(lang).asText()));
+                tNode.fieldNames().forEachRemaining(lang -> {
+                    String code = tNode.get(lang).asText("");
+                    if (!code.isBlank()) {
+                        templates.put(lang, code);
+                    }
+                });
             }
             if (templates.isEmpty()) {
-                String clsName = sanitizeClassName(p.getTitle());
-                if (trackType == TrackType.SYSTEMS) {
-                    templates.put("Java", "public class " + clsName + " {\n    // TODO: Implement thread-safe synchronization\n}");
-                    templates.put("Python3", "import threading\n\nclass " + clsName + ":\n    pass");
-                    templates.put("C++", "#include <mutex>\n#include <condition_variable>\n\nclass " + clsName + " {\n};");
-                } else if (trackType == TrackType.DATABASE) {
-                    templates.put("Java", "public class " + clsName + " {\n    // TODO: Implement storage engine logic\n}");
-                    templates.put("Python3", "class " + clsName + ":\n    pass");
-                    templates.put("C++", "#include <vector>\n\nclass " + clsName + " {\n};");
-                } else {
-                    templates.put("Java", "class Solution {\n    public int solve() {\n        \n    }\n}");
-                    templates.put("Python3", "class Solution:\n    def solve(self):\n        pass");
-                }
+                populateTrackFallbackTemplates(templates, trackType, sanitizeClassName(p.getTitle()));
             }
+            CodeTemplateFormatter.normalizeMap(templates);
             ensureAllStarterTemplates(templates);
+            CodeTemplateFormatter.normalizeTemplates(templates, trackType, p.getTitle());
             p.setStarterTemplates(templates);
 
             Problem saved = problemService.createProblem(p);
@@ -3231,54 +3238,80 @@ public class AiProblemGeneratorService {
 
     public static String mapJavaTypeToCpp(String jType, boolean isParam) {
         if (jType == null) return "int";
-        switch (jType) {
-            case "int": return "int";
-            case "long": return "long long";
-            case "double": return "double";
-            case "float": return "float";
-            case "boolean": return "bool";
-            case "void": return "void";
-            case "String": return isParam ? "string&" : "string";
-            case "char": return "char";
-            case "char[]": return isParam ? "vector<char>&" : "vector<char>";
-            case "int[]": return isParam ? "vector<int>&" : "vector<int>";
-            case "int[][]": return isParam ? "vector<vector<int>>&" : "vector<vector<int>>";
-            case "String[]": return isParam ? "vector<string>&" : "vector<string>";
-            case "List<Integer>": return isParam ? "vector<int>&" : "vector<int>";
-            case "List<String>": return isParam ? "vector<string>&" : "vector<string>";
-            case "ListNode": return "ListNode*";
-            case "TreeNode": return "TreeNode*";
-            default: return isParam && !jType.contains("*") ? jType + "&" : jType;
-        }
+        return switch (jType) {
+            case "int" -> "int";
+            case "long" -> "long long";
+            case "double" -> "double";
+            case "float" -> "float";
+            case "boolean" -> "bool";
+            case "void" -> "void";
+            case "String" -> isParam ? "string&" : "string";
+            case "char" -> "char";
+            case "char[]" -> isParam ? "vector<char>&" : "vector<char>";
+            case "int[]" -> isParam ? "vector<int>&" : "vector<int>";
+            case "int[][]" -> isParam ? "vector<vector<int>>&" : "vector<vector<int>>";
+            case "long[]" -> isParam ? "vector<long long>&" : "vector<long long>";
+            case "long[][]" -> isParam ? "vector<vector<long long>>&" : "vector<vector<long long>>";
+            case "double[]" -> isParam ? "vector<double>&" : "vector<double>";
+            case "boolean[]" -> isParam ? "vector<bool>&" : "vector<bool>";
+            case "String[]" -> isParam ? "vector<string>&" : "vector<string>";
+            case "List<Integer>" -> isParam ? "vector<int>&" : "vector<int>";
+            case "List<List<Integer>>" -> isParam ? "vector<vector<int>>&" : "vector<vector<int>>";
+            case "List<String>" -> isParam ? "vector<string>&" : "vector<string>";
+            case "ListNode" -> "ListNode*";
+            case "TreeNode" -> "TreeNode*";
+            default -> isParam && !jType.contains("*") ? jType + "&" : jType;
+        };
     }
 
     public static String mapJavaTypeToTs(String jType) {
         if (jType == null) return "any";
-        switch (jType) {
-            case "int":
-            case "long":
-            case "double":
-            case "float": return "number";
-            case "boolean": return "boolean";
-            case "void": return "void";
-            case "String":
-            case "char": return "string";
-            case "char[]":
-            case "String[]": return "string[]";
-            case "int[]": return "number[]";
-            case "int[][]": return "number[][]";
-            case "List<Integer>": return "number[]";
-            case "List<String>": return "string[]";
-            case "ListNode": return "ListNode | null";
-            case "TreeNode": return "TreeNode | null";
-            default: return "any";
-        }
+        return switch (jType) {
+            case "int", "long", "double", "float" -> "number";
+            case "boolean" -> "boolean";
+            case "void" -> "void";
+            case "String", "char" -> "string";
+            case "char[]", "String[]" -> "string[]";
+            case "int[]", "long[]", "double[]" -> "number[]";
+            case "int[][]", "long[][]" -> "number[][]";
+            case "boolean[]" -> "boolean[]";
+            case "List<Integer>" -> "number[]";
+            case "List<List<Integer>>" -> "number[][]";
+            case "List<String>" -> "string[]";
+            case "ListNode" -> "ListNode | null";
+            case "TreeNode" -> "TreeNode | null";
+            default -> "any";
+        };
+    }
+
+    public static String mapJavaTypeToPy(String jType) {
+        if (jType == null) return "Any";
+        return switch (jType) {
+            case "int", "long" -> "int";
+            case "double", "float" -> "float";
+            case "boolean" -> "bool";
+            case "void" -> "None";
+            case "String", "char" -> "str";
+            case "char[]", "String[]" -> "List[str]";
+            case "int[]", "long[]" -> "List[int]";
+            case "int[][]", "long[][]" -> "List[List[int]]";
+            case "double[]" -> "List[float]";
+            case "boolean[]" -> "List[bool]";
+            case "List<Integer>" -> "List[int]";
+            case "List<List<Integer>>" -> "List[List[int]]";
+            case "List<String>" -> "List[str]";
+            case "ListNode" -> "Optional[ListNode]";
+            case "TreeNode" -> "Optional[TreeNode]";
+            default -> "Any";
+        };
     }
 
     public static String getCppDefaultReturn(String cppRet) {
         if (cppRet == null) return "return 0;";
         if (cppRet.equals("void")) return "return;";
         if (cppRet.equals("bool")) return "return false;";
+        if (cppRet.equals("double") || cppRet.equals("float")) return "return 0.0;";
+        if (cppRet.equals("long long")) return "return 0LL;";
         if (cppRet.equals("string")) return "return \"\";";
         if (cppRet.contains("vector")) return "return {};";
         if (cppRet.contains("*")) return "return nullptr;";
@@ -3304,9 +3337,21 @@ public class AiProblemGeneratorService {
         return "return 0;";
     }
 
+    public static String getPyDefaultReturn(String pyRet) {
+        if (pyRet == null || pyRet.equals("None")) return "pass";
+        if (pyRet.equals("bool")) return "return False";
+        if (pyRet.equals("float")) return "return 0.0";
+        if (pyRet.equals("str")) return "return \"\"";
+        if (pyRet.startsWith("List[")) return "return []";
+        if (pyRet.startsWith("Optional[")) return "return None";
+        return "return 0";
+    }
+
     public static String getJavaDefaultReturn(String jType) {
         if (jType == null || jType.equals("void")) return "return;";
         if (jType.equals("boolean")) return "return false;";
+        if (jType.equals("long")) return "return 0L;";
+        if (jType.equals("double") || jType.equals("float")) return "return 0.0;";
         if (jType.equals("String")) return "return \"\";";
         if (jType.contains("[]")) {
             String base = jType.replace("[]", "");
@@ -3323,6 +3368,19 @@ public class AiProblemGeneratorService {
     public static boolean isGenericDummy(String tmpl) {
         if (tmpl == null || tmpl.isBlank()) return true;
         return tmpl.contains("int solve()") && tmpl.contains("return 0;");
+    }
+
+    public static String generatePythonTemplate(ParsedMethod pm) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("class Solution:\n    def ").append(pm.methodName).append("(self");
+        for (String[] param : pm.params) {
+            sb.append(", ").append(param[1]).append(": ").append(mapJavaTypeToPy(param[0]));
+        }
+        String pyRet = mapJavaTypeToPy(pm.returnType);
+        sb.append(") -> ").append(pyRet).append(":\n");
+        sb.append("        # Write your solution here\n");
+        sb.append("        ").append(getPyDefaultReturn(pyRet));
+        return sb.toString();
     }
 
     public static String generateCppTemplate(ParsedMethod pm) {
@@ -3362,6 +3420,12 @@ public class AiProblemGeneratorService {
 
     public static String generateJsTemplate(ParsedMethod pm) {
         StringBuilder sb = new StringBuilder();
+        sb.append("/**\n");
+        for (String[] param : pm.params) {
+            sb.append(" * @param {").append(mapJavaTypeToTs(param[0])).append("} ").append(param[1]).append("\n");
+        }
+        sb.append(" * @return {").append(mapJavaTypeToTs(pm.returnType)).append("}\n");
+        sb.append(" */\n");
         sb.append("var ").append(pm.methodName).append(" = function(");
         for (int i = 0; i < pm.params.size(); i++) {
             sb.append(pm.params.get(i)[1]);
@@ -3650,14 +3714,144 @@ public class AiProblemGeneratorService {
         return sb.toString();
     }
 
+    private static void populateTrackFallbackTemplates(Map<String, String> templates, TrackType trackType, String clsName) {
+        if (trackType == TrackType.SYSTEMS || trackType == TrackType.DATABASE || trackType == TrackType.SYS_DESIGN) {
+            String todo = switch (trackType) {
+                case SYSTEMS -> "// TODO: Implement thread-safe synchronization";
+                case DATABASE -> "// TODO: Implement storage engine logic";
+                default -> "// TODO: Implement LLD component logic";
+            };
+            String pyTodo = todo.replaceFirst("^//", "#");
+            templates.put("Java", "public class " + clsName + " {\n    public " + clsName + "() {\n        " + todo + "\n    }\n\n    public boolean execute() {\n        " + todo + "\n        return false;\n    }\n}");
+            templates.put("Python3", (trackType == TrackType.SYSTEMS ? "import threading\n\n" : "")
+                    + "class " + clsName + ":\n    def __init__(self):\n        " + pyTodo + "\n        pass\n\n    def execute(self) -> bool:\n        " + pyTodo + "\n        return False");
+            templates.put("C++", (trackType == TrackType.SYSTEMS ? "#include <mutex>\n#include <condition_variable>\n\n" : "#include <vector>\n\n")
+                    + "class " + clsName + " {\npublic:\n    " + clsName + "() {\n        " + todo + "\n    }\n\n    bool execute() {\n        " + todo + "\n        return false;\n    }\n};");
+            templates.put("TypeScript", "class " + clsName + " {\n    constructor() {\n        " + todo + "\n    }\n\n    execute(): boolean {\n        " + todo + "\n        return false;\n    }\n}");
+            templates.put("JavaScript", "class " + clsName + " {\n    constructor() {\n        " + todo + "\n    }\n\n    execute() {\n        " + todo + "\n        return false;\n    }\n}");
+            return;
+        }
+        templates.put("Java", "class Solution {\n    public int computeResult() {\n        // Write your solution here\n        return 0;\n    }\n}");
+        templates.put("Python3", "class Solution:\n    def computeResult(self) -> int:\n        # Write your solution here\n        return 0");
+    }
+
+    private static String fillEmptyMethodBody(String code, String bodyIndent, String closingIndent, String defRet) {
+        String replacement = Matcher.quoteReplacement(
+                "{\n" + bodyIndent + "// Write your solution here\n" + bodyIndent + defRet + "\n" + closingIndent + "}");
+        return code.replaceAll("(?s)\\{\\s*\\}", replacement);
+    }
+
+    private static String convertJavaClassToPython(String javaCode) {
+        if (javaCode == null || !javaCode.contains("class ")) return null;
+        Matcher mCls = Pattern.compile("(?:public\\s+)?class\\s+([A-Za-z0-9_]+)").matcher(javaCode);
+        if (!mCls.find()) return null;
+        String clsName = mCls.group(1);
+        if ("Solution".equals(clsName)) return null;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("class ").append(clsName).append(":\n");
+
+        Matcher mCtor = Pattern.compile("public\\s+" + Pattern.quote(clsName) + "\\s*\\(([^)]*)\\)").matcher(javaCode);
+        List<String> ctorParams = new ArrayList<>();
+        if (mCtor.find() && !mCtor.group(1).trim().isEmpty()) {
+            for (String part : mCtor.group(1).split(",")) {
+                String[] words = part.trim().split("\\s+");
+                if (words.length >= 2) {
+                    ctorParams.add(words[words.length - 1] + ": " + mapJavaTypeToPy(words[0]));
+                }
+            }
+        }
+        sb.append("    def __init__(self").append(ctorParams.isEmpty() ? "" : ", " + String.join(", ", ctorParams)).append("):\n");
+        sb.append("        # TODO: Initialize state\n");
+        sb.append("        pass\n");
+
+        Matcher mM = Pattern.compile("public\\s+(?:static\\s+)?([\\w<>\\[\\]]+)\\s+([a-zA-Z0-9_]+)\\s*\\(([^)]*)\\)").matcher(javaCode);
+        while (mM.find()) {
+            String retType = mM.group(1);
+            String methodName = mM.group(2);
+            if (methodName.equals(clsName)) continue;
+            List<String> pList = new ArrayList<>();
+            String rawParams = mM.group(3).trim();
+            if (!rawParams.isEmpty()) {
+                for (String part : rawParams.split(",")) {
+                    String[] words = part.trim().split("\\s+");
+                    if (words.length >= 2) {
+                        pList.add(words[words.length - 1] + ": " + mapJavaTypeToPy(words[0]));
+                    }
+                }
+            }
+            String pyRet = mapJavaTypeToPy(retType);
+            sb.append("\n    def ").append(methodName).append("(self")
+                    .append(pList.isEmpty() ? "" : ", " + String.join(", ", pList))
+                    .append(") -> ").append(pyRet).append(":\n");
+            sb.append("        # TODO: Implement ").append(methodName).append("\n");
+            sb.append("        ").append(getPyDefaultReturn(pyRet)).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private static String convertJavaClassToCpp(String javaCode) {
+        if (javaCode == null || !javaCode.contains("class ")) return null;
+        Matcher mCls = Pattern.compile("(?:public\\s+)?class\\s+([A-Za-z0-9_]+)").matcher(javaCode);
+        if (!mCls.find()) return null;
+        String clsName = mCls.group(1);
+        if ("Solution".equals(clsName)) return null;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("#include <vector>\n#include <string>\n#include <unordered_map>\n\nusing namespace std;\n\n");
+        sb.append("class ").append(clsName).append(" {\npublic:\n");
+
+        Matcher mCtor = Pattern.compile("public\\s+" + Pattern.quote(clsName) + "\\s*\\(([^)]*)\\)").matcher(javaCode);
+        List<String> ctorParams = new ArrayList<>();
+        if (mCtor.find() && !mCtor.group(1).trim().isEmpty()) {
+            for (String part : mCtor.group(1).split(",")) {
+                String[] words = part.trim().split("\\s+");
+                if (words.length >= 2) {
+                    ctorParams.add(mapJavaTypeToCpp(words[0], true) + " " + words[words.length - 1]);
+                }
+            }
+        }
+        sb.append("    ").append(clsName).append("(").append(String.join(", ", ctorParams)).append(") {\n");
+        sb.append("        // TODO: Initialize state\n");
+        sb.append("    }\n");
+
+        Matcher mM = Pattern.compile("public\\s+(?:static\\s+)?([\\w<>\\[\\]]+)\\s+([a-zA-Z0-9_]+)\\s*\\(([^)]*)\\)").matcher(javaCode);
+        while (mM.find()) {
+            String retType = mM.group(1);
+            String methodName = mM.group(2);
+            if (methodName.equals(clsName)) continue;
+            List<String> pList = new ArrayList<>();
+            String rawParams = mM.group(3).trim();
+            if (!rawParams.isEmpty()) {
+                for (String part : rawParams.split(",")) {
+                    String[] words = part.trim().split("\\s+");
+                    if (words.length >= 2) {
+                        pList.add(mapJavaTypeToCpp(words[0], true) + " " + words[words.length - 1]);
+                    }
+                }
+            }
+            String cppRet = mapJavaTypeToCpp(retType, false);
+            sb.append("\n    ").append(cppRet).append(" ").append(methodName)
+                    .append("(").append(String.join(", ", pList)).append(") {\n");
+            sb.append("        // TODO: Implement ").append(methodName).append("\n");
+            sb.append("        ").append(getCppDefaultReturn(cppRet)).append("\n");
+            sb.append("    }\n");
+        }
+        sb.append("};");
+        return sb.toString();
+    }
+
     public static void ensureAllStarterTemplates(Map<String, String> templates) {
         if (templates == null) return;
 
+        CodeTemplateFormatter.normalizeMap(templates);
+
         String javaTmpl = templates.get("Java");
         String jsTmpl = templates.get("JavaScript");
+        boolean isDesignClass = javaTmpl != null && javaTmpl.contains("class ") && !javaTmpl.contains("class Solution");
 
-        // If Java defines an engine / concurrency class (and not generic Solution), ensure ES6 class templates
-        if (javaTmpl != null && javaTmpl.contains("class ") && !javaTmpl.contains("class Solution")) {
+        // If Java defines an engine / concurrency class (and not generic Solution), ensure 5-language class templates
+        if (isDesignClass) {
             boolean jsNeedsUpgrade = jsTmpl == null || isGenericDummy(jsTmpl) || !jsTmpl.contains("class ") || jsTmpl.contains("storage structures");
             if (jsNeedsUpgrade) {
                 String classJs = convertJavaClassToJs(javaTmpl);
@@ -3674,21 +3868,44 @@ public class AiProblemGeneratorService {
                     templates.put("TypeScript", classTs);
                 }
             }
+            String cppTmpl = templates.get("C++");
+            if (cppTmpl == null || isGenericDummy(cppTmpl)) {
+                String classCpp = convertJavaClassToCpp(javaTmpl);
+                if (classCpp != null) {
+                    templates.put("C++", classCpp);
+                }
+            }
+            String pyTmpl = templates.get("Python3");
+            if (pyTmpl == null || isGenericDummy(pyTmpl)) {
+                String classPy = convertJavaClassToPython(javaTmpl);
+                if (classPy != null) {
+                    templates.put("Python3", classPy);
+                }
+            }
+            CodeTemplateFormatter.normalizeMap(templates);
+            return;
         }
 
         ParsedMethod parsed = parseJavaMethod(javaTmpl);
 
         // Ensure Java has a valid default return statement if empty
         if (javaTmpl != null && parsed != null && !javaTmpl.contains("return ") && !"void".equalsIgnoreCase(parsed.returnType)) {
-            String defRet = getJavaDefaultReturn(parsed.returnType);
-            String fixedJava = javaTmpl.replaceAll("(?s)\\{\\s*\\}", "{\\n        // Write your solution here\\n        " + defRet + "\\n    }");
+            String fixedJava = fillEmptyMethodBody(javaTmpl, "        ", "    ", getJavaDefaultReturn(parsed.returnType));
             if (!fixedJava.equals(javaTmpl)) {
                 templates.put("Java", fixedJava);
                 javaTmpl = fixedJava;
             }
         }
 
-        // 1. Ensure C++
+        // 1. Ensure Python3
+        String pyTmpl = templates.get("Python3");
+        if (pyTmpl == null || pyTmpl.isBlank() || (isGenericDummy(pyTmpl) && parsed != null)) {
+            if (parsed != null) {
+                templates.put("Python3", generatePythonTemplate(parsed));
+            }
+        }
+
+        // 2. Ensure C++
         String cppTmpl = templates.get("C++");
         if (cppTmpl == null || isGenericDummy(cppTmpl)) {
             if (parsed != null) {
@@ -3698,14 +3915,13 @@ public class AiProblemGeneratorService {
             }
         } else if (parsed != null && !cppTmpl.contains("return ") && !"void".equalsIgnoreCase(parsed.returnType)) {
             String cppRet = mapJavaTypeToCpp(parsed.returnType, false);
-            String defRet = getCppDefaultReturn(cppRet);
-            String fixedCpp = cppTmpl.replaceAll("(?s)\\{\\s*\\}", "{\\n        // Write your solution here\\n        " + defRet + "\\n    }");
+            String fixedCpp = fillEmptyMethodBody(cppTmpl, "        ", "    ", getCppDefaultReturn(cppRet));
             if (!fixedCpp.equals(cppTmpl)) {
                 templates.put("C++", fixedCpp);
             }
         }
 
-        // 2. Ensure TypeScript
+        // 3. Ensure TypeScript
         String tsTmpl = templates.get("TypeScript");
         if (tsTmpl == null || isGenericDummy(tsTmpl)) {
             if (parsed != null) {
@@ -3715,14 +3931,13 @@ public class AiProblemGeneratorService {
             }
         } else if (parsed != null && !tsTmpl.contains("return ") && !"void".equalsIgnoreCase(parsed.returnType)) {
             String tsRet = mapJavaTypeToTs(parsed.returnType);
-            String defRet = getTsDefaultReturn(tsRet);
-            String fixedTs = tsTmpl.replaceAll("(?s)\\{\\s*\\}", "{\\n    // Write your solution here\\n    " + defRet + "\\n}");
+            String fixedTs = fillEmptyMethodBody(tsTmpl, "    ", "", getTsDefaultReturn(tsRet));
             if (!fixedTs.equals(tsTmpl)) {
                 templates.put("TypeScript", fixedTs);
             }
         }
 
-        // 3. Ensure JavaScript
+        // 4. Ensure JavaScript
         if (jsTmpl == null || isGenericDummy(jsTmpl)) {
             if (parsed != null) {
                 templates.put("JavaScript", generateJsTemplate(parsed));
@@ -3730,12 +3945,13 @@ public class AiProblemGeneratorService {
                 templates.put("JavaScript", generateJsFromTs(templates.get("TypeScript")));
             }
         } else if (parsed != null && !jsTmpl.contains("return ") && !"void".equalsIgnoreCase(parsed.returnType)) {
-            String defRet = getJsDefaultReturn(parsed.returnType);
-            String fixedJs = jsTmpl.replaceAll("(?s)\\{\\s*\\}", "{\\n    // Write your solution here\\n    " + defRet + "\\n}");
+            String fixedJs = fillEmptyMethodBody(jsTmpl, "    ", "", getJsDefaultReturn(parsed.returnType));
             if (!fixedJs.equals(jsTmpl)) {
                 templates.put("JavaScript", fixedJs);
             }
         }
+
+        CodeTemplateFormatter.normalizeMap(templates);
     }
 
     /**
@@ -3814,8 +4030,9 @@ public class AiProblemGeneratorService {
             if (problem.getStarterTemplates().containsKey("Java")) {
                 sb.append("Java:\n```java\n").append(problem.getStarterTemplates().get("Java")).append("\n```\n");
             }
-            if (problem.getStarterTemplates().containsKey("Python")) {
-                sb.append("Python:\n```python\n").append(problem.getStarterTemplates().get("Python")).append("\n```\n");
+            String pyTemplate = problem.getStarterTemplates().getOrDefault("Python3", problem.getStarterTemplates().get("Python"));
+            if (pyTemplate != null) {
+                sb.append("Python3:\n```python\n").append(pyTemplate).append("\n```\n");
             }
             sb.append("\n");
         }

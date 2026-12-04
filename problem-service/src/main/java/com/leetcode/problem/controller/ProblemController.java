@@ -153,7 +153,7 @@ public class ProblemController {
     @GetMapping("/{id}/draft")
     public ResponseEntity<CodeDraftDto> getDraft(
             @PathVariable String id,
-            @RequestParam(required = false, defaultValue = "Java") String language) {
+            @RequestParam(required = false) String language) {
         return codeDraftService.getDraft(id, language)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.noContent().build());
