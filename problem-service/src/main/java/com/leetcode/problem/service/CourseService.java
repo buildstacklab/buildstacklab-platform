@@ -26,7 +26,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -71,17 +73,7 @@ public class CourseService {
         } else {
             courses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(null);
         }
-        for (Course c : courses) {
-            List<CourseDocument> docs = courseDocumentRepository.findByCourseIdOrderByUploadedAtDesc(c.getId());
-            c.setDocumentCount(docs.size());
-            int docProblemCount = 0;
-            for (CourseDocument doc : docs) {
-                if (doc.getProblemIds() != null) {
-                    docProblemCount += doc.getProblemIds().size();
-                }
-            }
-            c.setProblemCount(Math.max(docProblemCount, problemRepository.findByCourseId(c.getId()).size()));
-        }
+        enrichCourseCounts(courses);
         return courses;
     }
 
@@ -89,24 +81,19 @@ public class CourseService {
     public Course getCourseById(String id) {
         Course course = courseRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Course not found with id: " + id));
-        List<CourseDocument> docs = courseDocumentRepository.findByCourseIdOrderByUploadedAtDesc(course.getId());
-        course.setDocumentCount(docs.size());
-        int docProblemCount = 0;
-        for (CourseDocument doc : docs) {
-            if (doc.getProblemIds() != null) {
-                docProblemCount += doc.getProblemIds().size();
-            }
-        }
-        course.setProblemCount(Math.max(docProblemCount, problemRepository.findByCourseId(course.getId()).size()));
+        enrichCourseCounts(List.of(course));
         return course;
     }
 
     public Course createCourse(Course course) {
-        if (course.getTitle() == null || course.getTitle().isBlank()) {
-            throw new IllegalArgumentException("Course title cannot be empty");
+        if (course == null) {
+            throw new IllegalArgumentException("Course payload cannot be empty");
         }
+        String normalizedTitle = normalizeTitle(course.getTitle());
+        course.setTitle(normalizedTitle);
+        course.setPlatform(normalizePlatform(course.getPlatform()));
         if (course.getId() == null || course.getId().isBlank()) {
-            String slug = course.getTitle().toLowerCase().trim()
+            String slug = normalizedTitle.toLowerCase()
                     .replaceAll("[^a-z0-9]+", "-")
                     .replaceAll("^-|-$", "");
             String uniqueSuffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
@@ -123,6 +110,82 @@ public class CourseService {
             }
         }
         return courseRepository.save(course);
+    }
+
+    public Course updateCourse(String id, Course updates) {
+        if (updates == null) {
+            throw new IllegalArgumentException("Course update payload cannot be empty");
+        }
+        Course existing = courseRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Course not found with id: " + id));
+        String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
+        if (existing.getUserId() != null
+                && (!com.leetcode.problem.security.SecurityUtils.isAuthenticated()
+                || !existing.getUserId().equals(currentUserId))) {
+            throw new NoSuchElementException("Course not found with id: " + id);
+        }
+
+        if (updates.getTitle() != null) {
+            existing.setTitle(normalizeTitle(updates.getTitle()));
+        }
+        if (updates.getPlatform() != null) {
+            existing.setPlatform(normalizePlatform(updates.getPlatform()));
+        }
+        if (updates.getDescription() != null) {
+            existing.setDescription(updates.getDescription().trim());
+        }
+
+        Course saved = courseRepository.save(existing);
+        enrichCourseCounts(List.of(saved));
+        return saved;
+    }
+
+    private String normalizeTitle(String title) {
+        if (title == null || title.isBlank()) {
+            throw new IllegalArgumentException("Course title cannot be empty");
+        }
+        String trimmed = title.trim();
+        if (trimmed.length() > 255) {
+            throw new IllegalArgumentException("Course title cannot exceed 255 characters");
+        }
+        return trimmed;
+    }
+
+    private String normalizePlatform(String platform) {
+        if (platform == null || platform.isBlank()) {
+            return "BuildStackLab";
+        }
+        String trimmed = platform.trim();
+        if (trimmed.length() > 64) {
+            throw new IllegalArgumentException("Platform / University name cannot exceed 64 characters");
+        }
+        return trimmed;
+    }
+
+    private void enrichCourseCounts(List<Course> courses) {
+        if (courses == null || courses.isEmpty()) {
+            return;
+        }
+        List<String> courseIds = courses.stream().map(Course::getId).toList();
+        Map<String, Integer> docCounts = toCountMap(courseDocumentRepository.countDocumentsByCourseIds(courseIds));
+        Map<String, Integer> docProbCounts = toCountMap(courseDocumentRepository.countDocProblemIdsByCourseIds(courseIds));
+        Map<String, Integer> directProbCounts = toCountMap(problemRepository.countProblemsByCourseIds(courseIds));
+
+        for (Course course : courses) {
+            String cid = course.getId();
+            course.setDocumentCount(docCounts.getOrDefault(cid, 0));
+            course.setProblemCount(Math.max(docProbCounts.getOrDefault(cid, 0), directProbCounts.getOrDefault(cid, 0)));
+        }
+    }
+
+    private Map<String, Integer> toCountMap(List<Object[]> rows) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (Object[] row : rows) {
+            if (row[0] != null && row[1] != null) {
+                counts.put(row[0].toString(), ((Number) row[1]).intValue());
+            }
+        }
+        return counts;
     }
 
     @Transactional

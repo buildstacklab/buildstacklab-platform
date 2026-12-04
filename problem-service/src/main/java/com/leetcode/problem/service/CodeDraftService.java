@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,6 +22,10 @@ public class CodeDraftService {
 
     public CodeDraftService(CodeDraftRepository codeDraftRepository) {
         this.codeDraftRepository = codeDraftRepository;
+    }
+
+    private static CodeDraftDto toDto(CodeDraft d) {
+        return new CodeDraftDto(d.getProblemId(), d.getLanguage(), d.getCode(), d.getUpdatedAt());
     }
 
     public CodeDraftDto saveDraft(String problemId, CodeDraftRequest request) {
@@ -59,7 +64,7 @@ public class CodeDraftService {
             );
         }
         CodeDraft saved = codeDraftRepository.saveAndFlush(draft);
-        return new CodeDraftDto(saved.getProblemId(), saved.getLanguage(), saved.getCode(), saved.getUpdatedAt());
+        return toDto(saved);
     }
 
     @Transactional(readOnly = true)
@@ -68,9 +73,14 @@ public class CodeDraftService {
             return Optional.empty();
         }
         String userId = SecurityUtils.getCurrentUserId();
-        String lang = language != null && !language.isBlank() ? language.trim() : "Java";
-        return codeDraftRepository.findByUserIdAndProblemIdAndLanguage(userId, problemId, lang)
-                .map(d -> new CodeDraftDto(d.getProblemId(), d.getLanguage(), d.getCode(), d.getUpdatedAt()));
+        if (language != null && !language.isBlank()) {
+            return codeDraftRepository.findByUserIdAndProblemIdAndLanguage(userId, problemId, language.trim())
+                    .map(CodeDraftService::toDto);
+        }
+        return codeDraftRepository.findByUserIdAndProblemId(userId, problemId).stream()
+                .filter(d -> d.getCode() != null && !d.getCode().isBlank())
+                .max(Comparator.comparing(CodeDraft::getUpdatedAt, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .map(CodeDraftService::toDto);
     }
 
     public void deleteDraft(String problemId, String language) {

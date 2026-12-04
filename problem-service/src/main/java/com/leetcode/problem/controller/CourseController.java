@@ -51,6 +51,13 @@ public class CourseController {
         return ResponseEntity.ok(courseService.getCourseById(id));
     }
 
+    @RequestMapping(value = "/{id}", method = {RequestMethod.PUT, RequestMethod.PATCH})
+    public ResponseEntity<Course> updateCourse(
+            @PathVariable String id,
+            @RequestBody Course course) {
+        return ResponseEntity.ok(courseService.updateCourse(id, course));
+    }
+
     @GetMapping("/{id}/problems")
     public ResponseEntity<List<Problem>> getCourseProblems(
             @PathVariable String id,

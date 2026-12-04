@@ -251,6 +251,11 @@ public class ProblemService {
             } catch (Exception ignored) {
             }
         }
+        if (CodeTemplateFormatter.needsFormatting(problem.getStarterTemplates())) {
+            problem.setStarterTemplates(
+                    CodeTemplateFormatter.normalizeMap(new LinkedHashMap<>(problem.getStarterTemplates()))
+            );
+        }
     }
 
     public String regenerateGameIntuition(String problemId) {
@@ -282,12 +287,17 @@ public class ProblemService {
             problem.setTrack(TrackType.ALGORITHMS);
         }
         if (problem.getStarterTemplates() == null || problem.getStarterTemplates().isEmpty()) {
-            Map<String, String> defaultTemplates = new HashMap<>();
-            defaultTemplates.put("Java", "class Solution {\n    public void solve() {\n        \n    }\n}");
-            defaultTemplates.put("Python3", "class Solution:\n    def solve(self):\n        pass");
-            defaultTemplates.put("JavaScript", "/**\n * @return {void}\n */\nvar solve = function() {\n    \n};");
-            defaultTemplates.put("C++", "class Solution {\npublic:\n    void solve() {\n        \n    }\n};");
+            Map<String, String> defaultTemplates = new LinkedHashMap<>();
+            defaultTemplates.put("Java", "class Solution {\n    public int computeResult() {\n        // Write your solution here\n        return 0;\n    }\n}");
+            defaultTemplates.put("Python3", "class Solution:\n    def computeResult(self) -> int:\n        # Write your solution here\n        return 0");
+            defaultTemplates.put("C++", "#include <vector>\n\nusing namespace std;\n\nclass Solution {\npublic:\n    int computeResult() {\n        // Write your solution here\n        return 0;\n    }\n};");
+            defaultTemplates.put("TypeScript", "function computeResult(): number {\n    // Write your solution here\n    return 0;\n};");
+            defaultTemplates.put("JavaScript", "/**\n * @return {number}\n */\nvar computeResult = function() {\n    // Write your solution here\n    return 0;\n};");
             problem.setStarterTemplates(defaultTemplates);
+        } else {
+            problem.setStarterTemplates(
+                    CodeTemplateFormatter.normalizeMap(new LinkedHashMap<>(problem.getStarterTemplates()))
+            );
         }
 
         if (problem.getGameIntuition() == null || problem.getGameIntuition().isBlank()) {
@@ -322,7 +332,9 @@ public class ProblemService {
             existing.setTags(updated.getTags());
         }
         if (updated.getStarterTemplates() != null && !updated.getStarterTemplates().isEmpty()) {
-            existing.setStarterTemplates(updated.getStarterTemplates());
+            existing.setStarterTemplates(
+                    CodeTemplateFormatter.normalizeMap(new LinkedHashMap<>(updated.getStarterTemplates()))
+            );
         }
         if (updated.getTrack() != null) {
             existing.setTrack(updated.getTrack());

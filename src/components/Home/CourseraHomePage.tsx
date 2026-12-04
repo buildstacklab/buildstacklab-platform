@@ -4,53 +4,46 @@ import {
   BookOpen,
   FileText,
   CheckCircle2,
-  Sparkles,
   Plus,
   Search,
   ArrowRight,
   Trash2,
-  Eye,
-  Download,
-  Layers,
+  Pencil,
   Code2,
-  Award,
-  Clock,
-  ChevronRight,
   X,
-  LogOut,
 } from 'lucide-react';
-import api, { CourseDto, CourseDocumentDto, ProblemDto, UserStatsDto } from '../../services/api';
+import api, { CourseDto, CourseDocumentDto, UserStatsDto } from '../../services/api';
 import PdfReaderModal from '../PdfReader/PdfReaderModal';
 import DeleteCourseModal from '../Modal/DeleteCourseModal';
-import { useAuth } from '../../context/AuthContext';
+import CourseFormModal from '../Modal/CourseFormModal';
+import UserMenu from '../Common/UserMenu';
 import { BuildStackLabLogo } from '../Brand/BuildStackLabLogo';
-import { getPlatformLogoComponent } from '../Brand/UniversityPartnerLogos';
+import { getPlatformLogoComponent, getPlatformBannerGradient } from '../../utils/platformPartners';
 
 interface CourseraHomePageProps {
   onSelectCourse: (courseId: string) => void;
   userStats?: UserStatsDto | null;
   onRefreshStats?: () => void;
+  onCoursesChanged?: () => void;
 }
 
 export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
   onSelectCourse,
   userStats,
   onRefreshStats,
+  onCoursesChanged,
 }) => {
-  const { user, isAuthenticated, logout, openAuthModal } = useAuth();
-  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [courseToDelete, setCourseToDelete] = useState<CourseDto | null>(null);
 
   const [courses, setCourses] = useState<CourseDto[]>([]);
   const [courseDocumentsMap, setCourseDocumentsMap] = useState<Record<string, CourseDocumentDto[]>>({});
-  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Course Enrollment State
-  const [newCourseTitle, setNewCourseTitle] = useState<string>('');
-  const [newCoursePlatform, setNewCoursePlatform] = useState<string>('BuildStackLab');
-  const [customPlatform, setCustomPlatform] = useState<string>('');
-  const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
+  // Course Creation / Editing Modal State
+  const [courseModalState, setCourseModalState] = useState<{
+    isOpen: boolean;
+    course: CourseDto | null;
+  }>({ isOpen: false, course: null });
 
   // PDF reading modal
   const [readingDoc, setReadingDoc] = useState<{
@@ -59,21 +52,17 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
     coursePlatform: string;
   } | null>(null);
 
-  // Fetch all courses and their documents
   const loadCoursesData = async () => {
-    setIsLoading(true);
     try {
       const list = await api.getCourses();
       setCourses(list);
 
-      // Fetch documents for each course
       const docMap: Record<string, CourseDocumentDto[]> = {};
       await Promise.all(
         list.map(async (c) => {
           try {
-            const docs = await api.getCourseDocuments(c.id);
-            docMap[c.id] = docs;
-          } catch (e) {
+            docMap[c.id] = await api.getCourseDocuments(c.id);
+          } catch {
             docMap[c.id] = [];
           }
         })
@@ -81,53 +70,59 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
       setCourseDocumentsMap(docMap);
     } catch (err) {
       console.warn('Failed to load courses on home page:', err);
-    } finally {
-      setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    loadCoursesData();
+    let active = true;
+    api
+      .getCourses()
+      .then(async (list) => {
+        if (!active) return;
+        setCourses(list);
+        const docMap: Record<string, CourseDocumentDto[]> = {};
+        await Promise.all(
+          list.map(async (c) => {
+            try {
+              docMap[c.id] = await api.getCourseDocuments(c.id);
+            } catch {
+              docMap[c.id] = [];
+            }
+          })
+        );
+        if (active) setCourseDocumentsMap(docMap);
+      })
+      .catch((err) => console.warn('Failed to load courses on home page:', err));
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Create course independently
-  const handleCreateCourseOnly = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCourseTitle.trim()) return;
-
-    const resolvedPlatform =
-      newCoursePlatform === 'Other'
-        ? (customPlatform.trim() || 'Custom Platform')
-        : newCoursePlatform;
-
-    try {
-      const created = await api.createCourse({
-        title: newCourseTitle.trim(),
-        platform: resolvedPlatform,
-      });
-      setNewCourseTitle('');
-      setCustomPlatform('');
-      setNewCoursePlatform('BuildStackLab');
-      setShowCreateModal(false);
-      await loadCoursesData();
-      onSelectCourse(created.id);
-    } catch (err) {
-      console.error('Failed to create course:', err);
-    }
-  };
-
   const handleOpenCreateModal = () => {
-    setNewCourseTitle('');
-    setNewCoursePlatform('BuildStackLab');
-    setCustomPlatform('');
-    setShowCreateModal(true);
+    setCourseModalState({ isOpen: true, course: null });
   };
 
-  const handleCloseCreateModal = () => {
-    setShowCreateModal(false);
-    setNewCourseTitle('');
-    setNewCoursePlatform('BuildStackLab');
-    setCustomPlatform('');
+  const handleEditCourse = (course: CourseDto, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setCourseModalState({ isOpen: true, course });
+  };
+
+  const handleCloseCourseModal = () => {
+    setCourseModalState({ isOpen: false, course: null });
+  };
+
+  const handleSubmitCourseModal = async (data: { title: string; platform: string }) => {
+    if (courseModalState.course) {
+      const updated = await api.updateCourse(courseModalState.course.id, data);
+      setCourses((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
+      onCoursesChanged?.();
+      return;
+    }
+
+    const created = await api.createCourse(data);
+    onCoursesChanged?.();
+    await loadCoursesData();
+    onSelectCourse(created.id);
   };
 
   // Open delete course confirmation modal
@@ -141,6 +136,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
     try {
       await api.deleteCourse(courseToDelete.id);
       await loadCoursesData();
+      onCoursesChanged?.();
       onRefreshStats?.();
     } catch (err) {
       console.error('Failed to delete course:', err);
@@ -177,54 +173,31 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
     return count;
   }, [courseDocumentsMap]);
 
+  const solvedProblemSet = useMemo(
+    () => new Set(userStats?.solvedProblemIds || []),
+    [userStats?.solvedProblemIds]
+  );
+
   // Solved assignments strictly belonging to the enrolled courses (fixes 5 / 2 math bug)
   const enrolledSolvedCount = useMemo(() => {
-    if (!userStats?.solvedProblemIds || userStats.solvedProblemIds.length === 0) return 0;
-    const solvedSet = new Set(userStats.solvedProblemIds);
+    if (solvedProblemSet.size === 0) return 0;
     let count = 0;
     Object.values(courseDocumentsMap).forEach((docs) => {
       docs.forEach((d) => {
         (d.problems || []).forEach((p) => {
-          if (solvedSet.has(p.id)) {
+          if (solvedProblemSet.has(p.id)) {
             count++;
           }
         });
       });
     });
     return Math.min(count, totalAssignments);
-  }, [courseDocumentsMap, userStats, totalAssignments]);
+  }, [courseDocumentsMap, solvedProblemSet, totalAssignments]);
 
   const overallMasteryPercent = useMemo(() => {
     if (totalAssignments === 0) return 0;
     return Math.round((enrolledSolvedCount / totalAssignments) * 100);
   }, [enrolledSolvedCount, totalAssignments]);
-
-  // Platform style helpers
-  const getPlatformColors = (platform: string) => {
-    const p = (platform || '').toLowerCase();
-    if (p.includes('deeplearning')) {
-      return { color: '#6366F1', bg: '#EEF2FF', border: '#C7D2FE', bannerGrad: 'linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%)' };
-    }
-    if (p.includes('mit')) {
-      return { color: '#DC2626', bg: '#FEF2F2', border: '#FECACA', bannerGrad: 'linear-gradient(135deg, #A31F34 0%, #7A1224 100%)' };
-    }
-    if (p.includes('stanford')) {
-      return { color: '#8C1515', bg: '#FEF2F2', border: '#FECACA', bannerGrad: 'linear-gradient(135deg, #8C1515 0%, #5E0D0D 100%)' };
-    }
-    if (p.includes('harvard')) {
-      return { color: '#A51C30', bg: '#FEF2F2', border: '#FECACA', bannerGrad: 'linear-gradient(135deg, #A51C30 0%, #6E0F1E 100%)' };
-    }
-    if (p.includes('cmu') || p.includes('carnegie')) {
-      return { color: '#C41230', bg: '#FEF2F2', border: '#FECACA', bannerGrad: 'linear-gradient(135deg, #C41230 0%, #8A0A20 100%)' };
-    }
-    if (p.includes('coursera')) {
-      return { color: '#0056D2', bg: '#EFF6FF', border: '#BFDBFE', bannerGrad: 'linear-gradient(135deg, #0056D2 0%, #003E99 100%)' };
-    }
-    if (p.includes('custom') || p.includes('pdf')) {
-      return { color: '#DC2626', bg: '#FEF2F2', border: '#FECACA', bannerGrad: 'linear-gradient(135deg, #DC2626 0%, #991B1B 100%)' };
-    }
-    return { color: '#000000', bg: '#F7F6F5', border: '#E3E1DE', bannerGrad: 'linear-gradient(135deg, #191919 0%, #000000 100%)' };
-  };
 
   return (
     <div
@@ -339,123 +312,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
             )}
           </div>
 
-          {/* User Auth & Profile Controls */}
-          {isAuthenticated && user ? (
-            <div style={{ position: 'relative' }}>
-              <div
-                onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-                title={`${user.fullName} (${user.email})`}
-                style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '50%',
-                  backgroundColor: '#000000',
-                  color: '#FFFFFF',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 600,
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  userSelect: 'none',
-                }}
-              >
-                {user.fullName ? user.fullName.charAt(0).toUpperCase() : user.email.charAt(0).toUpperCase()}
-              </div>
-
-              {isProfileMenuOpen && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '40px',
-                    right: 0,
-                    width: '220px',
-                    backgroundColor: '#FFFFFF',
-                    borderRadius: '8px',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04)',
-                    border: '1px solid #E3E1DE',
-                    padding: '12px',
-                    zIndex: 100,
-                  }}
-                >
-                  <div style={{ marginBottom: '8px' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#000000' }}>{user.fullName}</div>
-                    <div style={{ fontSize: '11px', color: '#6B6966', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.email}</div>
-                    <div style={{ marginTop: '4px' }}>
-                      <span style={{ fontSize: '10px', fontWeight: 600, color: '#191919', backgroundColor: '#EAE7E3', padding: '1px 6px', borderRadius: '4px' }}>
-                        {user.role}
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ height: '1px', backgroundColor: '#E3E1DE', margin: '8px 0' }} />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsProfileMenuOpen(false);
-                      logout();
-                    }}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '6px 8px',
-                      borderRadius: '4px',
-                      border: 'none',
-                      background: 'none',
-                      color: '#DC2626',
-                      fontSize: '12px',
-                      fontWeight: 500,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#FEF2F2')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                  >
-                    <LogOut size={13} />
-                    <span>Log Out</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={() => openAuthModal('login')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#191919',
-                  fontSize: '12px',
-                  fontWeight: 500,
-                  cursor: 'pointer',
-                  padding: '6px 12px',
-                }}
-              >
-                Log In
-              </button>
-              <button
-                type="button"
-                onClick={() => openAuthModal('signup')}
-                style={{
-                  backgroundColor: '#000000',
-                  color: '#FFFFFF',
-                  border: '1px solid #000000',
-                  borderRadius: '6px',
-                  padding: '6px 14px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  transition: 'background-color 0.15s ease',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#262626')}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#000000')}
-              >
-                Join for Free
-              </button>
-            </div>
-          )}
+          <UserMenu />
         </div>
       </header>
 
@@ -565,16 +422,16 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
           }}>
             {filteredCourses.map((course) => {
               const docs = courseDocumentsMap[course.id] || [];
-              const platformStyle = getPlatformColors(course.platform);
+              const bannerGrad = getPlatformBannerGradient(course.platform);
               const CoursePlatformIcon = getPlatformLogoComponent(course.platform);
               const problemCount = docs.reduce((sum, d) => sum + (d.problems?.length || d.problemIds?.length || 0), 0);
 
-              // Calculate solved count for this course
+              // Calculate solved count for this course in O(1) per problem
               let courseSolvedCount = 0;
-              if (userStats?.solvedProblemIds) {
+              if (solvedProblemSet.size > 0) {
                 docs.forEach((d) => {
                   (d.problems || []).forEach((p) => {
-                    if (userStats.solvedProblemIds.includes(p.id)) {
+                    if (solvedProblemSet.has(p.id)) {
                       courseSolvedCount++;
                     }
                   });
@@ -584,34 +441,11 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
               const progressPercent = problemCount > 0 ? Math.round((courseSolvedCount / problemCount) * 100) : 0;
 
               return (
-                <div
-                  key={course.id}
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #E2E8F0',
-                    borderRadius: '10px',
-                    overflow: 'hidden',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.04)',
-                    transition: 'all 0.2s ease',
-                    position: 'relative',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.transform = 'translateY(-2px)';
-                    e.currentTarget.style.boxShadow = '0 8px 18px rgba(0, 0, 0, 0.06)';
-                    e.currentTarget.style.borderColor = '#000000';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.transform = 'none';
-                    e.currentTarget.style.boxShadow = '0 2px 5px rgba(0,0,0,0.04)';
-                    e.currentTarget.style.borderColor = '#E3E1DE';
-                  }}
-                >
+                <div key={course.id} className="bsl-course-card">
                   {/* Card Top Banner with Platform Branding */}
                   <div style={{
                     height: '90px',
-                    background: platformStyle.bannerGrad,
+                    background: bannerGrad,
                     padding: '14px 18px',
                     display: 'flex',
                     flexDirection: 'column',
@@ -647,21 +481,23 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
                         <span>{course.platform}</span>
                       </span>
 
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteCourse(course, e)}
-                        title="Delete Course"
-                        style={{
-                          background: 'rgba(0, 0, 0, 0.2)',
-                          border: 'none',
-                          color: '#FFFFFF',
-                          borderRadius: '4px',
-                          padding: '4px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {[
+                          { key: 'edit', title: 'Edit Course Name & Platform', label: `Edit ${course.title}`, icon: <Pencil size={13} />, onClick: (e: React.MouseEvent) => handleEditCourse(course, e) },
+                          { key: 'delete', title: 'Delete Course', label: `Delete ${course.title}`, icon: <Trash2 size={13} />, onClick: (e: React.MouseEvent) => handleDeleteCourse(course, e) },
+                        ].map((action) => (
+                          <button
+                            key={action.key}
+                            type="button"
+                            className="course-banner-icon-btn"
+                            onClick={action.onClick}
+                            title={action.title}
+                            aria-label={action.label}
+                          >
+                            {action.icon}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -777,31 +613,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
             })}
 
             {/* "+ Enroll in New Course" Card */}
-            <div
-              onClick={handleOpenCreateModal}
-              style={{
-                backgroundColor: '#FFFFFF',
-                border: '2px dashed #E3E1DE',
-                borderRadius: '10px',
-                minHeight: '280px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '30px',
-                cursor: 'pointer',
-                textAlign: 'center',
-                transition: 'all 0.15s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = '#000000';
-                e.currentTarget.style.backgroundColor = '#F7F6F5';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = '#E3E1DE';
-                e.currentTarget.style.backgroundColor = '#FFFFFF';
-              }}
-            >
+            <div onClick={handleOpenCreateModal} className="bsl-course-add-card">
               <div style={{
                 width: '48px',
                 height: '48px',
@@ -826,175 +638,13 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
         </section>
       </main>
 
-      {/* Course Creation Modal */}
-      {showCreateModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            backdropFilter: 'blur(4px)',
-            zIndex: 9999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-          }}
-          onClick={handleCloseCreateModal}
-        >
-          <div
-            style={{
-              backgroundColor: '#FFFFFF',
-              borderRadius: '8px',
-              border: '1px solid #E2E8F0',
-              padding: '24px 28px',
-              width: '440px',
-              boxShadow: '0 20px 40px rgba(0, 86, 210, 0.15)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <GraduationCap size={20} color="#000000" />
-                <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#191919' }}>
-                  Enroll in New Course
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseCreateModal}
-                style={{ background: 'none', border: 'none', color: '#6B6966', cursor: 'pointer' }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateCourseOnly}>
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#191919', marginBottom: '6px' }}>
-                  Course Title:
-                </label>
-                <input
-                  type="text"
-                  value={newCourseTitle}
-                  onChange={(e) => setNewCourseTitle(e.target.value)}
-                  placeholder="e.g. Distributed Systems & Consensus"
-                  autoFocus
-                  style={{
-                    width: '100%',
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #CBD5E1',
-                    borderRadius: '5px',
-                    padding: '8px 10px',
-                    fontSize: '13px',
-                    color: '#0F172A',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '20px' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#191919', marginBottom: '6px' }}>
-                  Platform / University:
-                </label>
-                <select
-                  value={newCoursePlatform}
-                  onChange={(e) => {
-                    setNewCoursePlatform(e.target.value);
-                    if (e.target.value !== 'Other') {
-                      setCustomPlatform('');
-                    }
-                  }}
-                  style={{
-                    width: '100%',
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #CBD5E1',
-                    borderRadius: '5px',
-                    padding: '8px 10px',
-                    fontSize: '13px',
-                    color: '#0F172A',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <option value="BuildStackLab">BuildStackLab</option>
-                  <option value="MIT OpenCourseWare">MIT OpenCourseWare</option>
-                  <option value="Stanford Online">Stanford Online</option>
-                  <option value="Coursera">Coursera</option>
-                  <option value="DeepLearning.AI">DeepLearning.AI</option>
-                  <option value="Harvard University">Harvard University</option>
-                  <option value="CMU Database Group">CMU Database Group</option>
-                  <option value="Custom PDF Uploads">Custom PDF Uploads</option>
-                  <option value="Udemy">Udemy</option>
-                  <option value="Self-Study">Self-Study</option>
-                  <option value="Other">Other</option>
-                </select>
-
-                {newCoursePlatform === 'Other' && (
-                  <div style={{ marginTop: '10px' }}>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#6B6966', marginBottom: '4px' }}>
-                      Platform / University Name:
-                    </label>
-                    <input
-                      type="text"
-                      value={customPlatform}
-                      onChange={(e) => setCustomPlatform(e.target.value)}
-                      placeholder="e.g. Stanford University, Harvard, edX"
-                      autoFocus
-                      required
-                      style={{
-                        width: '100%',
-                        backgroundColor: '#FFFFFF',
-                        border: '1px solid #CBD5E1',
-                        borderRadius: '5px',
-                        padding: '8px 10px',
-                        fontSize: '13px',
-                        color: '#0F172A',
-                        boxSizing: 'border-box',
-                        outline: 'none',
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                <button
-                  type="button"
-                  onClick={handleCloseCreateModal}
-                  style={{
-                    backgroundColor: '#F7F6F5',
-                    color: '#6B6966',
-                    border: '1px solid #E3E1DE',
-                    borderRadius: '4px',
-                    padding: '7px 14px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  style={{
-                    backgroundColor: '#000000',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    borderRadius: '4px',
-                    padding: '7px 16px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    boxShadow: 'none',
-                  }}
-                >
-                  Create Course
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Course Creation & Editing Modal */}
+      <CourseFormModal
+        isOpen={courseModalState.isOpen}
+        onClose={handleCloseCourseModal}
+        initialCourse={courseModalState.course}
+        onSubmit={handleSubmitCourseModal}
+      />
 
       {/* PDF Reader Modal */}
       <PdfReaderModal

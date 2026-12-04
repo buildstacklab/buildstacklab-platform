@@ -1,0 +1,211 @@
+import React from 'react';
+import { UploadCloud, FileText, Loader2, Sparkles, Trash2, X } from 'lucide-react';
+import ModalShell from './ModalShell';
+import { DifficultyMixSelector } from '../Common/DifficultyMixSelector';
+import type { CourseDocumentDto } from '../../services/api';
+
+interface DocumentIngestModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  dropzoneLabel?: string;
+  dropzoneTitle: string;
+  dropzoneHint: string;
+  readySubtitle: string;
+  difficultyLabel: string;
+  loadingFallbackText: string;
+  submitLabel: string;
+  submittingLabel: string;
+  documents?: CourseDocumentDto[];
+  documentsHeading?: string;
+  docCountUnit?: string;
+  deleteTooltip?: string;
+  onDeleteDocument?: (docId: string, docTitle: string) => void;
+  ingestFile: File | null;
+  setIngestFile: (file: File | null) => void;
+  easyCount: number;
+  setEasyCount: (n: number) => void;
+  mediumCount: number;
+  setMediumCount: (n: number) => void;
+  hardCount: number;
+  setHardCount: (n: number) => void;
+  isIngesting: boolean;
+  ingestStatusText: string;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  onSubmit: (e?: React.FormEvent) => void;
+}
+
+export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
+  isOpen,
+  onClose,
+  title,
+  subtitle,
+  icon,
+  dropzoneLabel,
+  dropzoneTitle,
+  dropzoneHint,
+  readySubtitle,
+  difficultyLabel,
+  loadingFallbackText,
+  submitLabel,
+  submittingLabel,
+  documents = [],
+  documentsHeading,
+  docCountUnit = 'labs',
+  deleteTooltip = 'Delete document and generated items',
+  onDeleteDocument,
+  ingestFile,
+  setIngestFile,
+  easyCount,
+  setEasyCount,
+  mediumCount,
+  setMediumCount,
+  hardCount,
+  setHardCount,
+  isIngesting,
+  ingestStatusText,
+  fileInputRef,
+  onSubmit,
+}) => (
+  <ModalShell
+    isOpen={isOpen}
+    onClose={onClose}
+    disabled={isIngesting}
+    maxWidth={520}
+    zIndex={9999}
+    cardStyle={{ borderRadius: '10px', border: 'none' }}
+  >
+    <div className="bsl-modal-header">
+      <div className="bsl-modal-header-left">
+        <div className="bsl-modal-icon" style={{ backgroundColor: '#F7F6F5', color: '#000', border: '1px solid #E3E1DE' }}>
+          {icon}
+        </div>
+        <div>
+          <h3 className="bsl-modal-title">{title}</h3>
+          <p className="bsl-modal-subtitle">{subtitle}</p>
+        </div>
+      </div>
+      <button type="button" onClick={onClose} disabled={isIngesting} className="bsl-modal-close" aria-label="Close">
+        <X size={18} />
+      </button>
+    </div>
+
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(e);
+      }}
+      className="bsl-modal-body"
+      style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+    >
+      <div>
+        {dropzoneLabel && <label className="bsl-label">{dropzoneLabel}</label>}
+        <div
+          onClick={() => fileInputRef.current?.click()}
+          className={`track-dropzone${ingestFile ? ' has-file' : ''}`}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              if (!file.name.toLowerCase().endsWith('.pdf')) {
+                alert('Only PDF files are supported.');
+                return;
+              }
+              setIngestFile(file);
+            }}
+          />
+
+          {ingestFile ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', maxWidth: '100%', overflow: 'hidden', padding: '0 8px' }}>
+              <FileText size={28} color="#000000" />
+              <div
+                title={ingestFile.name}
+                style={{ fontSize: '13px', fontWeight: 700, color: '#191919', maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+              >
+                {ingestFile.name}
+              </div>
+              <div style={{ fontSize: '11px', color: '#6B6966' }}>
+                {(ingestFile.size / 1024).toFixed(1)} KB • {readySubtitle}
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+              <UploadCloud size={28} color="#000000" />
+              <div style={{ fontSize: '13px', fontWeight: 700, color: '#191919' }}>{dropzoneTitle}</div>
+              <div style={{ fontSize: '11px', color: '#6B6966' }}>{dropzoneHint}</div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <label className="bsl-label">{difficultyLabel}</label>
+        <DifficultyMixSelector
+          easyCount={easyCount}
+          setEasyCount={setEasyCount}
+          mediumCount={mediumCount}
+          setMediumCount={setMediumCount}
+          hardCount={hardCount}
+          setHardCount={setHardCount}
+        />
+      </div>
+
+      {isIngesting && (
+        <div className="bsl-info-box" style={{ marginBottom: 0, backgroundColor: '#F7F6F5', color: '#191919', fontSize: '12px' }}>
+          <Loader2 size={15} className="animate-spin" />
+          <span>{ingestStatusText || loadingFallbackText}</span>
+        </div>
+      )}
+
+      {onDeleteDocument && documents.length > 0 && (
+        <div style={{ borderTop: '1px solid #E3E1DE', paddingTop: '12px' }}>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: '#6B6966', textTransform: 'uppercase', marginBottom: '6px' }}>
+            {documentsHeading || 'Ingested Literature in this Course'} ({documents.length})
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '130px', overflowY: 'auto' }}>
+            {documents.map((doc) => (
+              <div key={doc.id} className="track-doc-chip">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden' }}>
+                  <FileText size={14} color="#000000" style={{ flexShrink: 0 }} />
+                  <span style={{ fontWeight: 600, color: '#191919', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {doc.title}
+                  </span>
+                  <span style={{ fontSize: '10px', color: '#6B6966', flexShrink: 0 }}>
+                    ({doc.problems?.length || doc.problemIds?.length || 0} {docCountUnit})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onDeleteDocument(doc.id, doc.title)}
+                  title={deleteTooltip}
+                  className="track-icon-btn track-icon-btn--danger"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid #E3E1DE', paddingTop: '14px' }}>
+        <button type="button" onClick={onClose} disabled={isIngesting} className="bsl-btn bsl-btn-secondary">
+          Cancel
+        </button>
+        <button type="submit" disabled={isIngesting || !ingestFile} className="bsl-btn bsl-btn-primary">
+          {isIngesting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+          <span>{isIngesting ? submittingLabel : submitLabel}</span>
+        </button>
+      </div>
+    </form>
+  </ModalShell>
+);
+
+export default DocumentIngestModal;
