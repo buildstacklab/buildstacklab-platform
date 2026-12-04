@@ -7,7 +7,8 @@ import ResizableSplitPane from '../Common/ResizableSplitPane';
 import WorkspaceTabBar from './shared/WorkspaceTabBar';
 import TrackTestConsole from './shared/TrackTestConsole';
 import TrackWorkspaceShell from './shared/TrackWorkspaceShell';
-import type { ProblemDto, UserStatsDto } from '../../services/api';
+import type { ProblemDto } from '../../services/api';
+import type { HostedTrackWorkspaceProps } from '../../utils/labTracks';
 import { useAuth } from '../../context/AuthContext';
 import { useProblemTags } from '../../hooks/useProblemTags';
 import { useTrackCatalog } from '../../hooks/useTrackCatalog';
@@ -41,15 +42,6 @@ export interface DatabaseChallenge {
   courseId?: string;
 }
 
-interface DatabaseEnginesWorkspaceProps {
-  courseId?: string;
-  courseTitle?: string;
-  coursePlatform?: string;
-  onRefreshUserStats?: () => void;
-  onProblemCountChange?: () => void;
-  userStats?: UserStatsDto | null;
-}
-
 const mapDatabaseProblem = (p: ProblemDto): DatabaseChallenge => ({
   id: p.id,
   title: cleanLatexMath(p.title),
@@ -69,13 +61,16 @@ const mapDatabaseProblem = (p: ProblemDto): DatabaseChallenge => ({
 const getDatabaseStarter = (ch: DatabaseChallenge | null, lang: string) =>
   getTrackStarterTemplate('DATABASE', ch, lang);
 
-export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> = ({
+export const DatabaseEnginesWorkspace: React.FC<HostedTrackWorkspaceProps> = ({
   courseId,
   courseTitle,
   coursePlatform,
   onRefreshUserStats,
   onProblemCountChange,
   userStats: propUserStats,
+  hideSidebar = false,
+  externalSelectedItemId,
+  externalProblems,
 }) => {
   const { user } = useAuth();
   const userPrefix = user?.id || 'guest';
@@ -88,12 +83,16 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
     userPrefix,
     propUserStats,
     mapProblem: mapDatabaseProblem,
+    externalSelectedItemId,
+    externalProblems,
+    onProblemsMutated: onProblemCountChange,
   });
 
   const docs = useTrackDocuments({
     courseId,
     track: 'DATABASE',
     stripExtension: true,
+    enabled: !hideSidebar,
     onProblemsRefresh: catalog.fetchItems,
     onProblemCountChange,
     onRefreshUserStats,
@@ -278,6 +277,7 @@ export const DatabaseEnginesWorkspace: React.FC<DatabaseEnginesWorkspaceProps> =
       trackName="Database & Storage Engines"
       courseTitle={courseTitle || courseId}
       coursePlatform={coursePlatform}
+      hideSidebar={hideSidebar}
       isLoading={catalog.isLoading}
       loadingText="Loading Database & Storage Engines..."
       hasActiveItem={Boolean(ch)}

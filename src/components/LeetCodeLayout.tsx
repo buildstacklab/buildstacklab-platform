@@ -14,10 +14,26 @@ import ConfirmDialog from './Modal/ConfirmDialog';
 import CourseFormModal from './Modal/CourseFormModal';
 import ResizableSplitPane from './Common/ResizableSplitPane';
 import CourseraHomePage from './Home/CourseraHomePage';
-import EngineeringTrackBar, { EngineeringTrack } from './Navbar/EngineeringTrackBar';
 import SystemsInternalsWorkspace from './Tracks/SystemsInternalsWorkspace';
 import DatabaseEnginesWorkspace from './Tracks/DatabaseEnginesWorkspace';
 import SystemDesignWorkspace from './Tracks/SystemDesignWorkspace';
+import SdkEngineeringWorkspace from './Tracks/SdkEngineeringWorkspace';
+import {
+  LAB_TRACK_OPTIONS,
+  LabTrackId,
+  HostedTrackWorkspaceProps,
+  normalizeProblemTrack,
+  getLabTrackMeta,
+  filterProblemsForLabFilter,
+  countProblemsByTrack,
+} from '../utils/labTracks';
+
+const HOSTED_TRACK_WORKSPACES: Partial<Record<LabTrackId, React.ComponentType<HostedTrackWorkspaceProps>>> = {
+  SYSTEMS: SystemsInternalsWorkspace,
+  DATABASE: DatabaseEnginesWorkspace,
+  SYS_DESIGN: SystemDesignWorkspace,
+  SDK: SdkEngineeringWorkspace,
+};
 import {
   Code2,
   GraduationCap,
@@ -88,13 +104,18 @@ export const LeetCodeLayout: React.FC = () => {
     }
   });
   const [selectedCourseId, setSelectedCourseId] = useState<string>(() => readSelectedCourseId(userPrefix));
-  const [activeTrack, setActiveTrack] = useState<EngineeringTrack>(() => {
+  const [labTrackFilter, setLabTrackFilter] = useState<'ALL' | LabTrackId>(() => {
     try {
-      return (localStorage.getItem('learning_active_track') as EngineeringTrack) || 'algorithms';
+      const raw = localStorage.getItem('learning_lab_track_filter');
+      if (raw && (raw === 'ALL' || LAB_TRACK_OPTIONS.some((t) => t.id === raw))) {
+        return raw as 'ALL' | LabTrackId;
+      }
+      return 'ALL';
     } catch {
-      return 'algorithms';
+      return 'ALL';
     }
   });
+  const [ingestTrack, setIngestTrack] = useState<LabTrackId>('ALGORITHMS');
   const [isLoadingProblems, setIsLoadingProblems] = useState<boolean>(true);
   const [courses, setCourses] = useState<CourseDto[]>([]);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState<number>(0);
@@ -221,7 +242,7 @@ export const LeetCodeLayout: React.FC = () => {
 
   const [algoSearchQuery, setAlgoSearchQuery] = useState<string>('');
   const [algoSelectedCategory, setAlgoSelectedCategory] = useState<string>('ALL');
-  const [algoDocuments, setAlgoDocuments] = useState<CourseDocumentDto[]>([]);
+  const [courseDocuments, setCourseDocuments] = useState<CourseDocumentDto[]>([]);
   const [readingDoc, setReadingDoc] = useState<CourseDocumentDto | null>(null);
 
   const [isAlgoIngestModalOpen, setIsAlgoIngestModalOpen] = useState<boolean>(false);
@@ -233,13 +254,18 @@ export const LeetCodeLayout: React.FC = () => {
   const [algoIngestStatusText, setAlgoIngestStatusText] = useState<string>('');
   const algoFileInputRef = useRef<HTMLInputElement>(null);
 
+  const openIngestModal = useCallback((preferredTrack?: LabTrackId) => {
+    setIngestTrack(preferredTrack || (labTrackFilter !== 'ALL' ? labTrackFilter : 'ALGORITHMS'));
+    setIsAlgoIngestModalOpen(true);
+  }, [labTrackFilter]);
+
   const fetchProblemsCatalog = useCallback(async (overrideCourseId?: string) => {
     const reqId = ++catalogRequestIdRef.current;
     const targetCourse = overrideCourseId !== undefined ? overrideCourseId : activeCourseIdRef.current;
     lastCatalogCourseRef.current = targetCourse;
     setIsLoadingProblems(true);
     try {
-      const list = targetCourse ? await api.getCourseTrackProblems(targetCourse, 'ALGORITHMS').catch(() => []) : [];
+      const list = targetCourse ? await api.getCourseTrackProblems(targetCourse, '').catch(() => []) : [];
       if (reqId === catalogRequestIdRef.current) {
         setProblemsList(list || []);
       }
@@ -251,34 +277,30 @@ export const LeetCodeLayout: React.FC = () => {
     }
   }, []);
 
-  const fetchAlgoDocuments = useCallback(async (overrideCourseId?: string) => {
+  const fetchCourseDocuments = useCallback(async (overrideCourseId?: string) => {
     const targetCourse = overrideCourseId !== undefined ? overrideCourseId : activeCourseIdRef.current;
     if (!targetCourse) {
-      setAlgoDocuments([]);
+      setCourseDocuments([]);
       return;
     }
     try {
-      const docs = await api.getCourseDocuments(targetCourse, 'ALGORITHMS');
-      setAlgoDocuments(docs);
+      const docs = await api.getCourseDocuments(targetCourse, '');
+      setCourseDocuments(docs);
     } catch (err) {
-      console.warn('Could not load Algorithms documents:', err);
+      console.warn('Could not load course documents:', err);
     }
   }, []);
 
-  const handleSelectTrack = (track: EngineeringTrack) => {
+  const handleSelectLabTrackFilter = (next: 'ALL' | LabTrackId) => {
     flushPendingDraft(false);
-    setActiveTrack(track);
-    safeStorageSet('learning_active_track', track);
-    if (track === 'algorithms') {
-      setIsLoadingProblems(true);
-      void fetchProblemsCatalog();
-      void fetchAlgoDocuments();
-    }
+    setLabTrackFilter(next);
+    setAlgoSelectedCategory('ALL');
+    safeStorageSet('learning_lab_track_filter', next);
   };
 
   useEffect(() => {
-    void fetchAlgoDocuments();
-  }, [fetchAlgoDocuments, activeCourseId, sidebarRefreshKey]);
+    void fetchCourseDocuments();
+  }, [fetchCourseDocuments, activeCourseId, sidebarRefreshKey]);
 
   const handleSelectCourse = useCallback(
     (courseId: string) => {
@@ -297,8 +319,11 @@ export const LeetCodeLayout: React.FC = () => {
       setSubmissionResult(null);
       setHasRun(false);
       setCode('');
-      setAlgoDocuments([]);
+      setCourseDocuments([]);
       setProblemsList([]);
+      setLabTrackFilter('ALL');
+      safeStorageSet('learning_lab_track_filter', 'ALL');
+      setAlgoSelectedCategory('ALL');
       setIsLoadingProblems(true);
       setSidebarRefreshKey((k) => k + 1);
       void fetchProblemsCatalog(courseId);
@@ -312,37 +337,50 @@ export const LeetCodeLayout: React.FC = () => {
     docTitle: '',
   });
 
-  const handleConfirmDeleteAlgoDocument = async () => {
+  const handleConfirmDeleteDocument = async () => {
     const targetCourse = activeCourseIdRef.current;
     if (!targetCourse) return;
     await api.deleteCourseDocument(targetCourse, deleteDocModal.docId);
     if (readingDoc?.id === deleteDocModal.docId) setReadingDoc(null);
-    await Promise.all([fetchAlgoDocuments(), fetchProblemsCatalog(), fetchUserStats()]);
+    await Promise.all([fetchCourseDocuments(), fetchProblemsCatalog(), fetchUserStats()]);
     setSidebarRefreshKey((k) => k + 1);
   };
 
-  const algoCategories = useMemo(() => {
+  const trackCounts = useMemo(() => countProblemsByTrack(problemsList), [problemsList]);
+
+  const trackScopedProblems = useMemo(
+    () => filterProblemsForLabFilter(problemsList, labTrackFilter),
+    [problemsList, labTrackFilter]
+  );
+
+  const labCategories = useMemo(() => {
     const set = new Set<string>();
-    problemsList.forEach((p) => {
+    trackScopedProblems.forEach((p) => {
       if (p.category) set.add(p.category);
     });
     return ['ALL', ...Array.from(set)];
-  }, [problemsList]);
+  }, [trackScopedProblems]);
 
-  const filteredAlgoProblems = useMemo(() => {
+  const filteredSidebarProblems = useMemo(() => {
     const q = algoSearchQuery.trim().toLowerCase();
-    return problemsList.filter((p) => {
+    return trackScopedProblems.filter((p) => {
       if (algoSelectedCategory !== 'ALL' && p.category !== algoSelectedCategory) return false;
       if (!q) return true;
       return p.title.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q);
     });
-  }, [problemsList, algoSelectedCategory, algoSearchQuery]);
+  }, [trackScopedProblems, algoSelectedCategory, algoSearchQuery]);
+
+  const selectedCatalogItem = useMemo(
+    () => problemsList.find((p) => p.id === currentProblemId) || null,
+    [problemsList, currentProblemId]
+  );
+  const selectedTrack: LabTrackId = normalizeProblemTrack(selectedCatalogItem?.track);
 
   const docProblemCounts = useMemo(() => buildDocProblemCountMap(problemsList), [problemsList]);
   const solvedSet = useMemo(() => new Set(userStats?.solvedProblemIds || []), [userStats?.solvedProblemIds]);
-  const solvedAlgoCount = useMemo(
-    () => problemsList.reduce((acc, p) => acc + (solvedSet.has(p.id) ? 1 : 0), 0),
-    [problemsList, solvedSet]
+  const solvedTrackCount = useMemo(
+    () => trackScopedProblems.reduce((acc, p) => acc + (solvedSet.has(p.id) ? 1 : 0), 0),
+    [trackScopedProblems, solvedSet]
   );
 
   const tags = useProblemTags();
@@ -355,32 +393,6 @@ export const LeetCodeLayout: React.FC = () => {
       console.warn('Failed to fetch user stats:', err);
     }
   }, []);
-
-  const [systemsCount, setSystemsCount] = useState<number>(0);
-  const [databaseCount, setDatabaseCount] = useState<number>(0);
-  const [sysDesignCount, setSysDesignCount] = useState<number>(0);
-
-  const fetchTrackCount = useCallback(
-    async (track: 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN', setter: (n: number) => void) => {
-      if (!selectedCourseId) {
-        setter(0);
-        return;
-      }
-      try {
-        const list = await api.getCourseTrackProblems(selectedCourseId, track).catch(() => []);
-        setter(list.length);
-      } catch (e) {
-        console.warn(`Failed to fetch ${track} count:`, e);
-      }
-    },
-    [selectedCourseId]
-  );
-
-  useEffect(() => {
-    void fetchTrackCount('SYSTEMS', setSystemsCount);
-    void fetchTrackCount('DATABASE', setDatabaseCount);
-    void fetchTrackCount('SYS_DESIGN', setSysDesignCount);
-  }, [fetchTrackCount, selectedCourseId, sidebarRefreshKey]);
 
   const loadProblemData = useCallback(
     async (problemId: string, explicitLang?: string) => {
@@ -624,17 +636,24 @@ export const LeetCodeLayout: React.FC = () => {
     }
     flushPendingDraft(false);
     selectProblemId(id, targetCourse);
-    void loadProblemData(id);
+    const targetItem = problemsList.find((p) => p.id === id);
+    if (!targetItem || normalizeProblemTrack(targetItem.track) === 'ALGORITHMS') {
+      void loadProblemData(id);
+    } else {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
     if (isLoadingProblems) return;
-    if (problemsList.length === 0) {
+    if (trackScopedProblems.length === 0) {
       if (currentProblemId || problem) handleSelectProblem('');
       return;
     }
     const savedId = readTrackLastProblemId('algorithms', userPrefix, activeCourseId);
-    const resolvedId = resolveSelectionFromItems(problemsList, currentProblemId, savedId);
+    const resolvedId = resolveSelectionFromItems(trackScopedProblems, currentProblemId, savedId);
+    const resolvedItem = trackScopedProblems.find((p) => p.id === resolvedId);
+    const resolvedIsAlgo = !resolvedItem || normalizeProblemTrack(resolvedItem.track) === 'ALGORITHMS';
 
     let cancelled = false;
     if (!currentProblemId && !savedId) {
@@ -642,7 +661,7 @@ export const LeetCodeLayout: React.FC = () => {
         .getAllWhiteboards()
         .then((wbs) => {
           if (cancelled) return;
-          const wbMatch = wbs?.length ? problemsList.find((p) => p.id === wbs[0].problemId) : undefined;
+          const wbMatch = wbs?.length ? trackScopedProblems.find((p) => p.id === wbs[0].problemId) : undefined;
           handleSelectProblem(wbMatch?.id || resolvedId);
         })
         .catch(() => {
@@ -650,16 +669,16 @@ export const LeetCodeLayout: React.FC = () => {
         });
     } else if (
       resolvedId !== currentProblemId ||
-      (!problem && !isLoading && failedProblemIdRef.current !== resolvedId)
+      (resolvedIsAlgo && !problem && !isLoading && failedProblemIdRef.current !== resolvedId)
     ) {
       handleSelectProblem(resolvedId);
     }
     return () => {
       cancelled = true;
     };
-  }, [problemsList, isLoadingProblems, currentProblemId, activeCourseId, userPrefix]);
+  }, [trackScopedProblems, isLoadingProblems, currentProblemId, activeCourseId, userPrefix]);
 
-  const handleStartAlgoIngestion = async (e?: React.FormEvent) => {
+  const handleStartUnifiedIngestion = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!algoIngestFile || isAlgoIngesting) return;
     const targetCourse = activeCourseIdRef.current;
@@ -667,8 +686,9 @@ export const LeetCodeLayout: React.FC = () => {
       alert('Please select or create a course before ingesting literature.');
       return;
     }
+    const chosenMeta = getLabTrackMeta(ingestTrack);
     setIsAlgoIngesting(true);
-    setAlgoIngestStatusText('Analyzing algorithm literature and synthesizing coding challenges...');
+    setAlgoIngestStatusText(`Generating ${chosenMeta.shortLabel} labs from your document...`);
 
     try {
       const docTitle = algoIngestFile.name.replace(/\.[^/.]+$/, '');
@@ -676,15 +696,19 @@ export const LeetCodeLayout: React.FC = () => {
         easyCount: algoEasyCount,
         mediumCount: algoMediumCount,
         hardCount: algoHardCount,
-        track: 'ALGORITHMS',
+        track: ingestTrack,
       });
 
-      setAlgoIngestStatusText('Success! Refreshing challenge directory...');
-      await Promise.all([fetchProblemsCatalog(), fetchAlgoDocuments(), fetchUserStats()]);
+      setAlgoIngestStatusText('Success! Refreshing labs directory...');
+      await Promise.all([fetchProblemsCatalog(), fetchCourseDocuments(), fetchUserStats()]);
       setSidebarRefreshKey((k) => k + 1);
 
-      const updatedDocs = await api.getCourseDocuments(targetCourse, 'ALGORITHMS');
+      const updatedDocs = await api.getCourseDocuments(targetCourse, ingestTrack);
       const newlyGenerated = updatedDocs.find((d) => d.title === docTitle)?.problems || [];
+      if (labTrackFilter !== 'ALL' && labTrackFilter !== ingestTrack) {
+        setLabTrackFilter(ingestTrack);
+        safeStorageSet('learning_lab_track_filter', ingestTrack);
+      }
       if (newlyGenerated.length > 0) handleSelectProblem(newlyGenerated[0].id, targetCourse);
 
       setTimeout(() => {
@@ -702,15 +726,15 @@ export const LeetCodeLayout: React.FC = () => {
   };
 
   const stepProblem = (delta: number) => {
-    if (problemsList.length === 0) return;
-    const idx = problemsList.findIndex((p) => p.id === currentProblemId);
-    const nextIdx = (idx + delta + problemsList.length) % problemsList.length;
-    handleSelectProblem(problemsList[nextIdx].id);
+    if (trackScopedProblems.length === 0) return;
+    const idx = trackScopedProblems.findIndex((p) => p.id === currentProblemId);
+    const nextIdx = (idx + delta + trackScopedProblems.length) % trackScopedProblems.length;
+    handleSelectProblem(trackScopedProblems[nextIdx].id);
   };
 
   const handleRandomProblem = () => {
-    if (problemsList.length <= 1) return;
-    const others = problemsList.filter((p) => p.id !== currentProblemId);
+    if (trackScopedProblems.length <= 1) return;
+    const others = trackScopedProblems.filter((p) => p.id !== currentProblemId);
     const pick = others[Math.floor(Math.random() * others.length)];
     if (pick) handleSelectProblem(pick.id);
   };
@@ -1001,6 +1025,9 @@ export const LeetCodeLayout: React.FC = () => {
     );
   }
 
+  const ingestMeta = getLabTrackMeta(ingestTrack);
+  const HostedWorkspace = HOSTED_TRACK_WORKSPACES[selectedTrack];
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', backgroundColor: '#F5F7FA', color: '#1E293B', overflow: 'hidden', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" }}>
       <LeetCodeNavbar
@@ -1016,227 +1043,234 @@ export const LeetCodeLayout: React.FC = () => {
         onNextProblem={() => stepProblem(1)}
         onRandomProblem={handleRandomProblem}
         onBackToHome={() => handleViewModeChange('home')}
-        currentProblemTitle={problem?.title}
+        currentProblemTitle={selectedCatalogItem?.title || problem?.title}
         userStats={userStats}
         isCurrentProblemSolved={solvedSet.has(currentProblemId)}
-        hasActiveEditor={Boolean(problem && activeTrack === 'algorithms')}
+        hasActiveEditor={Boolean(problem && selectedCatalogItem && selectedTrack === 'ALGORITHMS')}
         isSidebarCollapsed={isSidebarCollapsed}
         onToggleSidebar={handleToggleSidebar}
       />
 
-      <EngineeringTrackBar
-        activeTrack={activeTrack}
-        onSelectTrack={handleSelectTrack}
-        algorithmsCount={problemsList.length}
-        systemsCount={systemsCount}
-        databaseCount={databaseCount}
-        sysDesignCount={sysDesignCount}
-      />
-
-      <div style={{ flex: 1, minHeight: 0, height: 'calc(100vh - 52px - 46px)', display: 'flex', backgroundColor: '#F7F6F5', overflow: 'hidden' }}>
-        {activeTrack === 'algorithms' ? (
-          <>
-            <TrackSidebar
-              isCollapsed={isSidebarCollapsed}
-              onToggleCollapse={handleToggleSidebar}
-              trackTitle="Algorithmic Foundations"
-              trackSubtitle="Graph theory, dynamic programming, divide & conquer, and core data structures."
-              trackIcon={<Code2 size={15} color="#000000" />}
-              trackBadge="Track 1"
-              solvedCount={solvedAlgoCount}
-              totalCount={problemsList.length}
-              showProgressBar={true}
-              ingestButtonText="+ Ingest Algorithm Paper / PDF"
-              onIngestClick={() => setIsAlgoIngestModalOpen(true)}
-              documents={algoDocuments.map((doc) => ({
-                id: doc.id,
-                title: doc.title,
-                filename: doc.filename,
-                problemCount: doc.problems?.length || doc.problemIds?.length || docProblemCounts.get(doc.id) || 0,
-              }))}
-              onReadDocument={(doc) => {
-                const found = algoDocuments.find((d) => d.id === doc.id);
-                if (found) setReadingDoc(found);
-              }}
-              onDownloadDocument={(doc) => {
-                if (activeCourseIdRef.current) window.open(api.getDocumentFileUrl(activeCourseIdRef.current, doc.id, true), '_blank');
-              }}
-              onDeleteDocument={(docId, docTitle) => setDeleteDocModal({ isOpen: true, docId, docTitle })}
-              searchQuery={algoSearchQuery}
-              onSearchChange={setAlgoSearchQuery}
-              searchPlaceholder="Search problems, graphs, DP, trees..."
-              categories={algoCategories}
-              selectedCategory={algoSelectedCategory}
-              onSelectCategory={setAlgoSelectedCategory}
-              selectedTagFilter={tags.selectedTagFilter}
-              onSelectTagFilter={tags.setSelectedTagFilter}
-              availableTags={tags.availableTags}
-              items={filteredAlgoProblems.map((p) => ({
-                id: p.id,
-                title: p.title,
-                category: p.category,
-                difficulty: p.difficulty,
-                isSolved: solvedSet.has(p.id),
-                tags: tags.getTagsForProblem(p.id),
-                documentId: p.documentId,
-              }))}
-              selectedItemId={currentProblemId}
-              onSelectItem={handleSelectProblem}
-              isLoading={isLoadingProblems}
-              loadingMessage="Loading Algorithm challenges..."
-              emptyMessage={
-                problemsList.length === 0
-                  ? 'No algorithm problems available yet. Ingest a paper above to generate dynamic challenges.'
-                  : 'No algorithm problems match your filter.'
-              }
-              headerSlot={
-                courses.length > 0 ? (
-                  <div style={{ padding: '8px 12px', borderBottom: '1px solid #E3E1DE', backgroundColor: '#FFFFFF', display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    <GraduationCap size={14} color="#6B6966" style={{ flexShrink: 0 }} />
-                    <select
-                      value={selectedCourseId || activeCourse?.id || ''}
-                      onChange={(e) => handleSelectCourse(e.target.value)}
-                      style={{ flex: 1, fontSize: '11px', fontWeight: 600, color: '#191919', border: '1px solid #E3E1DE', borderRadius: '6px', padding: '4px 6px', backgroundColor: '#F7F6F5', outline: 'none', cursor: 'pointer', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                    >
-                      {courses.map((c) => (
-                        <option key={c.id} value={c.id} style={{ backgroundColor: '#FFFFFF', color: '#191919' }}>
-                          {c.title}
-                        </option>
-                      ))}
-                    </select>
-                    {activeCourse && (
-                      <button
-                        type="button"
-                        onClick={() => setEditingCourse(activeCourse)}
-                        title={`Edit course (${activeCourse.platform || 'BuildStackLab'})`}
-                        aria-label={`Edit ${activeCourse.title}`}
-                        className="track-course-edit-btn"
-                      >
-                        <Pencil size={12} />
-                      </button>
-                    )}
-                  </div>
-                ) : null
-              }
-            />
-
-            {isLoadingProblems || (isLoading && !problem) ? (
-              <div className="track-empty-state">
-                <Loader2 size={24} className="animate-spin" color="#000000" />
-                <span style={{ fontSize: '13px', fontWeight: 600 }}>Loading Algorithmic Foundations challenges...</span>
+      <div style={{ flex: 1, minHeight: 0, height: 'calc(100vh - 52px)', display: 'flex', backgroundColor: '#F7F6F5', overflow: 'hidden' }}>
+        <TrackSidebar
+          isCollapsed={isSidebarCollapsed}
+          onToggleCollapse={handleToggleSidebar}
+          trackTitle="Engineering Labs"
+          trackSubtitle={
+            labTrackFilter === 'ALL'
+              ? 'All ingested PDFs & labs across DSA, Systems, Database, SysDesign & SDK.'
+              : getLabTrackMeta(labTrackFilter).description
+          }
+          trackIcon={<Sparkles size={15} color="#000000" />}
+          trackBadge={labTrackFilter === 'ALL' ? 'Unified' : getLabTrackMeta(labTrackFilter).badge}
+          solvedCount={solvedTrackCount}
+          totalCount={trackScopedProblems.length}
+          showProgressBar={true}
+          ingestButtonText="+ Ingest PDF / Spec"
+          onIngestClick={() => openIngestModal()}
+          documents={courseDocuments.map((doc) => ({
+            id: doc.id,
+            title: doc.title,
+            filename: doc.filename,
+            problemCount: doc.problems?.length || doc.problemIds?.length || docProblemCounts.get(doc.id) || 0,
+          }))}
+          onReadDocument={(doc) => {
+            const found = courseDocuments.find((d) => d.id === doc.id);
+            if (found) setReadingDoc(found);
+          }}
+          onDownloadDocument={(doc) => {
+            if (activeCourseIdRef.current) window.open(api.getDocumentFileUrl(activeCourseIdRef.current, doc.id, true), '_blank');
+          }}
+          onDeleteDocument={(docId, docTitle) => setDeleteDocModal({ isOpen: true, docId, docTitle })}
+          searchQuery={algoSearchQuery}
+          onSearchChange={setAlgoSearchQuery}
+          searchPlaceholder="Search labs across all tracks..."
+          trackFilter={{
+            options: [
+              { id: 'ALL', label: 'All', count: problemsList.length },
+              ...LAB_TRACK_OPTIONS.map((t) => ({
+                id: t.id,
+                label: t.shortLabel,
+                count: trackCounts[t.id],
+              })),
+            ],
+            selected: labTrackFilter,
+            onSelect: (id) => handleSelectLabTrackFilter(id as 'ALL' | LabTrackId),
+          }}
+          categories={labCategories}
+          selectedCategory={algoSelectedCategory}
+          onSelectCategory={setAlgoSelectedCategory}
+          selectedTagFilter={tags.selectedTagFilter}
+          onSelectTagFilter={tags.setSelectedTagFilter}
+          availableTags={tags.availableTags}
+          items={filteredSidebarProblems.map((p) => ({
+            id: p.id,
+            title: p.title,
+            category: p.category,
+            difficulty: p.difficulty,
+            metaBadge: labTrackFilter === 'ALL' ? getLabTrackMeta(p.track).badge : undefined,
+            isSolved: solvedSet.has(p.id),
+            tags: tags.getTagsForProblem(p.id),
+            documentId: p.documentId,
+          }))}
+          selectedItemId={currentProblemId}
+          onSelectItem={handleSelectProblem}
+          isLoading={isLoadingProblems}
+          loadingMessage="Loading Engineering Labs..."
+          emptyMessage={
+            trackScopedProblems.length === 0
+              ? 'No labs in this filter yet. Ingest a PDF or spec above and select a Lab Type.'
+              : 'No labs match your filter.'
+          }
+          headerSlot={
+            courses.length > 0 ? (
+              <div style={{ padding: '8px 12px', borderBottom: '1px solid #E3E1DE', backgroundColor: '#FFFFFF', display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <GraduationCap size={14} color="#6B6966" style={{ flexShrink: 0 }} />
+                <select
+                  value={selectedCourseId || activeCourse?.id || ''}
+                  onChange={(e) => handleSelectCourse(e.target.value)}
+                  style={{ flex: 1, fontSize: '11px', fontWeight: 600, color: '#191919', border: '1px solid #E3E1DE', borderRadius: '6px', padding: '4px 6px', backgroundColor: '#F7F6F5', outline: 'none', cursor: 'pointer', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >
+                  {courses.map((c) => (
+                    <option key={c.id} value={c.id} style={{ backgroundColor: '#FFFFFF', color: '#191919' }}>
+                      {c.title}
+                    </option>
+                  ))}
+                </select>
+                {activeCourse && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingCourse(activeCourse)}
+                    title={`Edit course (${activeCourse.platform || 'BuildStackLab'})`}
+                    aria-label={`Edit ${activeCourse.title}`}
+                    className="track-course-edit-btn"
+                  >
+                    <Pencil size={12} />
+                  </button>
+                )}
               </div>
-            ) : !problem ? (
-              <div className="track-empty-state">
-                <Code2 size={36} color="#CBD5E1" />
-                <div style={{ fontSize: '15px', fontWeight: 700, color: '#191919' }}>No Algorithm Problems Available</div>
-                <p style={{ fontSize: '12px', color: '#6B6966', maxWidth: '360px', margin: 0 }}>
-                  Upload lecture slides or a problem sheet in the sidebar to automatically synthesize algorithmic challenges.
-                </p>
-                <button type="button" onClick={() => setIsAlgoIngestModalOpen(true)} className="bsl-btn bsl-btn-primary" style={{ padding: '8px 16px', fontSize: '12px' }}>
-                  <Sparkles size={14} />
-                  <span>Ingest Algorithm Paper</span>
+            ) : null
+          }
+        />
+
+        {isLoadingProblems || (selectedTrack === 'ALGORITHMS' && Boolean(selectedCatalogItem) && isLoading && !problem) ? (
+          <div className="track-empty-state">
+            <Loader2 size={24} className="animate-spin" color="#000000" />
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>Loading Engineering Labs...</span>
+          </div>
+        ) : !selectedCatalogItem ? (
+          <div className="track-empty-state">
+            <Code2 size={36} color="#CBD5E1" />
+            <div style={{ fontSize: '15px', fontWeight: 700, color: '#191919' }}>
+              {labTrackFilter === 'ALL'
+                ? 'No Engineering Labs in This Course Yet'
+                : `No ${getLabTrackMeta(labTrackFilter).shortLabel} Labs in This Course Yet`}
+            </div>
+            <p style={{ fontSize: '12px', color: '#6B6966', maxWidth: '400px', margin: 0 }}>
+              Upload a PDF, RFC, design doc, or OpenAPI spec and choose your Lab Type (DSA, Systems, Database, System Design, or SDK).
+            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button type="button" onClick={() => openIngestModal()} className="bsl-btn bsl-btn-primary" style={{ padding: '8px 16px', fontSize: '12px' }}>
+                <Sparkles size={14} />
+                <span>Ingest PDF / Spec</span>
+              </button>
+              {selectedCourseId !== 'course_sdk_engineering' && courses.some((c) => c.id === 'course_sdk_engineering') && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectCourse('course_sdk_engineering')}
+                  className="bsl-btn bsl-btn-secondary"
+                  style={{ padding: '8px 14px', fontSize: '12px' }}
+                >
+                  <span>Open Built-in SDK Curriculum</span>
                 </button>
-              </div>
-            ) : (
-              <div className="track-workspace-main">
+              )}
+            </div>
+          </div>
+        ) : HostedWorkspace ? (
+          <HostedWorkspace
+            key={`hosted_${selectedTrack}_${selectedCourseId}`}
+            hideSidebar
+            externalSelectedItemId={selectedCatalogItem.id}
+            externalProblems={problemsList}
+            courseId={selectedCourseId}
+            courseTitle={activeCourse?.title}
+            coursePlatform={activeCourse?.platform}
+            onRefreshUserStats={fetchUserStats}
+            onProblemCountChange={() => void fetchProblemsCatalog()}
+            onSelectStarterCourse={handleSelectCourse}
+            userStats={userStats}
+          />
+        ) : problem ? (
+          <div className="track-workspace-main">
+            <ResizableSplitPane
+              direction="horizontal"
+              defaultRatio={46}
+              storageKey="split_algo_main"
+              firstPane={
+                <div className="track-panel-card">
+                  <ProblemDescription
+                    problem={problem}
+                    isLoading={isLoading}
+                    submissions={submissions}
+                    testCases={testCases}
+                    userStats={userStats}
+                    onRefreshSubmissions={refreshSubmissions}
+                    onOpenMindsEye={() => void mindsEye.openMindsEye(problem)}
+                    activeTab={leftTab}
+                    onTabChange={setLeftTab}
+                    onRestoreCode={handleRestoreSubmissionCode}
+                    onSelectProblem={handleSelectProblem}
+                    onRegenerateTestCases={() => problem?.id && setIsRegenerateModalOpen(true)}
+                    isRegeneratingTestCases={isRegeneratingTestCases}
+                    appliedTags={tags.getTagsForProblem(problem?.id)}
+                    availableTags={tags.availableTags}
+                    systemTags={tags.systemTags}
+                    onToggleTag={problem?.id ? (tag) => tags.toggleTag(problem.id, tag) : undefined}
+                    onAddTag={problem?.id ? (tag) => tags.setProblemTag(problem.id, tag, true) : undefined}
+                    onDeleteTagGlobally={tags.deleteTagGlobally}
+                  />
+                </div>
+              }
+              secondPane={
                 <ResizableSplitPane
-                  direction="horizontal"
-                  defaultRatio={46}
-                  storageKey="split_algo_main"
+                  direction="vertical"
+                  defaultRatio={64}
+                  storageKey="split_algo_editor"
                   firstPane={
                     <div className="track-panel-card">
-                      <ProblemDescription
-                        problem={problem}
-                        isLoading={isLoading}
-                        submissions={submissions}
-                        testCases={testCases}
-                        userStats={userStats}
-                        onRefreshSubmissions={refreshSubmissions}
-                        onOpenMindsEye={() => void mindsEye.openMindsEye(problem)}
-                        activeTab={leftTab}
-                        onTabChange={setLeftTab}
-                        onRestoreCode={handleRestoreSubmissionCode}
-                        onSelectProblem={handleSelectProblem}
-                        onRegenerateTestCases={() => problem?.id && setIsRegenerateModalOpen(true)}
-                        isRegeneratingTestCases={isRegeneratingTestCases}
-                        appliedTags={tags.getTagsForProblem(problem?.id)}
-                        availableTags={tags.availableTags}
-                        systemTags={tags.systemTags}
-                        onToggleTag={problem?.id ? (tag) => tags.toggleTag(problem.id, tag) : undefined}
-                        onAddTag={problem?.id ? (tag) => tags.setProblemTag(problem.id, tag, true) : undefined}
-                        onDeleteTagGlobally={tags.deleteTagGlobally}
+                      <LeetCodeEditor
+                        key={problem?.id || currentProblemId}
+                        code={code}
+                        setCode={handleCodeChange}
+                        language={language}
+                        setLanguage={handleLanguageChange}
+                        onResetToStarter={handleResetToStarter}
+                        saveStatus={isLoading && problem?.id !== currentProblemId ? 'Loading...' : editorSaveStatus}
+                        problemTitle={problem?.title}
+                        readOnly={isLoading && problem?.id !== currentProblemId}
                       />
                     </div>
                   }
                   secondPane={
-                    <ResizableSplitPane
-                      direction="vertical"
-                      defaultRatio={64}
-                      storageKey="split_algo_editor"
-                      firstPane={
-                        <div className="track-panel-card">
-                          <LeetCodeEditor
-                            key={problem?.id || currentProblemId}
-                            code={code}
-                            setCode={handleCodeChange}
-                            language={language}
-                            setLanguage={handleLanguageChange}
-                            onResetToStarter={handleResetToStarter}
-                            saveStatus={isLoading && problem?.id !== currentProblemId ? 'Loading...' : editorSaveStatus}
-                            problemTitle={problem?.title}
-                            readOnly={isLoading && problem?.id !== currentProblemId}
-                          />
-                        </div>
-                      }
-                      secondPane={
-                        <div className="track-panel-card">
-                          <TestcaseConsole
-                            onRun={handleRun}
-                            onSubmit={handleSubmit}
-                            hasRun={hasRun}
-                            isRunning={isRunning}
-                            executionType={executionType}
-                            submissionResult={submissionResult}
-                            testCases={testCases}
-                            onRegenerateTestCases={() => problem?.id && setIsRegenerateModalOpen(true)}
-                            isRegeneratingTestCases={isRegeneratingTestCases}
-                          />
-                        </div>
-                      }
-                    />
+                    <div className="track-panel-card">
+                      <TestcaseConsole
+                        onRun={handleRun}
+                        onSubmit={handleSubmit}
+                        hasRun={hasRun}
+                        isRunning={isRunning}
+                        executionType={executionType}
+                        submissionResult={submissionResult}
+                        testCases={testCases}
+                        onRegenerateTestCases={() => problem?.id && setIsRegenerateModalOpen(true)}
+                        isRegeneratingTestCases={isRegeneratingTestCases}
+                      />
+                    </div>
                   }
                 />
-              </div>
-            )}
-          </>
-        ) : activeTrack === 'systems' ? (
-          <SystemsInternalsWorkspace
-            courseId={selectedCourseId}
-            courseTitle={activeCourse?.title}
-            coursePlatform={activeCourse?.platform}
-            onRefreshUserStats={fetchUserStats}
-            onProblemCountChange={() => fetchTrackCount('SYSTEMS', setSystemsCount)}
-            userStats={userStats}
-          />
-        ) : activeTrack === 'database' ? (
-          <DatabaseEnginesWorkspace
-            courseId={selectedCourseId}
-            courseTitle={activeCourse?.title}
-            coursePlatform={activeCourse?.platform}
-            onRefreshUserStats={fetchUserStats}
-            onProblemCountChange={() => fetchTrackCount('DATABASE', setDatabaseCount)}
-            userStats={userStats}
-          />
-        ) : (
-          <SystemDesignWorkspace
-            courseId={selectedCourseId}
-            courseTitle={activeCourse?.title}
-            coursePlatform={activeCourse?.platform}
-            onRefreshUserStats={fetchUserStats}
-            onProblemCountChange={() => fetchTrackCount('SYS_DESIGN', setSysDesignCount)}
-            userStats={userStats}
-          />
-        )}
+              }
+            />
+          </div>
+        ) : null}
       </div>
 
       <ProblemCatalogModal
@@ -1259,17 +1293,23 @@ export const LeetCodeLayout: React.FC = () => {
       <DocumentIngestModal
         isOpen={isAlgoIngestModalOpen}
         onClose={() => setIsAlgoIngestModalOpen(false)}
-        title="Ingest Algorithm Literature"
-        subtitle="Generate dynamic coding assignments and algorithmic challenges"
-        icon={<Code2 size={16} color="#000000" />}
-        dropzoneLabel="Upload Lecture Notes or Paper (.pdf)"
-        dropzoneTitle="Click to select lecture notes PDF"
-        dropzoneHint="Supports PDF algorithm papers, notes, or chapter slides"
+        title="Ingest Literature / Spec into Labs"
+        subtitle="Select your target Lab Type and upload a PDF, spec, or technical guide"
+        icon={<Sparkles size={16} color="#000000" />}
+        dropzoneLabel="Upload Paper, RFC, OpenAPI Spec, or Guide"
+        dropzoneTitle="Click to select a PDF, Markdown, YAML, JSON, or TXT file"
+        dropzoneHint={ingestMeta.defaultSubtitle}
+        accept={ingestMeta.accept}
+        acceptedExtensions={ingestMeta.extensions}
         readySubtitle="Click to replace"
-        difficultyLabel="Challenge Difficulty Distribution"
-        loadingFallbackText="Ingesting paper and extracting algorithmic concepts..."
-        submitLabel="Start AI Synthesis"
+        difficultyLabel="Lab Difficulty Distribution"
+        loadingFallbackText={`Synthesizing ${ingestMeta.shortLabel} labs from your document...`}
+        submitLabel={`Generate ${ingestMeta.shortLabel} Labs`}
         submittingLabel="Synthesizing..."
+        documents={courseDocuments}
+        documentsHeading="Ingested Literature & Specs in this Course"
+        docCountUnit="labs"
+        onDeleteDocument={(docId, docTitle) => setDeleteDocModal({ isOpen: true, docId, docTitle })}
         ingestFile={algoIngestFile}
         setIngestFile={setAlgoIngestFile}
         easyCount={algoEasyCount}
@@ -1281,14 +1321,38 @@ export const LeetCodeLayout: React.FC = () => {
         isIngesting={isAlgoIngesting}
         ingestStatusText={algoIngestStatusText}
         fileInputRef={algoFileInputRef}
-        onSubmit={handleStartAlgoIngestion}
+        extraFields={
+          <div>
+            <label htmlFor="ingest-lab-type-select" className="bsl-label">
+              Lab Type
+            </label>
+            <select
+              id="ingest-lab-type-select"
+              value={ingestTrack}
+              onChange={(e) => setIngestTrack(e.target.value as LabTrackId)}
+              disabled={isAlgoIngesting}
+              className="bsl-input"
+              style={{ width: '100%', padding: '8px 10px', fontSize: '12.5px', fontWeight: 600, backgroundColor: '#FFFFFF' }}
+            >
+              {LAB_TRACK_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <p style={{ margin: '5px 0 0 0', fontSize: '11px', color: '#6B6966', lineHeight: 1.4 }}>
+              {ingestMeta.description}
+            </p>
+          </div>
+        }
+        onSubmit={handleStartUnifiedIngestion}
       />
 
       {readingDoc && (
         <PdfReaderModal
           isOpen={true}
           document={readingDoc}
-          courseTitle={activeCourse?.title || 'Algorithmic Foundations'}
+          courseTitle={activeCourse?.title || 'Engineering Labs'}
           coursePlatform={activeCourse?.platform || 'BuildStackLab'}
           onClose={() => setReadingDoc(null)}
         />
@@ -1311,9 +1375,9 @@ export const LeetCodeLayout: React.FC = () => {
       <DeleteDocumentModal
         isOpen={deleteDocModal.isOpen}
         onClose={() => setDeleteDocModal({ isOpen: false, docId: '', docTitle: '' })}
-        onConfirm={handleConfirmDeleteAlgoDocument}
+        onConfirm={handleConfirmDeleteDocument}
         documentTitle={deleteDocModal.docTitle}
-        trackName="Algorithmic Foundations"
+        trackName="Engineering Labs"
       />
 
       <ConfirmDialog

@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import api, { ProblemDto, UserStatsDto } from '../services/api';
 import { TrackScope } from '../utils/courseSelection';
+import { normalizeProblemTrack } from '../utils/labTracks';
 import { useCourseScopedSelection } from './useCourseScopedSelection';
 
 export function buildDocProblemCountMap<T extends { documentId?: string }>(items: readonly T[]): Map<string, number> {
@@ -15,11 +16,14 @@ export function buildDocProblemCountMap<T extends { documentId?: string }>(items
 
 interface UseTrackCatalogOptions<T extends { id: string; title: string; category: string; description: string; documentId?: string }> {
   courseId?: string;
-  track: 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN';
+  track: 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN' | 'SDK';
   scope: TrackScope;
   userPrefix: string;
   propUserStats?: UserStatsDto | null;
   mapProblem: (p: ProblemDto) => T;
+  externalSelectedItemId?: string;
+  externalProblems?: ProblemDto[];
+  onProblemsMutated?: () => Promise<void> | void;
 }
 
 export function useTrackCatalog<T extends { id: string; title: string; category: string; description: string; documentId?: string }>({
@@ -29,40 +33,50 @@ export function useTrackCatalog<T extends { id: string; title: string; category:
   userPrefix,
   propUserStats,
   mapProblem,
+  externalSelectedItemId,
+  externalProblems,
+  onProblemsMutated,
 }: UseTrackCatalogOptions<T>) {
-  const [items, setItems] = useState<T[]>([]);
+  const [fetchedItems, setFetchedItems] = useState<T[]>([]);
   const { selectedId, selectId, reconcileWithItems } = useCourseScopedSelection(scope, userPrefix, courseId);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const hasExternalProblems = externalProblems !== undefined;
+  const [isLoadingState, setIsLoadingState] = useState<boolean>(() => !hasExternalProblems);
   const [internalUserStats, setInternalUserStats] = useState<UserStatsDto | null>(null);
 
-  const mapProblemRef = useRef(mapProblem);
-  useEffect(() => {
-    mapProblemRef.current = mapProblem;
-  }, [mapProblem]);
+  const items = useMemo(() => {
+    if (!externalProblems) return fetchedItems;
+    return externalProblems
+      .filter((p) => normalizeProblemTrack(p.track) === track)
+      .map((p) => mapProblem(p));
+  }, [externalProblems, fetchedItems, track, mapProblem]);
 
   const fetchItems = useCallback(async () => {
-    if (!courseId) {
-      setItems([]);
-      reconcileWithItems([]);
-      setIsLoading(false);
+    if (hasExternalProblems) {
+      if (onProblemsMutated) await onProblemsMutated();
       return;
     }
-    setIsLoading(true);
+    if (!courseId) {
+      setFetchedItems([]);
+      reconcileWithItems([]);
+      setIsLoadingState(false);
+      return;
+    }
+    setIsLoadingState(true);
     try {
       const problems = await api.getCourseTrackProblems(courseId, track);
-      const mapped = (problems || []).map((p) => mapProblemRef.current(p));
-      setItems(mapped);
+      const mapped = (problems || []).map((p) => mapProblem(p));
+      setFetchedItems(mapped);
       reconcileWithItems(mapped);
     } catch (err) {
       console.warn(`Could not load ${track} problems:`, err);
-      setItems([]);
+      setFetchedItems([]);
       reconcileWithItems([]);
     } finally {
-      setIsLoading(false);
+      setIsLoadingState(false);
     }
-  }, [courseId, track, reconcileWithItems]);
+  }, [hasExternalProblems, onProblemsMutated, courseId, track, mapProblem, reconcileWithItems]);
 
   const fetchUserStats = useCallback(async () => {
     try {
@@ -74,17 +88,20 @@ export function useTrackCatalog<T extends { id: string; title: string; category:
   }, []);
 
   useEffect(() => {
-    void fetchItems();
-  }, [fetchItems]);
+    if (!hasExternalProblems) void fetchItems();
+  }, [hasExternalProblems, fetchItems]);
 
   useEffect(() => {
     if (!propUserStats) void fetchUserStats();
   }, [propUserStats, fetchUserStats]);
 
+  const effectiveSelectedId = externalSelectedItemId || selectedId;
+  const isLoading = hasExternalProblems ? false : isLoadingState;
+
   const currentItem = useMemo(() => {
     if (items.length === 0) return null;
-    return items.find((item) => item.id === selectedId) || items[0] || null;
-  }, [items, selectedId]);
+    return items.find((item) => item.id === effectiveSelectedId) || items[0] || null;
+  }, [items, effectiveSelectedId]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -125,7 +142,7 @@ export function useTrackCatalog<T extends { id: string; title: string; category:
 
   return {
     items,
-    selectedId,
+    selectedId: effectiveSelectedId,
     selectId,
     currentItem,
     isLoading,

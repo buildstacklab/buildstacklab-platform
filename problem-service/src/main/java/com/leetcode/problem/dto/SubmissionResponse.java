@@ -23,6 +23,7 @@ public class SubmissionResponse {
     private String failedTestCaseOutput;
     private String failedTestCaseExpected;
     private List<TestCaseResultDto> testCaseResults = new ArrayList<>();
+    private List<String> logs = new ArrayList<>();
 
     public SubmissionResponse() {
     }
@@ -153,5 +154,13 @@ public class SubmissionResponse {
 
     public void setFailedTestCaseExpected(String failedTestCaseExpected) {
         this.failedTestCaseExpected = failedTestCaseExpected;
+    }
+
+    public List<String> getLogs() {
+        return logs;
+    }
+
+    public void setLogs(List<String> logs) {
+        this.logs = logs != null ? logs : new ArrayList<>();
     }
 }

@@ -37,6 +37,7 @@ interface TrackWorkspaceShellProps {
   courseTitle?: string;
   coursePlatform?: string;
   sidebarProps: TrackSidebarProps;
+  hideSidebar?: boolean;
   isLoading: boolean;
   loadingText: string;
   hasActiveItem: boolean;
@@ -46,6 +47,7 @@ interface TrackWorkspaceShellProps {
     subtitle: string;
     ctaLabel: string;
     showUploadedDocs?: boolean;
+    secondaryAction?: { label: string; onClick: () => void };
   };
   splitStorageKey: string;
   leftPane: React.ReactNode;
@@ -58,6 +60,8 @@ interface TrackWorkspaceShellProps {
     dropzoneLabel?: string;
     dropzoneTitle: string;
     dropzoneHint: string;
+    accept?: string;
+    acceptedExtensions?: string[];
     readySubtitle: string;
     difficultyLabel: string;
     loadingFallbackText: string;
@@ -83,6 +87,7 @@ export const TrackWorkspaceShell: React.FC<TrackWorkspaceShellProps> = ({
   courseTitle,
   coursePlatform = 'BuildStackLab',
   sidebarProps,
+  hideSidebar = false,
   isLoading,
   loadingText,
   hasActiveItem,
@@ -95,7 +100,7 @@ export const TrackWorkspaceShell: React.FC<TrackWorkspaceShellProps> = ({
   mindsEye,
 }) => (
   <div className="track-workspace-root">
-    <TrackSidebar {...sidebarProps} />
+    {!hideSidebar && <TrackSidebar {...sidebarProps} />}
 
     {hasActiveItem ? (
       <div className="track-workspace-main">
@@ -119,15 +124,27 @@ export const TrackWorkspaceShell: React.FC<TrackWorkspaceShellProps> = ({
             {emptyState.icon}
             <div style={{ fontSize: '15px', fontWeight: 700, color: '#191919' }}>{emptyState.title}</div>
             <p style={{ fontSize: '12px', color: '#6B6966', maxWidth: '360px', margin: 0 }}>{emptyState.subtitle}</p>
-            <button
-              type="button"
-              onClick={() => docsHook.setIsIngestModalOpen(true)}
-              className="bsl-btn bsl-btn-primary"
-              style={{ padding: '8px 16px', fontSize: '12px' }}
-            >
-              <Sparkles size={14} />
-              <span>{emptyState.ctaLabel}</span>
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button
+                type="button"
+                onClick={() => docsHook.setIsIngestModalOpen(true)}
+                className="bsl-btn bsl-btn-primary"
+                style={{ padding: '8px 16px', fontSize: '12px' }}
+              >
+                <Sparkles size={14} />
+                <span>{emptyState.ctaLabel}</span>
+              </button>
+              {emptyState.secondaryAction && (
+                <button
+                  type="button"
+                  onClick={emptyState.secondaryAction.onClick}
+                  className="bsl-btn bsl-btn-secondary"
+                  style={{ padding: '8px 14px', fontSize: '12px' }}
+                >
+                  <span>{emptyState.secondaryAction.label}</span>
+                </button>
+              )}
+            </div>
 
             {emptyState.showUploadedDocs && docsHook.documents.length > 0 && (
               <div style={{ marginTop: '16px', width: '380px', maxWidth: '90%' }}>
@@ -170,6 +187,8 @@ export const TrackWorkspaceShell: React.FC<TrackWorkspaceShellProps> = ({
       dropzoneLabel={ingestConfig.dropzoneLabel}
       dropzoneTitle={ingestConfig.dropzoneTitle}
       dropzoneHint={ingestConfig.dropzoneHint}
+      accept={ingestConfig.accept}
+      acceptedExtensions={ingestConfig.acceptedExtensions}
       readySubtitle={ingestConfig.readySubtitle}
       difficultyLabel={ingestConfig.difficultyLabel}
       loadingFallbackText={ingestConfig.loadingFallbackText}

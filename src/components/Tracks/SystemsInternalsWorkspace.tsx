@@ -7,7 +7,8 @@ import ResizableSplitPane from '../Common/ResizableSplitPane';
 import WorkspaceTabBar from './shared/WorkspaceTabBar';
 import TrackTestConsole from './shared/TrackTestConsole';
 import TrackWorkspaceShell from './shared/TrackWorkspaceShell';
-import type { ProblemDto, UserStatsDto } from '../../services/api';
+import type { ProblemDto } from '../../services/api';
+import type { HostedTrackWorkspaceProps } from '../../utils/labTracks';
 import { useAuth } from '../../context/AuthContext';
 import { useProblemTags } from '../../hooks/useProblemTags';
 import { useTrackCatalog } from '../../hooks/useTrackCatalog';
@@ -34,15 +35,6 @@ export interface SystemsChallenge {
   courseId?: string;
 }
 
-interface SystemsInternalsWorkspaceProps {
-  courseId?: string;
-  courseTitle?: string;
-  coursePlatform?: string;
-  onRefreshUserStats?: () => void;
-  onProblemCountChange?: () => void;
-  userStats?: UserStatsDto | null;
-}
-
 const mapSystemsProblem = (p: ProblemDto): SystemsChallenge => ({
   id: p.id,
   title: cleanLatexMath(p.title),
@@ -62,13 +54,16 @@ const mapSystemsProblem = (p: ProblemDto): SystemsChallenge => ({
 const getSystemsStarter = (ch: SystemsChallenge | null, lang: string) =>
   getTrackStarterTemplate('SYSTEMS', ch, lang);
 
-export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps> = ({
+export const SystemsInternalsWorkspace: React.FC<HostedTrackWorkspaceProps> = ({
   courseId,
   courseTitle,
   coursePlatform,
   onRefreshUserStats,
   onProblemCountChange,
   userStats: propUserStats,
+  hideSidebar = false,
+  externalSelectedItemId,
+  externalProblems,
 }) => {
   const { user } = useAuth();
   const userPrefix = user?.id || 'guest';
@@ -81,11 +76,15 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
     userPrefix,
     propUserStats,
     mapProblem: mapSystemsProblem,
+    externalSelectedItemId,
+    externalProblems,
+    onProblemsMutated: onProblemCountChange,
   });
 
   const docs = useTrackDocuments({
     courseId,
     track: 'SYSTEMS',
+    enabled: !hideSidebar,
     onProblemsRefresh: catalog.fetchItems,
     onProblemCountChange,
     onRefreshUserStats,
@@ -318,6 +317,7 @@ export const SystemsInternalsWorkspace: React.FC<SystemsInternalsWorkspaceProps>
       trackName="OS & Systems Internals"
       courseTitle={courseTitle || courseId}
       coursePlatform={coursePlatform}
+      hideSidebar={hideSidebar}
       isLoading={catalog.isLoading}
       loadingText="Loading Systems Internals problems..."
       hasActiveItem={Boolean(ch)}

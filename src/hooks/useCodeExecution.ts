@@ -97,6 +97,12 @@ export function useCodeExecution({
     }
   }, [problemId, language, code, isRunning, isSubmitting, onBeforeExecute, defaultSubmitTab, onAfterSubmit, submitErrorFallback]);
 
+  const clearResults = useCallback(() => {
+    setRunResult(null);
+    setSubmissionResult(null);
+    setLastAction(null);
+  }, []);
+
   const activeResult = lastAction === 'submit' ? submissionResult : runResult || submissionResult;
 
   return {
@@ -110,5 +116,6 @@ export function useCodeExecution({
     activeResult,
     handleRun,
     handleSubmit,
+    clearResults,
   };
 }

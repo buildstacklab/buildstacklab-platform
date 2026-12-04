@@ -35,7 +35,7 @@ public class Problem {
     private String documentId;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "track", length = 32)
+    @Column(name = "track", length = 32, columnDefinition = "VARCHAR(32)")
     private TrackType track = TrackType.ALGORITHMS;
 
     @Column(name = "category", length = 64)

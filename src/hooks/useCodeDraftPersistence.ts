@@ -128,12 +128,14 @@ export function useCloudDraftFlush(
 }
 
 interface UseCodeDraftPersistenceOptions<T extends { id: string }> {
-  storageScope: 'systems' | 'db' | 'sysdesign';
+  storageScope: 'systems' | 'db' | 'sysdesign' | 'sdk' | 'general';
   item: T | null;
   userId?: string;
   userPrefix: string;
   submissions: SubmissionRecordDto[];
   getStarterTemplate: (item: T | null, lang: string) => string;
+  defaultLanguage?: string;
+  supportedLanguages?: string[];
 }
 
 export function useCodeDraftPersistence<T extends { id: string }>({
@@ -143,6 +145,8 @@ export function useCodeDraftPersistence<T extends { id: string }>({
   userPrefix,
   submissions,
   getStarterTemplate,
+  defaultLanguage = 'Java',
+  supportedLanguages = SUPPORTED_LANGUAGES,
 }: UseCodeDraftPersistenceOptions<T>) {
   const globalLangKey = `learning_${storageScope}_lang`;
   const allowLegacy = !userId;
@@ -162,9 +166,9 @@ export function useCodeDraftPersistence<T extends { id: string }>({
 
   const [language, setLanguage] = useState<string>(() => {
     try {
-      return localStorage.getItem(globalLangKey) || 'Java';
+      return localStorage.getItem(globalLangKey) || defaultLanguage;
     } catch {
-      return 'Java';
+      return defaultLanguage;
     }
   });
   const languageRef = useRef(language);
@@ -217,7 +221,7 @@ export function useCodeDraftPersistence<T extends { id: string }>({
   const collectLocalDrafts = useCallback(
     (itemId: string, targetLang?: string): Record<string, StoredDraft | null> => {
       const result: Record<string, StoredDraft | null> = {};
-      const langs = targetLang ? [targetLang] : SUPPORTED_LANGUAGES;
+      const langs = targetLang ? [targetLang] : supportedLanguages;
       for (const lang of langs) {
         const mem = codeDraftsRef.current[`${itemId}:${lang}`] || null;
         const stored = readScopedStoredDraft(storageScope, userPrefix, allowLegacy, itemId, lang);
@@ -229,7 +233,7 @@ export function useCodeDraftPersistence<T extends { id: string }>({
       }
       return result;
     },
-    [storageScope, userPrefix, allowLegacy]
+    [storageScope, userPrefix, allowLegacy, supportedLanguages]
   );
 
   useEffect(() => {
@@ -258,10 +262,10 @@ export function useCodeDraftPersistence<T extends { id: string }>({
     const applyResolved = (cloudDraft?: CodeDraftDto | null) => {
       const resolved = resolveLatestProblemCode({
         problem: item,
-        languages: SUPPORTED_LANGUAGES,
+        languages: supportedLanguages,
         explicitLang,
         savedLastLang,
-        fallbackLang: languageRef.current || 'Java',
+        fallbackLang: languageRef.current || defaultLanguage,
         localDraftsByLang,
         cloudDraft,
         submissions: itemSubs,
@@ -321,6 +325,8 @@ export function useCodeDraftPersistence<T extends { id: string }>({
     storageScope,
     userPrefix,
     allowLegacy,
+    defaultLanguage,
+    supportedLanguages,
     collectLocalDrafts,
     getDraftKey,
     syncActiveEditor,

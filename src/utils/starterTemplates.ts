@@ -493,7 +493,7 @@ export const formatStarterTemplate = (rawCode: string, language: string): string
 };
 
 export const getTrackStarterTemplate = (
-  track: 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN',
+  track: 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN' | 'SDK',
   item: { title?: string; slug?: string; starterTemplates?: Record<string, string> } | null,
   targetLang: string
 ): string => {
@@ -505,6 +505,11 @@ export const getTrackStarterTemplate = (
 
   if (current && current.trim() && !isGenericDummyTemplate(current)) {
     return formatStarterTemplate(current, targetLang);
+  }
+
+  if (track === 'SDK') {
+    const rawModule = templates['TypeScript'] || templates['JavaScript'] || current || '';
+    return rawModule ? formatStarterTemplate(rawModule, targetLang) : '';
   }
 
   const title = (item.title || '').toLowerCase();

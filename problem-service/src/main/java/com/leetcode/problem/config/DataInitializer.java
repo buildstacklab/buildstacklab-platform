@@ -14,6 +14,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.*;
 
 @Configuration
@@ -28,6 +32,8 @@ public class DataInitializer implements CommandLineRunner {
     private final CourseDocumentRepository courseDocumentRepository;
     private final TestCaseRepository testCaseRepository;
     private final SubmissionRepository submissionRepository;
+    private final DataSource dataSource;
+    private final SdkCurriculumSeeder sdkCurriculumSeeder;
 
     public DataInitializer(UserRepository userRepository,
                            PasswordEncoder passwordEncoder,
@@ -35,7 +41,9 @@ public class DataInitializer implements CommandLineRunner {
                            CourseRepository courseRepository,
                            CourseDocumentRepository courseDocumentRepository,
                            TestCaseRepository testCaseRepository,
-                           SubmissionRepository submissionRepository) {
+                           SubmissionRepository submissionRepository,
+                           DataSource dataSource,
+                           SdkCurriculumSeeder sdkCurriculumSeeder) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.problemRepository = problemRepository;
@@ -43,17 +51,42 @@ public class DataInitializer implements CommandLineRunner {
         this.courseDocumentRepository = courseDocumentRepository;
         this.testCaseRepository = testCaseRepository;
         this.submissionRepository = submissionRepository;
+        this.dataSource = dataSource;
+        this.sdkCurriculumSeeder = sdkCurriculumSeeder;
     }
 
     @Override
     @Transactional
     public void run(String... args) {
+        widenLegacyTrackColumn();
         purgeDemoAccounts();
         seedPrimaryAccounts();
         cleanupHardcodedSystemsProblems();
         healTrackTypes();
+        sdkCurriculumSeeder.seedIfEmpty();
         sanitizeAndBalanceExistingProblems();
         log.info("Database initialized cleanly. Self-service registration active.");
+    }
+
+    /**
+     * Widens legacy H2 ENUM columns on problems.track to VARCHAR(32) so newly added TrackType values (e.g. SDK) work cleanly.
+     */
+    void widenLegacyTrackColumn() {
+        try (Connection conn = dataSource.getConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(
+                     "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS " +
+                             "WHERE UPPER(TABLE_NAME) = 'PROBLEMS' AND UPPER(COLUMN_NAME) = 'TRACK'")) {
+            if (rs.next()) {
+                String dataType = rs.getString(1);
+                if (dataType != null && dataType.toUpperCase(Locale.ROOT).contains("ENUM")) {
+                    st.execute("ALTER TABLE problems ALTER COLUMN track VARCHAR(32)");
+                    log.info("Migrated legacy problems.track column from {} to VARCHAR(32)", dataType);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Track column migration check skipped: {}", e.getMessage());
+        }
     }
 
     private void seedPrimaryAccounts() {
@@ -117,13 +150,25 @@ public class DataInitializer implements CommandLineRunner {
             }
 
             if (p.getStarterTemplates() != null) {
-                String oldJs = p.getStarterTemplates().get("JavaScript");
-                String oldTs = p.getStarterTemplates().get("TypeScript");
-                com.leetcode.problem.service.AiProblemGeneratorService.ensureAllStarterTemplates(p.getStarterTemplates());
-                String newJs = p.getStarterTemplates().get("JavaScript");
-                String newTs = p.getStarterTemplates().get("TypeScript");
-                if (!Objects.equals(oldJs, newJs) || !Objects.equals(oldTs, newTs)) {
-                    changed = true;
+                if (p.getTrack() == TrackType.SDK) {
+                    String cpp = p.getStarterTemplates().get("C++");
+                    if (cpp != null && com.leetcode.problem.service.AiProblemGeneratorService.isGenericDummy(cpp)) {
+                        p.getStarterTemplates().remove("C++");
+                        changed = true;
+                    }
+                    if (com.leetcode.problem.service.CodeTemplateFormatter.needsFormatting(p.getStarterTemplates())) {
+                        com.leetcode.problem.service.CodeTemplateFormatter.normalizeMap(p.getStarterTemplates());
+                        changed = true;
+                    }
+                } else {
+                    String oldJs = p.getStarterTemplates().get("JavaScript");
+                    String oldTs = p.getStarterTemplates().get("TypeScript");
+                    com.leetcode.problem.service.AiProblemGeneratorService.ensureAllStarterTemplates(p.getStarterTemplates());
+                    String newJs = p.getStarterTemplates().get("JavaScript");
+                    String newTs = p.getStarterTemplates().get("TypeScript");
+                    if (!Objects.equals(oldJs, newJs) || !Objects.equals(oldTs, newTs)) {
+                        changed = true;
+                    }
                 }
             }
 

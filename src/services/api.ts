@@ -1,4 +1,7 @@
+import { BuildStackTransport } from './transport';
+
 const API_BASE = typeof window !== 'undefined' ? '/api' : 'http://localhost:8080/api';
+const ORIGIN_BASE = typeof window !== 'undefined' ? '' : 'http://localhost:8080';
 
 export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD';
 
@@ -9,7 +12,7 @@ export interface ProblemDto {
   difficulty: Difficulty;
   description: string;
   constraints: string[];
-  track?: 'ALGORITHMS' | 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN';
+  track?: 'ALGORITHMS' | 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN' | 'SDK';
   category?: string;
   invariants?: string[];
   testHarnessCode?: string;
@@ -435,6 +438,7 @@ export interface RunCodeResponseDto {
   totalTestCases: number;
   compileError?: string;
   testCaseResults: TestCaseResultDto[];
+  logs?: string[];
 }
 
 export interface SubmissionResponseDto {
@@ -454,6 +458,7 @@ export interface SubmissionResponseDto {
   failedTestCaseOutput?: string;
   failedTestCaseExpected?: string;
   testCaseResults: TestCaseResultDto[];
+  logs?: string[];
 }
 
 export interface SubmissionRecordDto {
@@ -496,69 +501,29 @@ const getAuthHeaders = (): Record<string, string> => {
   return {};
 };
 
-const parseError = async (res: Response, fallback: string): Promise<string> => {
-  try {
-    const errJson = await res.json();
-    return errJson?.message || errJson?.error || fallback;
-  } catch {
-    try {
-      const text = await res.text();
-      return text || fallback;
-    } catch {
-      return fallback;
-    }
-  }
-};
-
-const buildHeaders = (body: unknown, isPublic = false, extraHeaders?: HeadersInit): HeadersInit => ({
-  ...(typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-  ...(!isPublic ? getAuthHeaders() : {}),
-  ...extraHeaders,
+const transport = new BuildStackTransport({
+  baseUrl: API_BASE,
+  getDefaultHeaders: (opts) => (opts.skipAuth ? undefined : getAuthHeaders()),
 });
 
-const request = async <T>(
-  path: string,
-  fallbackError: string,
-  init: RequestInit = {},
-  isPublic = false
-): Promise<T> => {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: buildHeaders(init.body, isPublic, init.headers),
-  });
-  if (!res.ok) throw new Error(await parseError(res, fallbackError));
-  if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T;
-  const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
-};
-
-const tryRequest = async <T>(path: string, fallback: T, init: RequestInit = {}): Promise<T> => {
-  try {
-    const res = await fetch(`${API_BASE}${path}`, {
-      ...init,
-      headers: buildHeaders(init.body, false, init.headers),
-    });
-    if (!res.ok || res.status === 204) return fallback;
-    const text = await res.text();
-    return (text ? JSON.parse(text) : fallback) as T;
-  } catch {
-    return fallback;
-  }
-};
+const rootTransport = new BuildStackTransport({
+  baseUrl: ORIGIN_BASE,
+  getDefaultHeaders: (opts) => (opts.skipAuth ? undefined : getAuthHeaders()),
+});
 
 const authPost = async (path: string, body: unknown, fallbackError: string): Promise<AuthResponseDto> => {
-  let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+    return await transport.request<AuthResponseDto>('POST', path, {
+      body,
+      skipAuth: true,
+      fallbackError,
     });
-  } catch {
-    throw new Error('Unable to connect to authentication server. Please check your network connection.');
+  } catch (err: unknown) {
+    if (err instanceof TypeError) {
+      throw new Error('Unable to connect to authentication server. Please check your network connection.');
+    }
+    throw err;
   }
-  if (!res.ok) throw new Error(await parseError(res, fallbackError));
-  return res.json();
 };
 
 export const api = {
@@ -572,67 +537,103 @@ export const api = {
   getCurrentUser: async (token?: string): Promise<UserDto> => {
     const activeToken = token || (typeof window !== 'undefined' ? localStorage.getItem('learning_auth_token') : null);
     if (!activeToken) throw new Error('No active session token');
-    return request<UserDto>('/auth/me', 'Failed to fetch authenticated user session', {
+    return transport.request<UserDto>('GET', '/auth/me', {
+      skipAuth: true,
+      fallbackError: 'Failed to fetch authenticated user session',
       headers: { Authorization: `Bearer ${activeToken}` },
-    }, true);
+    });
   },
 
   // Problem & Testcase APIs
-  getCourseTrackProblems: (courseId: string, track: string = 'SYSTEMS'): Promise<ProblemDto[]> =>
-    request(`/courses/${encodeURIComponent(courseId)}/problems?track=${encodeURIComponent(track)}`, `Failed to fetch ${track} problems for course ${courseId}`),
+  getCourseTrackProblems: (courseId: string, track?: string): Promise<ProblemDto[]> =>
+    transport.request('GET', `/courses/${encodeURIComponent(courseId)}/problems`, {
+      query: track ? { track } : undefined,
+      fallbackError: `Failed to fetch ${track || 'all'} problems for course ${courseId}`,
+    }),
 
   getProblem: (problemId: string = '1'): Promise<ProblemDto> =>
-    request(`/problems/${encodeURIComponent(problemId)}`, `Failed to fetch problem ${problemId}`),
+    transport.request('GET', `/problems/${encodeURIComponent(problemId)}`, {
+      fallbackError: `Failed to fetch problem ${problemId}`,
+    }),
 
   createProblem: (problemData: Partial<ProblemDto>): Promise<ProblemDto> =>
-    request('/problems', 'Failed to create problem', { method: 'POST', body: JSON.stringify(problemData) }),
+    transport.request('POST', '/problems', {
+      body: problemData,
+      fallbackError: 'Failed to create problem',
+    }),
 
   addTestCase: (problemId: string, testCase: Partial<TestCaseDto>): Promise<TestCaseDto> =>
-    request(`/problems/${encodeURIComponent(problemId)}/testcases`, `Failed to add testcase to problem ${problemId}`, { method: 'POST', body: JSON.stringify(testCase) }),
+    transport.request('POST', `/problems/${encodeURIComponent(problemId)}/testcases`, {
+      body: testCase,
+      fallbackError: `Failed to add testcase to problem ${problemId}`,
+    }),
 
   getTestCases: (problemId: string = '1'): Promise<TestCaseDto[]> =>
-    request(`/problems/${encodeURIComponent(problemId)}/testcases/samples`, `Failed to fetch test cases for problem ${problemId}`),
+    transport.request('GET', `/problems/${encodeURIComponent(problemId)}/testcases/samples`, {
+      fallbackError: `Failed to fetch test cases for problem ${problemId}`,
+    }),
 
   regenerateProblemTestCases: (problemId: string): Promise<TestCaseDto[]> =>
-    request(`/problems/${encodeURIComponent(problemId)}/testcases/regenerate`, 'Failed to regenerate test cases', { method: 'POST' }),
+    transport.request('POST', `/problems/${encodeURIComponent(problemId)}/testcases/regenerate`, {
+      fallbackError: 'Failed to regenerate test cases',
+    }),
 
   // Code Execution & Submissions
   runCode: (problemId: string, language: string, code: string): Promise<RunCodeResponseDto> =>
-    request(`/problems/${encodeURIComponent(problemId)}/run`, 'Run code execution failed', { method: 'POST', body: JSON.stringify({ language, code }) }),
+    transport.request('POST', `/problems/${encodeURIComponent(problemId)}/run`, {
+      body: { language, code },
+      fallbackError: 'Run code execution failed',
+    }),
 
   submitCode: (problemId: string, language: string, code: string): Promise<SubmissionResponseDto> =>
-    request('/submissions', 'Submission evaluation failed', { method: 'POST', body: JSON.stringify({ problemId, language, code }) }),
+    transport.request('POST', '/submissions', {
+      body: { problemId, language, code },
+      fallbackError: 'Submission evaluation failed',
+    }),
 
-  getSubmissions: (problemId: string = '1', userId?: string): Promise<SubmissionRecordDto[]> => {
-    const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
-    return request(`/problems/${encodeURIComponent(problemId)}/submissions${qs}`, `Failed to fetch submissions for problem ${problemId}`);
-  },
+  getSubmissions: (problemId: string = '1', userId?: string): Promise<SubmissionRecordDto[]> =>
+    transport.request('GET', `/problems/${encodeURIComponent(problemId)}/submissions`, {
+      query: { userId },
+      fallbackError: `Failed to fetch submissions for problem ${problemId}`,
+    }),
 
-  getUserStats: (userId?: string): Promise<UserStatsDto> => {
-    const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
-    return request(`/users/stats${qs}`, 'Failed to fetch user statistics');
-  },
+  getUserStats: (userId?: string): Promise<UserStatsDto> =>
+    transport.request('GET', '/users/stats', {
+      query: { userId },
+      fallbackError: 'Failed to fetch user statistics',
+    }),
 
   // Course & Document Management APIs
   getCourses: (): Promise<CourseDto[]> =>
-    request('/courses', 'Failed to fetch courses'),
+    transport.request('GET', '/courses', { fallbackError: 'Failed to fetch courses' }),
 
   createCourse: (course: Partial<CourseDto>): Promise<CourseDto> =>
-    request('/courses', 'Failed to create course', { method: 'POST', body: JSON.stringify(course) }),
+    transport.request('POST', '/courses', {
+      body: course,
+      fallbackError: 'Failed to create course',
+    }),
 
   updateCourse: (courseId: string, course: Partial<CourseDto>): Promise<CourseDto> =>
-    request(`/courses/${encodeURIComponent(courseId)}`, `Failed to update course ${courseId}`, { method: 'PUT', body: JSON.stringify(course) }),
+    transport.request('PUT', `/courses/${encodeURIComponent(courseId)}`, {
+      body: course,
+      fallbackError: `Failed to update course ${courseId}`,
+    }),
 
   deleteCourse: (courseId: string): Promise<void> =>
-    request(`/courses/${encodeURIComponent(courseId)}`, `Failed to delete course ${courseId}`, { method: 'DELETE' }),
+    transport.request('DELETE', `/courses/${encodeURIComponent(courseId)}`, {
+      fallbackError: `Failed to delete course ${courseId}`,
+    }),
 
-  getCourseDocuments: (courseId: string, track?: string): Promise<CourseDocumentDto[]> => {
-    const qs = track ? `?track=${encodeURIComponent(track)}` : '';
-    return request(`/courses/${encodeURIComponent(courseId)}/documents${qs}`, `Failed to fetch documents for course ${courseId}`);
-  },
+  getCourseDocuments: (courseId: string, track?: string): Promise<CourseDocumentDto[]> =>
+    transport.request('GET', `/courses/${encodeURIComponent(courseId)}/documents`, {
+      query: track ? { track } : undefined,
+      fallbackError: `Failed to fetch documents for course ${courseId}`,
+    }),
 
   deleteCourseDocument: (courseId: string, docId: string): Promise<void> =>
-    request(`/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docId)}`, `Failed to delete document ${docId}`, { method: 'DELETE' }),
+    transport.request('DELETE', `/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docId)}`, {
+      fallbackError: `Failed to delete document ${docId}`,
+    }),
 
   uploadCourseDocument: (
     courseId: string,
@@ -647,89 +648,119 @@ export const api = {
     if (options?.easyCount !== undefined) formData.append('easyCount', String(options.easyCount));
     if (options?.mediumCount !== undefined) formData.append('mediumCount', String(options.mediumCount));
     if (options?.hardCount !== undefined) formData.append('hardCount', String(options.hardCount));
-    return request(`/courses/${encodeURIComponent(courseId)}/documents`, 'Failed to upload document and generate AI problems', { method: 'POST', body: formData });
+    return transport.request('POST', `/courses/${encodeURIComponent(courseId)}/documents`, {
+      body: formData,
+      fallbackError: 'Failed to upload document and generate AI problems',
+    });
   },
 
   getDocumentFileUrl: (courseId: string, docId: string, download: boolean = false): string =>
-    `${API_BASE}/courses/${courseId}/documents/${docId}/file${download ? '?download=true' : ''}`,
+    transport.buildUrl(
+      `/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docId)}/file`,
+      download ? { download: true } : undefined
+    ),
 
   // Cloud Code Drafts
   saveCodeDraft: (problemId: string, language: string, code: string, keepalive: boolean = false): Promise<CodeDraftDto | null> =>
-    tryRequest(`/problems/${encodeURIComponent(problemId)}/draft`, null, { method: 'PUT', body: JSON.stringify({ language, code }), keepalive }),
+    transport.tryRequest('PUT', `/problems/${encodeURIComponent(problemId)}/draft`, null, {
+      body: { language, code },
+      keepalive,
+    }),
 
-  getCodeDraft: (problemId: string, language?: string): Promise<CodeDraftDto | null> => {
-    const qs = language ? `?language=${encodeURIComponent(language)}` : '';
-    return tryRequest(`/problems/${encodeURIComponent(problemId)}/draft${qs}`, null);
-  },
+  getCodeDraft: (problemId: string, language?: string): Promise<CodeDraftDto | null> =>
+    transport.tryRequest('GET', `/problems/${encodeURIComponent(problemId)}/draft`, null, {
+      query: { language },
+    }),
 
   deleteCodeDraft: async (problemId: string, language: string): Promise<void> => {
-    await tryRequest(`/problems/${encodeURIComponent(problemId)}/draft?language=${encodeURIComponent(language)}`, null, { method: 'DELETE' });
+    await transport.tryRequest('DELETE', `/problems/${encodeURIComponent(problemId)}/draft`, null, {
+      query: { language },
+    });
   },
 
   // Dynamic Game Intuition
   getProblemGameIntuition: (problemId: string): Promise<GameIntuitionData> =>
-    request(`/problems/${encodeURIComponent(problemId)}/game-intuition`, 'Failed to load game intuition'),
+    transport.request('GET', `/problems/${encodeURIComponent(problemId)}/game-intuition`, {
+      fallbackError: 'Failed to load game intuition',
+    }),
 
   regenerateGameIntuition: (problemId: string): Promise<GameIntuitionData> =>
-    request(`/problems/${encodeURIComponent(problemId)}/game-intuition/regenerate`, 'Failed to regenerate game intuition', { method: 'POST' }),
+    transport.request('POST', `/problems/${encodeURIComponent(problemId)}/game-intuition/regenerate`, {
+      fallbackError: 'Failed to regenerate game intuition',
+    }),
 
   // Cloud Whiteboards
   saveProblemWhiteboard: (problemId: string, data: string): Promise<WhiteboardDto | null> =>
-    tryRequest(`/problems/${encodeURIComponent(problemId)}/whiteboard`, null, { method: 'PUT', body: JSON.stringify({ data }) }),
+    transport.tryRequest('PUT', `/problems/${encodeURIComponent(problemId)}/whiteboard`, null, {
+      body: { data },
+    }),
 
   getProblemWhiteboard: (problemId: string): Promise<WhiteboardDto | null> =>
-    tryRequest(`/problems/${encodeURIComponent(problemId)}/whiteboard`, null),
+    transport.tryRequest('GET', `/problems/${encodeURIComponent(problemId)}/whiteboard`, null),
 
   getAllWhiteboards: (): Promise<WhiteboardDto[]> =>
-    tryRequest('/problems/whiteboard/all', []),
+    transport.tryRequest('GET', '/problems/whiteboard/all', []),
 
   saveDocumentWhiteboard: (docId: string, data: string): Promise<WhiteboardDto | null> =>
-    tryRequest(`/courses/documents/${encodeURIComponent(docId)}/whiteboard`, null, { method: 'PUT', body: JSON.stringify({ data }) }),
+    transport.tryRequest('PUT', `/courses/documents/${encodeURIComponent(docId)}/whiteboard`, null, {
+      body: { data },
+    }),
 
   getDocumentWhiteboard: (docId: string): Promise<WhiteboardDto | null> =>
-    tryRequest(`/courses/documents/${encodeURIComponent(docId)}/whiteboard`, null),
+    transport.tryRequest('GET', `/courses/documents/${encodeURIComponent(docId)}/whiteboard`, null),
 
   // Problem Tags
   getUserProblemTags: (): Promise<UserTagsSnapshot | null> =>
-    tryRequest('/problems/tags', null),
+    transport.tryRequest('GET', '/problems/tags', null),
 
   setProblemTag: (problemId: string, tag: string, enabled: boolean): Promise<(UserTagsSnapshot & { problemId: string; tag: string; enabled: boolean }) | null> =>
-    tryRequest(`/problems/${encodeURIComponent(problemId)}/tags`, null, { method: 'PUT', body: JSON.stringify({ tag, enabled }) }),
+    transport.tryRequest('PUT', `/problems/${encodeURIComponent(problemId)}/tags`, null, {
+      body: { tag, enabled },
+    }),
 
   deleteUserTagGlobally: (tag: string): Promise<(UserTagsSnapshot & { deletedTag: string }) | null> =>
-    tryRequest(`/problems/tags?tag=${encodeURIComponent(tag)}`, null, { method: 'DELETE' }),
+    transport.tryRequest('DELETE', '/problems/tags', null, {
+      query: { tag },
+    }),
 
   // AI Endpoints
   defineWord: (req: AiWordExplanationRequest): Promise<AiWordExplanationDto | null> =>
-    tryRequest('/ai/define-word', null, { method: 'POST', body: JSON.stringify(req) }),
+    transport.tryRequest('POST', '/ai/define-word', null, { body: req }),
 
   askDoubt: (req: AiDoubtChatRequest): Promise<AiDoubtChatResponse | null> =>
-    tryRequest('/ai/ask-doubt', null, { method: 'POST', body: JSON.stringify(req) }),
+    transport.tryRequest('POST', '/ai/ask-doubt', null, { body: req }),
 
   getSpatialMentalModel: (req: SpatialMentalModelRequest): Promise<SpatialMentalModelDto | null> =>
-    tryRequest('/ai/mental-model', null, { method: 'POST', body: JSON.stringify(req) }),
+    transport.tryRequest('POST', '/ai/mental-model', null, { body: req }),
+
+  // OpenAPI Contract Spec
+  getOpenApiSpec: (): Promise<Record<string, unknown> | null> =>
+    rootTransport.tryRequest<Record<string, unknown> | null>('GET', '/v3/api-docs', null),
 
   // Problem Illustrations
   getProblemIllustrations: (problemId: string): Promise<ProblemIllustrationDto[]> =>
-    tryRequest(`/problems/${encodeURIComponent(problemId)}/illustrations`, []),
+    transport.tryRequest('GET', `/problems/${encodeURIComponent(problemId)}/illustrations`, []),
 
   uploadProblemIllustration: (problemId: string, file: File, title?: string): Promise<ProblemIllustrationDto> => {
     const formData = new FormData();
     formData.append('file', file);
     if (title) formData.append('title', title);
-    return request(`/problems/${encodeURIComponent(problemId)}/illustrations`, 'Failed to upload illustration', { method: 'POST', body: formData });
+    return transport.request('POST', `/problems/${encodeURIComponent(problemId)}/illustrations`, {
+      body: formData,
+      fallbackError: 'Failed to upload illustration',
+    });
   },
 
   updateProblemIllustrationTitle: (problemId: string, illustrationId: string, title: string): Promise<ProblemIllustrationDto> =>
-    request(`/problems/${encodeURIComponent(problemId)}/illustrations/${encodeURIComponent(illustrationId)}`, 'Failed to update illustration title', { method: 'PATCH', body: JSON.stringify({ title }) }),
+    transport.request('PATCH', `/problems/${encodeURIComponent(problemId)}/illustrations/${encodeURIComponent(illustrationId)}`, {
+      body: { title },
+      fallbackError: 'Failed to update illustration title',
+    }),
 
   deleteProblemIllustration: async (problemId: string, illustrationId: string): Promise<boolean> => {
     try {
-      const res = await fetch(`${API_BASE}/problems/${encodeURIComponent(problemId)}/illustrations/${encodeURIComponent(illustrationId)}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders(),
-      });
-      return res.ok;
+      await transport.request('DELETE', `/problems/${encodeURIComponent(problemId)}/illustrations/${encodeURIComponent(illustrationId)}`);
+      return true;
     } catch {
       return false;
     }

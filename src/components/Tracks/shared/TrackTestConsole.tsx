@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play, Zap, Loader2, CheckCircle2, XCircle, Timer } from 'lucide-react';
+import { Play, Zap, Loader2, CheckCircle2, XCircle, Timer, RotateCcw } from 'lucide-react';
 import type { RunCodeResponseDto, SubmissionResponseDto } from '../../../services/api';
 
 interface TrackTestConsoleProps {
@@ -13,6 +13,8 @@ interface TrackTestConsoleProps {
   lastAction: 'run' | 'submit' | null;
   onRun: () => void;
   onSubmit: () => void;
+  onRegenerateTestCases?: () => void;
+  isRegeneratingTestCases?: boolean;
   runLabel?: string;
   runningLabel?: string;
   submitLabel?: string;
@@ -35,6 +37,8 @@ export const TrackTestConsole: React.FC<TrackTestConsoleProps> = ({
   lastAction,
   onRun,
   onSubmit,
+  onRegenerateTestCases,
+  isRegeneratingTestCases = false,
   runLabel = 'Run Tests',
   runningLabel = 'Running...',
   submitLabel = 'Submit Challenge',
@@ -75,12 +79,25 @@ export const TrackTestConsole: React.FC<TrackTestConsoleProps> = ({
               className={`track-tab-btn track-tab-btn--pill${consoleTab === 'raw' ? ' is-active' : ''}`}
               style={{ fontSize: '11px', padding: '4px 10px' }}
             >
-              Raw Logs
+              Raw Logs{activeResult?.logs?.length ? ` (${activeResult.logs.length})` : ''}
             </button>
           )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {onRegenerateTestCases && (
+            <button
+              type="button"
+              onClick={onRegenerateTestCases}
+              disabled={busy || isRegeneratingTestCases || !hasTarget}
+              className="cognition-btn-secondary"
+              style={{ fontSize: '11.5px', padding: '5px 10px', gap: '5px' }}
+              title="Regenerate test suite for this lab"
+            >
+              <RotateCcw size={11} className={isRegeneratingTestCases ? 'animate-spin' : ''} color="#191919" />
+              <span>{isRegeneratingTestCases ? 'Regenerating...' : 'Regenerate Tests'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onRun}
@@ -118,9 +135,23 @@ export const TrackTestConsole: React.FC<TrackTestConsoleProps> = ({
           </div>
         ) : activeResult ? (
           consoleTab === 'raw' ? (
-            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#94A3B8' }}>
-              {JSON.stringify(activeResult, null, 2)}
-            </pre>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {activeResult.logs && activeResult.logs.length > 0 && (
+                <div style={{ backgroundColor: '#0B1120', border: '1px solid #1E293B', borderRadius: '6px', padding: '8px 10px' }}>
+                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#38BDF8', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    HTTP / Runtime Trace ({activeResult.logs.length})
+                  </div>
+                  {activeResult.logs.map((line, i) => (
+                    <div key={i} style={{ fontSize: '11px', color: '#E2E8F0', fontFamily: 'monospace', lineHeight: 1.5 }}>
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#94A3B8' }}>
+                {JSON.stringify(activeResult, null, 2)}
+              </pre>
+            </div>
           ) : (
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid #1E293B', flexWrap: 'wrap', gap: '8px' }}>
