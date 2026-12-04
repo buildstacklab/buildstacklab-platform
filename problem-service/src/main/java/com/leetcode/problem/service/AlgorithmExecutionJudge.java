@@ -195,7 +195,7 @@ public class AlgorithmExecutionJudge {
             Files.writeString(solFile.toPath(), solContent.toString());
 
             // Phase 1: Compile Solution.java with javac to capture exact compiler errors
-            ProcessBuilder javacPb = new ProcessBuilder(resolveBinaryPath("javac"), "-cp", ".", "Solution.java");
+            ProcessBuilder javacPb = new ProcessBuilder(JudgeUtils.resolveBinaryPath("javac"), "-cp", ".", "Solution.java");
             javacPb.directory(tempDir);
             Process javacProc = javacPb.start();
 
@@ -588,7 +588,7 @@ public class AlgorithmExecutionJudge {
             Files.writeString(runnerFile.toPath(), harness.toString());
 
             // Compile UniversalRunner
-            ProcessBuilder runnerCompilePb = new ProcessBuilder(resolveBinaryPath("javac"), "-cp", ".", "UniversalRunner.java");
+            ProcessBuilder runnerCompilePb = new ProcessBuilder(JudgeUtils.resolveBinaryPath("javac"), "-cp", ".", "UniversalRunner.java");
             runnerCompilePb.directory(tempDir);
             Process runnerCompileProc = runnerCompilePb.start();
             boolean rCompDone = runnerCompileProc.waitFor(5, TimeUnit.SECONDS);
@@ -600,7 +600,7 @@ public class AlgorithmExecutionJudge {
             }
 
             // Run UniversalRunner
-            ProcessBuilder pb = new ProcessBuilder(resolveBinaryPath("java"), "-cp", ".", "UniversalRunner");
+            ProcessBuilder pb = new ProcessBuilder(JudgeUtils.resolveBinaryPath("java"), "-cp", ".", "UniversalRunner");
             pb.directory(tempDir);
             pb.redirectErrorStream(false);
             Process proc = pb.start();
@@ -792,7 +792,7 @@ public class AlgorithmExecutionJudge {
 
             Files.writeString(tempFile.toPath(), harness.toString());
 
-            ProcessBuilder pb = new ProcessBuilder(resolveBinaryPath("python3"), tempFile.getAbsolutePath());
+            ProcessBuilder pb = new ProcessBuilder(JudgeUtils.resolveBinaryPath("python3"), tempFile.getAbsolutePath());
             Process proc = pb.start();
 
             boolean finished = proc.waitFor(4, TimeUnit.SECONDS);
@@ -967,7 +967,7 @@ public class AlgorithmExecutionJudge {
 
             Files.writeString(tempFile.toPath(), harness.toString());
 
-            ProcessBuilder pb = new ProcessBuilder(resolveBinaryPath("node"), tempFile.getAbsolutePath());
+            ProcessBuilder pb = new ProcessBuilder(JudgeUtils.resolveBinaryPath("node"), tempFile.getAbsolutePath());
             Process proc = pb.start();
 
             boolean finished = proc.waitFor(4, TimeUnit.SECONDS);
@@ -1092,37 +1092,6 @@ public class AlgorithmExecutionJudge {
                 ));
             }
         }
-    }
-
-    private String resolveBinaryPath(String binaryName) {
-        if ("javac".equalsIgnoreCase(binaryName) || "java".equalsIgnoreCase(binaryName)) {
-            String javaHome = System.getProperty("java.home");
-            if (javaHome != null) {
-                File f = new File(javaHome, "bin/" + binaryName);
-                if (f.exists() && f.canExecute()) return f.getAbsolutePath();
-                File parentF = new File(javaHome, "../bin/" + binaryName);
-                if (parentF.exists() && parentF.canExecute()) return parentF.getAbsolutePath();
-            }
-            String sdkmanPath = "/home/pavan/.sdkman/candidates/java/current/bin/" + binaryName;
-            File sdkmanF = new File(sdkmanPath);
-            if (sdkmanF.exists() && sdkmanF.canExecute()) return sdkmanF.getAbsolutePath();
-        }
-
-        if ("node".equalsIgnoreCase(binaryName)) {
-            File nvmF = new File("/home/pavan/.nvm/versions/node/v24.15.0/bin/node");
-            if (nvmF.exists() && nvmF.canExecute()) return nvmF.getAbsolutePath();
-            File binNode = new File("/usr/bin/node");
-            if (binNode.exists() && binNode.canExecute()) return binNode.getAbsolutePath();
-            File localNode = new File("/usr/local/bin/node");
-            if (localNode.exists() && localNode.canExecute()) return localNode.getAbsolutePath();
-        }
-
-        if ("python3".equalsIgnoreCase(binaryName)) {
-            File pyF = new File("/usr/bin/python3");
-            if (pyF.exists() && pyF.canExecute()) return pyF.getAbsolutePath();
-        }
-
-        return binaryName;
     }
 
     // ==========================================

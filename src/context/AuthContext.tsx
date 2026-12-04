@@ -35,9 +35,12 @@ const clearUserLocalCache = () => {
           key.startsWith('learning_selected_') ||
           key.startsWith('learning_view_mode') ||
           key.startsWith('learning_active_track') ||
+          key.startsWith('learning_lab_track_filter') ||
           key.startsWith('learning_db_') ||
           key.startsWith('learning_systems_') ||
-          key.startsWith('learning_sysdesign_'))
+          key.startsWith('learning_sysdesign_') ||
+          key.startsWith('learning_sdk_') ||
+          key.startsWith('learning_general_'))
       ) {
         keysToRemove.push(key);
       }

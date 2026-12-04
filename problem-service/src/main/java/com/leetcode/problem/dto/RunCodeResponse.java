@@ -13,6 +13,7 @@ public class RunCodeResponse {
     private int totalTestCases;
     private String compileError;
     private List<TestCaseResultDto> testCaseResults = new ArrayList<>();
+    private List<String> logs = new ArrayList<>();
 
     public RunCodeResponse() {
     }
@@ -89,5 +90,13 @@ public class RunCodeResponse {
 
     public void setTestCaseResults(List<TestCaseResultDto> testCaseResults) {
         this.testCaseResults = testCaseResults;
+    }
+
+    public List<String> getLogs() {
+        return logs;
+    }
+
+    public void setLogs(List<String> logs) {
+        this.logs = logs != null ? logs : new ArrayList<>();
     }
 }

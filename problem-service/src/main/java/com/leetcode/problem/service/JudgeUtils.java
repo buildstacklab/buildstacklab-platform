@@ -93,4 +93,39 @@ public final class JudgeUtils {
             }
         }
     }
+
+    /**
+     * Resolves an execution toolchain binary (java, javac, node, python3, tsc) across JAVA_HOME, SDKMAN, NVM, and system paths.
+     */
+    public static String resolveBinaryPath(String binaryName) {
+        if ("javac".equalsIgnoreCase(binaryName) || "java".equalsIgnoreCase(binaryName)) {
+            String javaHome = System.getProperty("java.home");
+            if (javaHome != null) {
+                File f = new File(javaHome, "bin/" + binaryName);
+                if (f.exists() && f.canExecute()) return f.getAbsolutePath();
+                File parentF = new File(javaHome, "../bin/" + binaryName);
+                if (parentF.exists() && parentF.canExecute()) return parentF.getAbsolutePath();
+            }
+            File sdkmanF = new File("/home/pavan/.sdkman/candidates/java/current/bin/" + binaryName);
+            if (sdkmanF.exists() && sdkmanF.canExecute()) return sdkmanF.getAbsolutePath();
+        }
+
+        if ("node".equalsIgnoreCase(binaryName) || "tsc".equalsIgnoreCase(binaryName)) {
+            for (String candidate : new String[]{
+                    "/home/pavan/.nvm/versions/node/v24.15.0/bin/" + binaryName,
+                    "/usr/bin/" + binaryName,
+                    "/usr/local/bin/" + binaryName
+            }) {
+                File f = new File(candidate);
+                if (f.exists() && f.canExecute()) return f.getAbsolutePath();
+            }
+        }
+
+        if ("python3".equalsIgnoreCase(binaryName)) {
+            File pyF = new File("/usr/bin/python3");
+            if (pyF.exists() && pyF.canExecute()) return pyF.getAbsolutePath();
+        }
+
+        return binaryName;
+    }
 }

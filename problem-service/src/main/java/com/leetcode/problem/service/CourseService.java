@@ -3,6 +3,7 @@ package com.leetcode.problem.service;
 import com.leetcode.problem.model.Course;
 import com.leetcode.problem.model.CourseDocument;
 import com.leetcode.problem.model.Problem;
+import com.leetcode.problem.model.TrackType;
 import com.leetcode.problem.repository.CourseDocumentRepository;
 import com.leetcode.problem.repository.CourseRepository;
 import com.leetcode.problem.repository.ProblemRepository;
@@ -239,12 +240,9 @@ public class CourseService {
         getCourseById(courseId);
         List<CourseDocument> docs = courseDocumentRepository.findByCourseIdOrderByUploadedAtDesc(courseId);
         if (track != null && !track.isBlank()) {
-            final String targetTrack = track.trim().toUpperCase();
+            final String targetTrack = TrackType.fromString(track).name();
             docs = docs.stream().filter(d -> {
-                String dt = d.getTrack() != null ? d.getTrack().toUpperCase() : "ALGORITHMS";
-                if ("ALGORITHMS".equals(targetTrack)) {
-                    return "ALGORITHMS".equals(dt);
-                }
+                String dt = d.getTrack() != null ? TrackType.fromString(d.getTrack()).name() : TrackType.ALGORITHMS.name();
                 return targetTrack.equals(dt);
             }).collect(Collectors.toList());
         }
@@ -317,7 +315,7 @@ public class CourseService {
         String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf";
         String title = (customTitle != null && !customTitle.isBlank())
                 ? customTitle.trim()
-                : filename.replaceAll("(?i)\\.pdf$", "").replace("_", " ").replace("-", " ");
+                : filename.replaceAll("(?i)\\.(pdf|json|ya?ml|md|txt)$", "").replace("_", " ").replace("-", " ");
 
         String docId = "doc_" + System.currentTimeMillis() + "_" + (int)(Math.random() * 1000);
 
@@ -331,7 +329,7 @@ public class CourseService {
         doc.setFileData(fileBytes);
         doc.setContentType(file.getContentType() != null ? file.getContentType() : "application/pdf");
         doc.setStatus("GENERATING");
-        doc.setTrack(track != null && !track.isBlank() ? track.toUpperCase() : "ALGORITHMS");
+        doc.setTrack(TrackType.fromString(track).name());
         String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
         if (!"guest_user".equals(currentUserId)) {
             doc.setUserId(currentUserId);

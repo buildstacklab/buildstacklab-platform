@@ -10,6 +10,7 @@ import com.leetcode.problem.model.TestCase;
 import com.leetcode.problem.model.TrackType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -33,6 +34,8 @@ public class AiProblemGeneratorService {
 
     private final ProblemService problemService;
     private final TestCaseService testCaseService;
+    private final NodeHarnessRunner nodeHarnessRunner;
+    private final Map<TrackType, LabTrackPlugin> trackPlugins = new EnumMap<>(TrackType.class);
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Value("${groq.api.key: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}")
@@ -56,8 +59,30 @@ public class AiProblemGeneratorService {
             .build();
 
     public AiProblemGeneratorService(ProblemService problemService, TestCaseService testCaseService) {
+        this(problemService, testCaseService, new NodeHarnessRunner(new ObjectMapper()), List.of());
+    }
+
+    public AiProblemGeneratorService(ProblemService problemService,
+                                     TestCaseService testCaseService,
+                                     NodeHarnessRunner nodeHarnessRunner) {
+        this(problemService, testCaseService, nodeHarnessRunner, List.of());
+    }
+
+    @Autowired
+    public AiProblemGeneratorService(ProblemService problemService,
+                                     TestCaseService testCaseService,
+                                     NodeHarnessRunner nodeHarnessRunner,
+                                     List<LabTrackPlugin> plugins) {
         this.problemService = problemService;
         this.testCaseService = testCaseService;
+        this.nodeHarnessRunner = nodeHarnessRunner;
+        if (plugins != null) {
+            for (LabTrackPlugin p : plugins) {
+                if (p != null && p.track() != null) {
+                    trackPlugins.put(p.track(), p);
+                }
+            }
+        }
     }
 
     /**
@@ -82,7 +107,7 @@ public class AiProblemGeneratorService {
             safeMedium = 1;
         }
 
-        TrackType trackType = parseTrack(track);
+        TrackType trackType = TrackType.fromString(track);
 
         log.info("AI Problem Generator triggered for document: '{}' (courseId: {}, track: {}) with config: {} Easy, {} Medium, {} Hard",
                 documentTitle, courseId, trackType, safeEasy, safeMedium, safeHard);
@@ -118,29 +143,27 @@ public class AiProblemGeneratorService {
         }
 
         // 3. Fallback to Domain Heuristic Generator
-        if (trackType == TrackType.SYSTEMS) {
-            return generateSystemsFallbackProblems(courseId, documentId, documentTitle, content, safeEasy, safeMedium, safeHard);
-        } else if (trackType == TrackType.DATABASE) {
-            return generateDatabaseFallbackProblems(courseId, documentId, documentTitle, content, safeEasy, safeMedium, safeHard);
-        } else if (trackType == TrackType.SYS_DESIGN) {
-            return generateSysDesignFallbackProblems(courseId, documentId, documentTitle, content, safeEasy, safeMedium, safeHard);
-        } else {
-            return generateFallbackProblems(courseId, documentId, documentTitle, content, safeEasy, safeMedium, safeHard);
+        return generateFallbackForTrack(trackType, courseId, documentId, documentTitle, content, safeEasy, safeMedium, safeHard);
+    }
+
+    private List<Problem> generateFallbackForTrack(TrackType trackType, String courseId, String documentId,
+                                                   String documentTitle, String content,
+                                                   int easyCount, int mediumCount, int hardCount) {
+        LabTrackPlugin plugin = trackPlugins.get(trackType);
+        if (plugin != null) {
+            return plugin.generateFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
         }
+        return switch (trackType) {
+            case SYSTEMS -> generateSystemsFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+            case DATABASE -> generateDatabaseFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+            case SYS_DESIGN -> generateSysDesignFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+            case SDK -> generateSdkFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+            default -> generateFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+        };
     }
 
     private List<Problem> invokeGroqLlm(String courseId, String documentId, String documentTitle, String content, TrackType trackType, int easyCount, int mediumCount, int hardCount) throws Exception {
-        String excerpt = (content != null && content.length() > 8000) ? content.substring(0, 8000) : (content != null ? content : "");
-        String prompt;
-        if (trackType == TrackType.SYSTEMS) {
-            prompt = buildSystemsAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
-        } else if (trackType == TrackType.DATABASE) {
-            prompt = buildDatabaseAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
-        } else if (trackType == TrackType.SYS_DESIGN) {
-            prompt = buildSysDesignAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
-        } else {
-            prompt = buildAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
-        }
+        String prompt = buildPromptForTrack(trackType, documentTitle, content, 8000, easyCount, mediumCount, hardCount);
 
         try {
             return callGroqEndpoint(groqModel, prompt, courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount);
@@ -150,6 +173,103 @@ public class AiProblemGeneratorService {
                 return callGroqEndpoint(groqBackupModel, prompt, courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount);
             }
             throw e;
+        }
+    }
+
+    String buildPromptForTrack(TrackType trackType, String documentTitle, String content,
+                               int maxChars, int easyCount, int mediumCount, int hardCount) {
+        String excerpt = extractPromptExcerpt(content, trackType, maxChars);
+        LabTrackPlugin plugin = trackPlugins.get(trackType);
+        if (plugin != null) {
+            return plugin.buildGenerationPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
+        }
+        return switch (trackType) {
+            case SYSTEMS -> buildSystemsAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
+            case DATABASE -> buildDatabaseAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
+            case SYS_DESIGN -> buildSysDesignAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
+            case SDK -> buildSdkAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
+            default -> buildAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
+        };
+    }
+
+    String extractPromptExcerpt(String content, TrackType trackType, int maxChars) {
+        if (content == null || content.isBlank()) return "";
+        String trimmed = content.trim();
+        LabTrackPlugin plugin = trackPlugins.get(trackType);
+        if (plugin != null) {
+            return plugin.extractPromptExcerpt(trimmed, maxChars);
+        }
+        if (trackType == TrackType.SDK && trimmed.startsWith("{")
+                && (trimmed.contains("\"openapi\"") || trimmed.contains("\"swagger\""))
+                && trimmed.contains("\"paths\"")) {
+            String summary = summarizeOpenApiJson(trimmed, maxChars);
+            if (summary != null && !summary.isBlank()) {
+                return summary;
+            }
+        }
+        return trimmed.length() > maxChars ? trimmed.substring(0, maxChars) : trimmed;
+    }
+
+    private String summarizeOpenApiJson(String json, int maxChars) {
+        try {
+            JsonNode root = objectMapper.readTree(json);
+            StringBuilder sb = new StringBuilder();
+            JsonNode info = root.path("info");
+            sb.append("OpenAPI Specification: ").append(info.path("title").asText("API Spec"))
+                    .append(" (v").append(info.path("version").asText("1")).append(")\n");
+
+            JsonNode schemes = root.path("components").path("securitySchemes");
+            if (schemes.isObject() && schemes.size() > 0) {
+                sb.append("SecuritySchemes: ");
+                schemes.fieldNames().forEachRemaining(name -> sb.append(name).append(" (")
+                        .append(schemes.get(name).path("type").asText())
+                        .append(" ").append(schemes.get(name).path("scheme").asText("")).append(") "));
+                sb.append("\n");
+            }
+
+            sb.append("\nEndpoints:\n");
+            JsonNode paths = root.path("paths");
+            Iterator<String> pathIt = paths.fieldNames();
+            while (pathIt.hasNext() && sb.length() < maxChars - 500) {
+                String path = pathIt.next();
+                JsonNode ops = paths.get(path);
+                if (!ops.isObject()) continue;
+                Iterator<String> methodIt = ops.fieldNames();
+                while (methodIt.hasNext() && sb.length() < maxChars - 300) {
+                    String method = methodIt.next();
+                    if (Set.of("parameters", "servers").contains(method)) continue;
+                    JsonNode op = ops.get(method);
+                    sb.append("- ").append(method.toUpperCase(Locale.ROOT)).append(" ").append(path);
+                    String opId = op.path("operationId").asText("");
+                    String summary = op.path("summary").asText("");
+                    if (!opId.isBlank()) sb.append(" [").append(opId).append("]");
+                    if (!summary.isBlank()) sb.append(": ").append(summary);
+                    if (op.has("parameters") && op.get("parameters").isArray() && op.get("parameters").size() > 0) {
+                        List<String> pNames = new ArrayList<>();
+                        op.get("parameters").forEach(pr -> pNames.add(pr.path("name").asText() + "(" + pr.path("in").asText() + ")"));
+                        sb.append(" | params: ").append(String.join(", ", pNames));
+                    }
+                    sb.append("\n");
+                }
+            }
+
+            JsonNode schemas = root.path("components").path("schemas");
+            if (schemas.isObject() && schemas.size() > 0 && sb.length() < maxChars - 300) {
+                sb.append("\nSchemas:\n");
+                Iterator<String> sIt = schemas.fieldNames();
+                while (sIt.hasNext() && sb.length() < maxChars - 120) {
+                    String sName = sIt.next();
+                    JsonNode props = schemas.get(sName).path("properties");
+                    List<String> fields = new ArrayList<>();
+                    if (props.isObject()) {
+                        props.fieldNames().forEachRemaining(fields::add);
+                    }
+                    sb.append("- ").append(sName).append(": ").append(String.join(", ", fields)).append("\n");
+                }
+            }
+            return sb.length() > maxChars ? sb.substring(0, maxChars) : sb.toString();
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -204,17 +324,7 @@ public class AiProblemGeneratorService {
     }
 
     private List<Problem> invokeAgyLlm(String courseId, String documentId, String documentTitle, String content, TrackType trackType, int easyCount, int mediumCount, int hardCount) throws Exception {
-        String excerpt = (content != null && content.length() > 4000) ? content.substring(0, 4000) : (content != null ? content : "");
-        String prompt;
-        if (trackType == TrackType.SYSTEMS) {
-            prompt = buildSystemsAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
-        } else if (trackType == TrackType.DATABASE) {
-            prompt = buildDatabaseAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
-        } else if (trackType == TrackType.SYS_DESIGN) {
-            prompt = buildSysDesignAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
-        } else {
-            prompt = buildAgyPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
-        }
+        String prompt = buildPromptForTrack(trackType, documentTitle, content, 4000, easyCount, mediumCount, hardCount);
 
         log.info("Sending prompt to agy LLM agent (--effort low) for document: '{}' (Track: {}, {} Easy, {} Med, {} Hard)...",
                 documentTitle, trackType, easyCount, mediumCount, hardCount);
@@ -566,6 +676,76 @@ public class AiProblemGeneratorService {
             """.formatted(documentTitle, excerpt, total, diffReqs.toString(), total, total);
     }
 
+    private String buildSdkAgyPrompt(String documentTitle, String excerpt, int easyCount, int mediumCount, int hardCount) {
+        int total = easyCount + mediumCount + hardCount;
+        StringBuilder diffReqs = new StringBuilder();
+        if (easyCount > 0) diffReqs.append(String.format("- Exactly %d EASY TypeScript SDK challenge(s) (\"difficulty\": \"EASY\") (e.g., URL/query builder, transport fetch wrapper, Bearer auth header injection, endpoint resource method)\n", easyCount));
+        if (mediumCount > 0) diffReqs.append(String.format("- Exactly %d MEDIUM TypeScript SDK challenge(s) (\"difficulty\": \"MEDIUM\") (e.g., structured ApiError class, retry/backoff for 429/5xx with Idempotency-Key, multipart FormData upload wrapper)\n", mediumCount));
+        if (hardCount > 0) diffReqs.append(String.format("- Exactly %d HARD TypeScript SDK challenge(s) (\"difficulty\": \"HARD\") (e.g., typed multi-resource SDK client facade, cursor pagination stream, in-flight GET deduplication, webhook signature verification)\n", hardCount));
+
+        return """
+            You are a Principal SDK Architect & Developer Experience Engineer (like Stripe/OpenAI TypeScript SDK authors).
+            Based STRICTLY on the following uploaded API specification, architecture paper, or SDK guide:
+            Title: %s
+            Excerpt:
+            %s
+
+            CRITICAL COUNT AND DIFFICULTY REQUIREMENT:
+            You MUST create an array of EXACTLY %d TypeScript SDK Engineering challenges in the "problems" array.
+            The requested breakdown is:
+            %s
+            Total items in "problems" MUST BE EXACTLY %d. Do NOT stop early or return fewer than %d problems.
+
+            Requirements:
+            - Track: SDK ENGINEERING. Focus strictly on designing ergonomic, resilient, type-safe client SDKs wrapping the endpoints, auth schemes, errors, and payloads described in the source document.
+            - Respond ONLY with valid, parseable JSON. No prose outside JSON.
+            - Set "category" concisely (e.g. "Transport Layer", "Authentication", "Resilience & Errors", "Resource Modules", "Pagination & Streaming").
+            - starterTemplates MUST provide clean multi-line 4-space indented starter code for BOTH "TypeScript" (primary, using `export interface` and `export class <DomainClient>` with `constructor(config)` and `// TODO:` stubs + compiling default returns) and "JavaScript" (`export class <DomainClient>`). Do NOT include dummy `class Solution { solve() }` code!
+            - testCases MUST contain 3 runnable JSON contract test cases compatible with our mock-fetch SdkEngineeringJudge:
+              * "input": JSON string like `{"method":"listItems","args":[{"limit":10}],"token":"tok_demo","mockResponse":{"status":200,"body":{"items":["a"]}},"expect":{"method":"GET","urlContains":"/items","query":{"limit":"10"},"header":{"Authorization":"Bearer tok_demo"},"result":{"items":["a"]}}}`
+              * For error/retry scenarios, use `mockResponses` array (e.g. `[{"status":503},{"status":200,"body":{"ok":true}}]`) and `expect` fields like `"throws":true`, `"errorStatus":404`, `"callCount":1`, `"minCalls":2`, or `"noHeader":"Authorization"`.
+              * "expectedOutput": human-readable summary string matching expected value or error (e.g. `{"items":["a"]}` or `ApiError(404)`).
+
+            Exact JSON Schema:
+            {
+              "problems": [
+                {
+                  "title": "Domain API SDK Challenge Title",
+                  "difficulty": "EASY",
+                  "category": "Resource Modules",
+                  "description": "Full Markdown SDK specification referencing endpoints from the uploaded spec...",
+                  "constraints": [
+                    "Use standard Web fetch with zero third-party runtime dependencies",
+                    "URL-encode path parameters and omit null/undefined query values"
+                  ],
+                  "invariants": [
+                    "Attach Authorization: Bearer <token> when token provider returns a token",
+                    "Throw status-annotated ApiError on non-2xx responses"
+                  ],
+                  "starterTemplates": {
+                    "TypeScript": "export interface ClientConfig {\\n    baseUrl: string;\\n    getToken?: () => string | null;\\n}\\n\\nexport class DomainApiClient {\\n    private readonly baseUrl: string;\\n\\n    constructor(config: ClientConfig) {\\n        this.baseUrl = config.baseUrl.replace(/\\\\/+$/, '');\\n    }\\n\\n    async request<T>(path: string): Promise<T> {\\n        // TODO: Implement fetch transport, auth header injection, and error mapping\\n        void path;\\n        return undefined as T;\\n    }\\n}",
+                    "JavaScript": "export class DomainApiClient {\\n    constructor(config) {\\n        this.baseUrl = config.baseUrl.replace(/\\\\/+$/, '');\\n    }\\n\\n    async request(path) {\\n        // TODO: Implement fetch transport, auth header injection, and error mapping\\n        return undefined;\\n    }\\n}"
+                  },
+                  "testCases": [
+                    {
+                      "input": "{\\"method\\":\\"request\\",\\"args\\":[\\"/v1/resources\\"],\\"token\\":\\"tok_demo\\",\\"mockResponse\\":{\\"status\\":200,\\"body\\":{\\"ok\\":true}},\\"expect\\":{\\"method\\":\\"GET\\",\\"urlContains\\":\\"/v1/resources\\",\\"header\\":{\\"Authorization\\":\\"Bearer tok_demo\\"},\\"result\\":{\\"ok\\":true}}}",
+                      "expectedOutput": "{\\"ok\\":true}",
+                      "isSample": true,
+                      "explanation": "Verifies path normalization, Bearer header injection, and JSON parsing."
+                    },
+                    {
+                      "input": "{\\"method\\":\\"request\\",\\"args\\":[\\"/v1/resources/missing\\"],\\"mockResponse\\":{\\"status\\":404,\\"body\\":{\\"message\\":\\"Not found\\"}},\\"expect\\":{\\"throws\\":true,\\"errorStatus\\":404}}",
+                      "expectedOutput": "ApiError(404)",
+                      "isSample": true,
+                      "explanation": "Verifies 404 responses raise a status-annotated error."
+                    }
+                  ]
+                }
+              ]
+            }
+            """.formatted(documentTitle, excerpt, total, diffReqs.toString(), total, total);
+    }
+
     private String extractJsonBlock(String raw) {
         if (raw == null) return "";
         int firstBrace = raw.indexOf('{');
@@ -576,7 +756,7 @@ public class AiProblemGeneratorService {
         return raw.trim();
     }
 
-    private List<Problem> parseAndPersistGeneratedProblems(String jsonStr, String courseId, String documentId, String documentTitle, String content, TrackType trackType, int easyCount, int mediumCount, int hardCount) throws Exception {
+    List<Problem> parseAndPersistGeneratedProblems(String jsonStr, String courseId, String documentId, String documentTitle, String content, TrackType trackType, int easyCount, int mediumCount, int hardCount) throws Exception {
         JsonNode root = objectMapper.readTree(jsonStr);
         JsonNode problemsNode = root.get("problems");
         if (problemsNode == null || !problemsNode.isArray() || problemsNode.isEmpty()) {
@@ -593,7 +773,13 @@ public class AiProblemGeneratorService {
             JsonNode pNode = problemsNode.get(i);
             Problem p = new Problem();
 
-            String rawTitle = pNode.hasNonNull("title") ? pNode.get("title").asText() : (trackType == TrackType.SYSTEMS ? "Systems Lab " : trackType == TrackType.DATABASE ? "Storage Engine Lab " : trackType == TrackType.SYS_DESIGN ? "System Design Lab " : "AI Problem ") + (i + 1);
+            LabTrackPlugin activePlugin = trackPlugins.get(trackType);
+            String defaultPrefix = activePlugin != null ? activePlugin.defaultTitlePrefix()
+                    : (trackType == TrackType.SYSTEMS ? "Systems Lab "
+                    : trackType == TrackType.DATABASE ? "Storage Engine Lab "
+                    : trackType == TrackType.SYS_DESIGN ? "System Design Lab "
+                    : "AI Problem ");
+            String rawTitle = pNode.hasNonNull("title") ? pNode.get("title").asText() : defaultPrefix + (i + 1);
             p.setTitle(cleanLatexMath(rawTitle));
             String slug = p.getTitle().toLowerCase().replaceAll("[^a-z0-9]+", "-") + "-" + (System.currentTimeMillis() % 10000);
             p.setSlug(slug);
@@ -633,6 +819,8 @@ public class AiProblemGeneratorService {
 
             if (pNode.hasNonNull("category")) {
                 p.setCategory(pNode.get("category").asText());
+            } else if (activePlugin != null) {
+                p.setCategory(activePlugin.defaultCategory());
             } else if (trackType == TrackType.SYSTEMS) {
                 p.setCategory("Concurrency");
             } else if (trackType == TrackType.DATABASE) {
@@ -646,7 +834,9 @@ public class AiProblemGeneratorService {
                 pNode.get("invariants").forEach(inv -> invariants.add(cleanLatexMath(inv.asText())));
             }
             if (invariants.isEmpty()) {
-                if (trackType == TrackType.SYSTEMS) {
+                if (activePlugin != null && !activePlugin.defaultInvariants().isEmpty()) {
+                    invariants.addAll(activePlugin.defaultInvariants());
+                } else if (trackType == TrackType.SYSTEMS) {
                     invariants.add("Capacity: 1 <= capacity <= 1000");
                     invariants.add("Thread safety: Up to 32 concurrent worker threads");
                     invariants.add("Zero deadlock guarantee under high contention");
@@ -661,12 +851,19 @@ public class AiProblemGeneratorService {
                     invariants.add("Estimate capacity: QPS, storage growth, ingress/egress bandwidth");
                     invariants.add("Define high-level API schema and data contracts");
                     invariants.add("Design database schema, partitioning key, and indexing strategy");
+                } else if (trackType == TrackType.SDK) {
+                    invariants.add("Single shared transport core with strict baseUrl and URL encoding");
+                    invariants.add("Propagate Bearer/API-key authorization cleanly without leaking on public routes");
+                    invariants.add("Map non-2xx responses into structured status-tagged errors");
                 }
             }
             p.setInvariants(invariants);
 
             if (pNode.hasNonNull("testHarnessCode")) {
-                p.setTestHarnessCode(pNode.get("testHarnessCode").asText());
+                String rawHarness = pNode.get("testHarnessCode").asText();
+                p.setTestHarnessCode(activePlugin != null
+                        ? activePlugin.sanitizeTestHarness(rawHarness, p.getTitle())
+                        : rawHarness);
             } else if (pNode.hasNonNull("sampleOutput")) {
                 p.setTestHarnessCode(pNode.get("sampleOutput").asText());
             } else if (trackType == TrackType.SYSTEMS) {
@@ -680,9 +877,14 @@ public class AiProblemGeneratorService {
                 pNode.get("constraints").forEach(c -> constraints.add(cleanLatexMath(c.asText())));
             }
             if (constraints.isEmpty()) {
-                constraints.add(trackType == TrackType.SYSTEMS ? "Thread pool: 1 <= threads <= 32" :
-                                trackType == TrackType.DATABASE ? "Page size: 4096 bytes, Key range: 1 <= key <= 10^7" :
-                                "1 <= input length <= 10^4");
+                if (activePlugin != null) {
+                    constraints.addAll(activePlugin.defaultConstraints());
+                } else {
+                    constraints.add(trackType == TrackType.SYSTEMS ? "Thread pool: 1 <= threads <= 32" :
+                                    trackType == TrackType.DATABASE ? "Page size: 4096 bytes, Key range: 1 <= key <= 10^7" :
+                                    trackType == TrackType.SDK ? "Zero third-party HTTP dependencies; Web fetch & FormData APIs" :
+                                    "1 <= input length <= 10^4");
+                }
             }
             p.setConstraints(constraints);
 
@@ -691,12 +893,17 @@ public class AiProblemGeneratorService {
                 pNode.get("tags").forEach(t -> tags.add(t.asText()));
             }
             if (tags.isEmpty()) {
-                if (trackType == TrackType.SYSTEMS) {
+                if (activePlugin != null) {
+                    tags.addAll(activePlugin.defaultTags());
+                } else if (trackType == TrackType.SYSTEMS) {
                     tags.add("Operating Systems");
                     tags.add("Concurrency");
                 } else if (trackType == TrackType.DATABASE) {
                     tags.add("Database Internals");
                     tags.add("Storage Engines");
+                } else if (trackType == TrackType.SDK) {
+                    tags.add("SDK Engineering");
+                    tags.add("TypeScript");
                 }
             }
             p.setTags(tags);
@@ -715,7 +922,14 @@ public class AiProblemGeneratorService {
                 populateTrackFallbackTemplates(templates, trackType, sanitizeClassName(p.getTitle()));
             }
             CodeTemplateFormatter.normalizeMap(templates);
-            ensureAllStarterTemplates(templates);
+            if (trackType == TrackType.SDK || (activePlugin != null && !activePlugin.allowAllStarterLanguages())) {
+                String cpp = templates.get("C++");
+                if (cpp != null && isGenericDummy(cpp)) {
+                    templates.remove("C++");
+                }
+            } else {
+                ensureAllStarterTemplates(templates);
+            }
             CodeTemplateFormatter.normalizeTemplates(templates, trackType, p.getTitle());
             p.setStarterTemplates(templates);
 
@@ -780,6 +994,14 @@ public class AiProblemGeneratorService {
                             "scale = 500K QPS, clients = 512, partition_event = HIGH_CONTENTION", "Result: ARCHITECTURE_VERIFIED (Zero cascade failure, SLA preserved)", true,
                             "Fault tolerance, burst contention, and backpressure invariant verification."
                     ));
+                } else if (activePlugin != null) {
+                    for (TestCase pluginCase : activePlugin.createDefaultTestCases(saved)) {
+                        testCaseService.addTestCase(saved.getId(), pluginCase);
+                    }
+                } else if (trackType == TrackType.SDK) {
+                    for (TestCase sdkCase : SdkEngineeringJudge.createDefaultSdkSuite(saved)) {
+                        testCaseService.addTestCase(saved.getId(), sdkCase);
+                    }
                 } else {
                     testCaseService.addTestCase(saved.getId(), new TestCase(
                             "tc_" + saved.getId() + "_1", saved.getId(),
@@ -802,16 +1024,7 @@ public class AiProblemGeneratorService {
         if (result.size() < totalExpected && (neededEasy > 0 || neededMedium > 0 || neededHard > 0)) {
             log.warn("LLM returned {} problems, but expected {} (needed {} Easy, {} Medium, {} Hard). Backfilling remaining problems...",
                     result.size(), totalExpected, neededEasy, neededMedium, neededHard);
-            List<Problem> backfilled;
-            if (trackType == TrackType.SYSTEMS) {
-                backfilled = generateSystemsFallbackProblems(courseId, documentId, documentTitle, content, neededEasy, neededMedium, neededHard);
-            } else if (trackType == TrackType.DATABASE) {
-                backfilled = generateDatabaseFallbackProblems(courseId, documentId, documentTitle, content, neededEasy, neededMedium, neededHard);
-            } else if (trackType == TrackType.SYS_DESIGN) {
-                backfilled = generateSysDesignFallbackProblems(courseId, documentId, documentTitle, content, neededEasy, neededMedium, neededHard);
-            } else {
-                backfilled = generateFallbackProblems(courseId, documentId, documentTitle, content, neededEasy, neededMedium, neededHard);
-            }
+            List<Problem> backfilled = generateFallbackForTrack(trackType, courseId, documentId, documentTitle, content, neededEasy, neededMedium, neededHard);
             if (backfilled != null) {
                 result.addAll(backfilled);
             }
@@ -976,6 +1189,126 @@ public class AiProblemGeneratorService {
         }
 
         return createdProblems;
+    }
+
+    List<Problem> generateSdkFallbackProblems(String courseId, String documentId, String documentTitle, String content,
+                                            int easyCount, int mediumCount, int hardCount) {
+        String endpointHint = extractFirstEndpointHint(content);
+        String clientCls = sanitizeClassName(documentTitle);
+        if (!clientCls.endsWith("Client")) clientCls = clientCls + "Client";
+
+        List<Problem> out = new ArrayList<>();
+        for (int i = 0; i < easyCount; i++) {
+            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, Difficulty.EASY, "Transport & Auth",
+                    clientCls + " — Auth Transport Wrapper (" + endpointHint + ")", clientCls, endpointHint, false));
+        }
+        for (int i = 0; i < mediumCount; i++) {
+            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, Difficulty.MEDIUM, "Resilience & Errors",
+                    clientCls + " — Resilient Retry & Error Mapping (" + endpointHint + ")", clientCls, endpointHint, true));
+        }
+        for (int i = 0; i < hardCount; i++) {
+            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, Difficulty.HARD, "Pagination & SDK Design",
+                    clientCls + " — Typed Paginated SDK Client (" + endpointHint + ")", clientCls, endpointHint, true));
+        }
+        return out;
+    }
+
+    private String extractFirstEndpointHint(String content) {
+        if (content == null || content.isBlank()) return "/v1/resources";
+        Matcher m = Pattern.compile("(?<![\\w.-])(/(?:api|v[0-9]+)(?:/[a-zA-Z0-9_{}.-]+)+)").matcher(content);
+        if (m.find()) {
+            return m.group(1);
+        }
+        return "/v1/resources";
+    }
+
+    private Problem createSdkFallbackLab(String courseId, String documentId, String docTitle,
+                                         Difficulty diff, String category, String title,
+                                         String clientCls, String endpointPath, boolean includeRetry) {
+        Problem p = new Problem();
+        p.setTitle(title);
+        p.setSlug(title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "")
+                + "-" + (System.currentTimeMillis() % 10000));
+        p.setDifficulty(diff);
+        p.setTrack(TrackType.SDK);
+        p.setCategory(category);
+        p.setCourseId(courseId);
+        p.setDocumentId(documentId);
+        p.setDescription(String.format("""
+                Based on **%s**, implement `%s.request(path, options)` targeting endpoint `%s`.
+
+                ### Requirements
+                - Join `baseUrl` and `path` safely without duplicate slashes.
+                - Attach `Authorization: Bearer <token>` when `getToken?.()` returns a token.
+                - %s
+                - Map non-2xx responses to an `Error` carrying `.status = res.status`.
+                """, docTitle, clientCls, endpointPath,
+                includeRetry ? "Retry transient 429/5xx responses up to maxRetries while failing fast on 400/404." : "Parse and return the JSON payload cleanly."));
+        p.setConstraints(List.of("Use standard Web fetch API", "Propagate status codes cleanly on errors"));
+        p.setInvariants(List.of("Endpoint wrapped: " + endpointPath, "Bearer token injection preserved"));
+        p.setTags(List.of("SDK Engineering", "TypeScript", category));
+
+        Map<String, String> tpls = new LinkedHashMap<>();
+        tpls.put("TypeScript", CodeTemplateFormatter.formatTemplate("""
+                export interface SdkConfig {
+                    baseUrl: string;
+                    getToken?: () => string | null;
+                }
+
+                export class %s {
+                    private readonly baseUrl: string;
+                    private readonly getToken?: () => string | null;
+
+                    constructor(config: SdkConfig) {
+                        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');
+                        this.getToken = config.getToken;
+                    }
+
+                    async request<T>(path: string, options: { maxRetries?: number } = {}): Promise<T> {
+                        // TODO: Implement fetch transport, Bearer auth header, error status, and retries
+                        void path;
+                        void options;
+                        return undefined as T;
+                    }
+                }
+                """.formatted(clientCls), "TypeScript"));
+        tpls.put("JavaScript", CodeTemplateFormatter.formatTemplate("""
+                export class %s {
+                    constructor(config) {
+                        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');
+                        this.getToken = config.getToken;
+                    }
+
+                    async request(path, options = {}) {
+                        // TODO: Implement fetch transport, Bearer auth header, error status, and retries
+                        return undefined;
+                    }
+                }
+                """.formatted(clientCls), "JavaScript"));
+        p.setStarterTemplates(tpls);
+
+        Problem saved = problemService.createProblem(p);
+        testCaseService.addTestCase(saved.getId(), new TestCase(
+                "tc_" + saved.getId() + "_1", saved.getId(),
+                "{\"method\":\"request\",\"args\":[\"" + endpointPath + "\"],\"token\":\"tok_doc\",\"mockResponse\":{\"status\":200,\"body\":{\"endpoint\":\"" + endpointPath + "\",\"ok\":true}},\"expect\":{\"method\":\"GET\",\"urlContains\":\"" + endpointPath + "\",\"header\":{\"Authorization\":\"Bearer tok_doc\"},\"result\":{\"endpoint\":\"" + endpointPath + "\",\"ok\":true}}}",
+                "{\"endpoint\":\"" + endpointPath + "\",\"ok\":true}", true,
+                "Calls " + endpointPath + " with Bearer auth and parses JSON"
+        ));
+        testCaseService.addTestCase(saved.getId(), new TestCase(
+                "tc_" + saved.getId() + "_2", saved.getId(),
+                "{\"method\":\"request\",\"args\":[\"" + endpointPath + "\"],\"mockResponse\":{\"status\":404,\"body\":{\"message\":\"Not found\"}},\"expect\":{\"throws\":true,\"errorStatus\":404,\"callCount\":1}}",
+                "Error(404)", true,
+                "Surfaces 404 error immediately without extra retries"
+        ));
+        if (includeRetry) {
+            testCaseService.addTestCase(saved.getId(), new TestCase(
+                    "tc_" + saved.getId() + "_3", saved.getId(),
+                    "{\"method\":\"request\",\"args\":[\"" + endpointPath + "\",{\"maxRetries\":2}],\"mockResponses\":[{\"status\":503},{\"status\":200,\"body\":{\"recovered\":true}}],\"expect\":{\"minCalls\":2,\"result\":{\"recovered\":true}}}",
+                    "{\"recovered\":true}", false,
+                    "Retries transient 503 failure and succeeds"
+            ));
+        }
+        return saved;
     }
 
     private Problem createSysDesignRateLimiterProblem(String courseId, String documentId, String docTitle) {
@@ -1324,21 +1657,6 @@ public class AiProblemGeneratorService {
             """);
         p.setStarterTemplates(tpls);
         return p;
-    }
-
-    private TrackType parseTrack(String trackStr) {
-        if (trackStr == null || trackStr.isBlank()) {
-            return TrackType.ALGORITHMS;
-        }
-        String clean = trackStr.trim().toUpperCase();
-        if (clean.equals("SYSTEMS") || clean.equals("OS") || clean.equals("OS_AND_SYSTEMS")) {
-            return TrackType.SYSTEMS;
-        } else if (clean.equals("DATABASE") || clean.equals("DB") || clean.equals("STORAGE")) {
-            return TrackType.DATABASE;
-        } else if (clean.equals("SYSDESIGN") || clean.equals("SYS_DESIGN") || clean.equals("SYSTEM_DESIGN")) {
-            return TrackType.SYS_DESIGN;
-        }
-        return TrackType.ALGORITHMS;
     }
 
     private String sanitizeClassName(String title) {
@@ -3731,6 +4049,12 @@ public class AiProblemGeneratorService {
             templates.put("JavaScript", "class " + clsName + " {\n    constructor() {\n        " + todo + "\n    }\n\n    execute() {\n        " + todo + "\n        return false;\n    }\n}");
             return;
         }
+        if (trackType == TrackType.SDK) {
+            String clientName = clsName.endsWith("Client") ? clsName : clsName + "Client";
+            templates.put("TypeScript", "export interface ClientConfig {\n    baseUrl: string;\n    getToken?: () => string | null;\n}\n\nexport class " + clientName + " {\n    private readonly baseUrl: string;\n\n    constructor(config: ClientConfig) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n    }\n\n    async request<T>(path: string): Promise<T> {\n        // TODO: Implement HTTP transport, auth headers, and status error mapping\n        void path;\n        return undefined as T;\n    }\n}");
+            templates.put("JavaScript", "export class " + clientName + " {\n    constructor(config) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n    }\n\n    async request(path) {\n        // TODO: Implement HTTP transport, auth headers, and status error mapping\n        return undefined;\n    }\n}");
+            return;
+        }
         templates.put("Java", "class Solution {\n    public int computeResult() {\n        // Write your solution here\n        return 0;\n    }\n}");
         templates.put("Python3", "class Solution:\n    def computeResult(self) -> int:\n        # Write your solution here\n        return 0");
     }
@@ -3852,7 +4176,7 @@ public class AiProblemGeneratorService {
 
         // If Java defines an engine / concurrency class (and not generic Solution), ensure 5-language class templates
         if (isDesignClass) {
-            boolean jsNeedsUpgrade = jsTmpl == null || isGenericDummy(jsTmpl) || !jsTmpl.contains("class ") || jsTmpl.contains("storage structures");
+            boolean jsNeedsUpgrade = jsTmpl == null || jsTmpl.isBlank() || isGenericDummy(jsTmpl) || jsTmpl.contains("storage structures");
             if (jsNeedsUpgrade) {
                 String classJs = convertJavaClassToJs(javaTmpl);
                 if (classJs != null) {
@@ -3861,7 +4185,7 @@ public class AiProblemGeneratorService {
                 }
             }
             String tsTmpl = templates.get("TypeScript");
-            boolean tsNeedsUpgrade = tsTmpl == null || isGenericDummy(tsTmpl) || !tsTmpl.contains("class ") || !tsTmpl.contains(":") || tsTmpl.contains("storage structures");
+            boolean tsNeedsUpgrade = tsTmpl == null || tsTmpl.isBlank() || isGenericDummy(tsTmpl) || tsTmpl.contains("storage structures");
             if (tsNeedsUpgrade) {
                 String classTs = convertJavaClassToTs(javaTmpl);
                 if (classTs != null) {
@@ -3910,7 +4234,7 @@ public class AiProblemGeneratorService {
         if (cppTmpl == null || isGenericDummy(cppTmpl)) {
             if (parsed != null) {
                 templates.put("C++", generateCppTemplate(parsed));
-            } else if (jsTmpl != null) {
+            } else if (jsTmpl != null && !jsTmpl.contains("class ")) {
                 templates.put("C++", generateCppFromJs(jsTmpl));
             }
         } else if (parsed != null && !cppTmpl.contains("return ") && !"void".equalsIgnoreCase(parsed.returnType)) {
@@ -3967,30 +4291,24 @@ public class AiProblemGeneratorService {
         log.info("Regenerating test cases for problem: '{}' ({}) with AI verification...", problem.getTitle(), problemId);
 
         String prompt = buildTestCaseRegenerationPrompt(problem);
-        List<TestCase> newTestCases = null;
+        LabTrackPlugin.RegeneratedSuite regeneratedSuite = null;
 
         if (groqApiKey != null && !groqApiKey.isBlank()) {
             try {
-                newTestCases = invokeGroqForTestCases(problemId, groqModel, prompt);
+                regeneratedSuite = invokeGroqForTestCases(problem, groqModel, prompt);
             } catch (Exception e1) {
                 log.warn("Groq primary model {} failed testcase regeneration: {}. Retrying with backup model {}",
                         groqModel, e1.getMessage(), groqBackupModel);
                 try {
-                    newTestCases = invokeGroqForTestCases(problemId, groqBackupModel, prompt);
+                    regeneratedSuite = invokeGroqForTestCases(problem, groqBackupModel, prompt);
                 } catch (Exception e2) {
                     log.warn("Groq backup model {} also failed testcase regeneration: {}", groqBackupModel, e2.getMessage());
                 }
             }
         }
 
-        if (newTestCases != null && !newTestCases.isEmpty()) {
-            testCaseService.deleteAllTestCasesForProblem(problemId);
-            List<TestCase> saved = new ArrayList<>();
-            for (TestCase tc : newTestCases) {
-                saved.add(testCaseService.addTestCase(problemId, tc));
-            }
-            log.info("Successfully regenerated and saved {} verified test cases for problem '{}'", saved.size(), problem.getTitle());
-            return saved;
+        if (regeneratedSuite != null && !regeneratedSuite.testCases().isEmpty()) {
+            return applyRegeneratedSuite(problem, regeneratedSuite);
         }
 
         // Heuristic fallback if Groq is offline
@@ -4007,7 +4325,33 @@ public class AiProblemGeneratorService {
         return testCaseService.getTestCasesByProblemId(problemId);
     }
 
-    private String buildTestCaseRegenerationPrompt(Problem problem) {
+    List<TestCase> applyRegeneratedSuite(Problem problem, LabTrackPlugin.RegeneratedSuite suite) {
+        if (suite.updatedHarnessCode() != null && !suite.updatedHarnessCode().isBlank()) {
+            Problem patch = new Problem();
+            patch.setTrack(null);
+            patch.setTestHarnessCode(suite.updatedHarnessCode());
+            problemService.updateProblem(problem.getId(), patch);
+        }
+        testCaseService.deleteAllTestCasesForProblem(problem.getId());
+        List<TestCase> saved = new ArrayList<>();
+        for (TestCase tc : suite.testCases()) {
+            saved.add(testCaseService.addTestCase(problem.getId(), tc));
+        }
+        log.info("Successfully regenerated and saved {} verified test cases for problem '{}'", saved.size(), problem.getTitle());
+        return saved;
+    }
+
+    String buildTestCaseRegenerationPrompt(Problem problem) {
+        if (problem.getTrack() != null) {
+            LabTrackPlugin plugin = trackPlugins.get(problem.getTrack());
+            if (plugin != null) {
+                String pluginPrompt = plugin.buildTestRegenerationPrompt(problem);
+                if (pluginPrompt != null && !pluginPrompt.isBlank()) return pluginPrompt;
+            }
+        }
+        if (problem.getTrack() == TrackType.SDK) {
+            return buildSdkRegenerationPrompt(problem);
+        }
         StringBuilder sb = new StringBuilder();
         sb.append("You are a Principal Software Verification & Testing Engineer specializing in Data Structures, Algorithms, and LeetCode problem test suites.\n");
         sb.append("Your mission is to generate a pristine, 100% mathematically and logically ACCURATE test suite for the problem below.\n\n");
@@ -4077,7 +4421,38 @@ public class AiProblemGeneratorService {
         return sb.toString();
     }
 
-    private List<TestCase> invokeGroqForTestCases(String problemId, String model, String prompt) throws Exception {
+    private static String buildSdkRegenerationPrompt(Problem problem) {
+        String tsStarter = problem.getStarterTemplates() != null
+                ? problem.getStarterTemplates().getOrDefault("TypeScript", "")
+                : "";
+        return """
+                You are a Principal Verification Engineer writing executable JSON contract cases for TypeScript SDK labs.
+
+                Title: %s
+                Difficulty: %s
+                Description:
+                %s
+
+                TypeScript Starter:
+                ```ts
+                %s
+                ```
+
+                Return STRICT JSON ONLY with 5 to 6 runnable JSON contract cases matching SdkEngineeringJudge:
+                {
+                  "testCases": [
+                    {
+                      "input": "{\\"method\\":\\"request\\",\\"args\\":[\\"/v1/items\\"],\\"token\\":\\"tok_1\\",\\"mockResponse\\":{\\"status\\":200,\\"body\\":{\\"ok\\":true}},\\"expect\\":{\\"method\\":\\"GET\\",\\"urlContains\\":\\"/v1/items\\",\\"header\\":{\\"Authorization\\":\\"Bearer tok_1\\"},\\"result\\":{\\"ok\\":true}}}",
+                      "expectedOutput": "{\\"ok\\":true}",
+                      "isSample": true,
+                      "explanation": "Verifies baseline request contract."
+                    }
+                  ]
+                }
+                """.formatted(problem.getTitle(), problem.getDifficulty(), problem.getDescription(), tsStarter);
+    }
+
+    private LabTrackPlugin.RegeneratedSuite invokeGroqForTestCases(Problem problem, String model, String prompt) throws Exception {
         ObjectNode reqBody = objectMapper.createObjectNode();
         reqBody.put("model", model);
         reqBody.put("temperature", 0.1);
@@ -4116,47 +4491,23 @@ public class AiProblemGeneratorService {
 
         String contentText = choices.get(0).path("message").path("content").asText();
         String jsonStr = extractJsonBlock(contentText);
-
-        JsonNode root = objectMapper.readTree(jsonStr);
-        JsonNode tcArray = root.path("testCases");
-        if (!tcArray.isArray() || tcArray.isEmpty()) {
-            if (root.isArray() && !root.isEmpty()) {
-                tcArray = root;
-            } else {
-                throw new RuntimeException("No testCases array found in Groq response");
-            }
-        }
-
-        List<TestCase> cases = new ArrayList<>();
-        int idx = 1;
-        for (JsonNode node : tcArray) {
-            String input = node.path("input").asText("").trim();
-            String expected = node.path("expectedOutput").asText("").trim();
-            if (expected.isBlank()) {
-                expected = node.path("output").asText("").trim();
-            }
-            boolean isSample = node.path("isSample").asBoolean(idx <= 2);
-            String explanation = node.path("explanation").asText("").trim();
-
-            if (!input.isBlank() && !expected.isBlank()) {
-                cases.add(new TestCase(
-                        "tc_" + problemId + "_" + idx,
-                        problemId,
-                        input,
-                        expected,
-                        isSample,
-                        explanation.isBlank() ? "Sample validation scenario " + idx : explanation
-                ));
-                idx++;
-            }
-        }
-        return cases;
+        boolean allowHarnessUpdate = problem.getTrack() != null && trackPlugins.containsKey(problem.getTrack());
+        return LabTrackPlugin.parseJsonTestSuite(problem, jsonStr, objectMapper, allowHarnessUpdate, nodeHarnessRunner);
     }
 
     private List<TestCase> generateHeuristicTestCases(Problem problem) {
         List<TestCase> existing = testCaseService.getTestCasesByProblemId(problem.getId());
         if (existing != null && !existing.isEmpty()) {
             return existing;
+        }
+        if (problem.getTrack() != null) {
+            LabTrackPlugin plugin = trackPlugins.get(problem.getTrack());
+            if (plugin != null) {
+                return plugin.regenerateTestCasesOffline(problem);
+            }
+        }
+        if (problem.getTrack() == TrackType.SDK) {
+            return SdkEngineeringJudge.createDefaultSdkSuite(problem);
         }
         List<TestCase> list = new ArrayList<>();
         list.add(new TestCase("tc_" + problem.getId() + "_1", problem.getId(), "nums = [1, 2, 3]", "6", true, "Sample test scenario 1"));

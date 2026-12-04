@@ -120,6 +120,7 @@ public class SubmissionService {
         response.setFailedTestCaseInput(saved.getFailedTestCaseInput());
         response.setFailedTestCaseOutput(saved.getFailedTestCaseOutput());
         response.setFailedTestCaseExpected(saved.getFailedTestCaseExpected());
+        response.setLogs(judgeResult.getLogs());
 
         return response;
     }

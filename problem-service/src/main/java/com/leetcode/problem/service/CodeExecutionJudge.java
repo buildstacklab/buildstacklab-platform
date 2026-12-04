@@ -5,18 +5,22 @@ import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.model.SubmissionStatus;
 import com.leetcode.problem.model.TestCase;
 import com.leetcode.problem.model.TrackType;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Universal Multi-Track Code Execution Judge Facade.
  *
- * Dispatches code execution based on problem track:
+ * Checks pluggable {@link LabTrackPlugin} handlers first, then dispatches legacy tracks:
  * - SYSTEMS track -> SystemsConcurrencyJudge
  * - DATABASE track -> DatabaseStorageJudge
  * - SYS_DESIGN track -> SystemDesignLldJudge
+ * - SDK track -> SdkEngineeringJudge
  * - ALGORITHMS / default tracks -> AlgorithmExecutionJudge
  */
 @Service
@@ -26,15 +30,37 @@ public class CodeExecutionJudge {
     private final SystemsConcurrencyJudge systemsConcurrencyJudge;
     private final DatabaseStorageJudge databaseStorageJudge;
     private final SystemDesignLldJudge systemDesignLldJudge;
+    private final SdkEngineeringJudge sdkEngineeringJudge;
+    private final Map<TrackType, LabTrackPlugin> trackPlugins = new EnumMap<>(TrackType.class);
 
     public CodeExecutionJudge(AlgorithmExecutionJudge algorithmExecutionJudge,
                               SystemsConcurrencyJudge systemsConcurrencyJudge,
                               DatabaseStorageJudge databaseStorageJudge,
-                              SystemDesignLldJudge systemDesignLldJudge) {
+                              SystemDesignLldJudge systemDesignLldJudge,
+                              SdkEngineeringJudge sdkEngineeringJudge) {
+        this(algorithmExecutionJudge, systemsConcurrencyJudge, databaseStorageJudge,
+                systemDesignLldJudge, sdkEngineeringJudge, List.of());
+    }
+
+    @Autowired
+    public CodeExecutionJudge(AlgorithmExecutionJudge algorithmExecutionJudge,
+                              SystemsConcurrencyJudge systemsConcurrencyJudge,
+                              DatabaseStorageJudge databaseStorageJudge,
+                              SystemDesignLldJudge systemDesignLldJudge,
+                              SdkEngineeringJudge sdkEngineeringJudge,
+                              List<LabTrackPlugin> plugins) {
         this.algorithmExecutionJudge = algorithmExecutionJudge;
         this.systemsConcurrencyJudge = systemsConcurrencyJudge;
         this.databaseStorageJudge = databaseStorageJudge;
         this.systemDesignLldJudge = systemDesignLldJudge;
+        this.sdkEngineeringJudge = sdkEngineeringJudge;
+        if (plugins != null) {
+            for (LabTrackPlugin p : plugins) {
+                if (p != null && p.track() != null) {
+                    trackPlugins.put(p.track(), p);
+                }
+            }
+        }
     }
 
     public static class JudgeResult {
@@ -73,7 +99,11 @@ public class CodeExecutionJudge {
     }
 
     public JudgeResult evaluate(Problem problem, String language, String userCode, List<TestCase> testCases) {
-        if (problem != null) {
+        if (problem != null && problem.getTrack() != null) {
+            LabTrackPlugin plugin = trackPlugins.get(problem.getTrack());
+            if (plugin != null) {
+                return plugin.evaluate(problem, language, userCode, testCases);
+            }
             if (problem.getTrack() == TrackType.SYS_DESIGN) {
                 return systemDesignLldJudge.evaluate(problem, language, userCode, testCases);
             }
@@ -82,6 +112,9 @@ public class CodeExecutionJudge {
             }
             if (problem.getTrack() == TrackType.DATABASE) {
                 return databaseStorageJudge.evaluate(problem, language, userCode, testCases);
+            }
+            if (problem.getTrack() == TrackType.SDK) {
+                return sdkEngineeringJudge.evaluate(problem, language, userCode, testCases);
             }
         }
         return algorithmExecutionJudge.evaluate(problem, language, userCode, testCases);

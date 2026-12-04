@@ -1,6 +1,6 @@
 import { safeStorageSet } from './safeStorage';
 
-export type TrackScope = 'algorithms' | 'systems' | 'database' | 'sysdesign';
+export type TrackScope = 'algorithms' | 'systems' | 'database' | 'sysdesign' | 'sdk';
 
 const LEGACY_COURSE_KEY = 'learning_selected_course_id';
 
@@ -9,6 +9,7 @@ const LEGACY_TRACK_LAST_KEYS: Record<TrackScope, string> = {
   systems: 'learning_systems_last_id',
   database: 'learning_db_last_id',
   sysdesign: 'learning_sysdesign_last_id',
+  sdk: 'learning_sdk_last_id',
 };
 
 const safeStorageGet = (key: string): string => {

@@ -196,18 +196,7 @@ public class ProblemService {
     }
 
     public static TrackType parseTrack(String trackStr) {
-        if (trackStr == null || trackStr.isBlank()) {
-            return TrackType.ALGORITHMS;
-        }
-        String clean = trackStr.trim().toUpperCase();
-        if (clean.equals("SYSTEMS") || clean.equals("OS") || clean.equals("OS_AND_SYSTEMS")) {
-            return TrackType.SYSTEMS;
-        } else if (clean.equals("DATABASE") || clean.equals("DB") || clean.equals("STORAGE")) {
-            return TrackType.DATABASE;
-        } else if (clean.equals("SYSDESIGN") || clean.equals("SYS_DESIGN") || clean.equals("SYSTEM_DESIGN")) {
-            return TrackType.SYS_DESIGN;
-        }
-        return TrackType.ALGORITHMS;
+        return TrackType.fromString(trackStr);
     }
 
     @Transactional(readOnly = true)
@@ -393,6 +382,7 @@ public class ProblemService {
                 judgeResult.getTestCaseResults()
         );
         response.setCompileError(judgeResult.getCompileError());
+        response.setLogs(judgeResult.getLogs());
         return response;
     }
 }

@@ -3,8 +3,9 @@ import api, { CourseDocumentDto } from '../services/api';
 
 interface UseTrackDocumentsOptions {
   courseId?: string;
-  track: 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN' | 'ALGORITHMS';
+  track: 'SYSTEMS' | 'DATABASE' | 'SYS_DESIGN' | 'ALGORITHMS' | 'SDK';
   stripExtension?: boolean;
+  enabled?: boolean;
   onProblemsRefresh: () => Promise<void> | void;
   onProblemCountChange?: () => void;
   onRefreshUserStats?: () => void;
@@ -15,6 +16,7 @@ export function useTrackDocuments({
   courseId,
   track,
   stripExtension = false,
+  enabled = true,
   onProblemsRefresh,
   onProblemCountChange,
   onRefreshUserStats,
@@ -38,7 +40,7 @@ export function useTrackDocuments({
   }>({ isOpen: false, docId: '', docTitle: '' });
 
   const fetchDocuments = useCallback(async () => {
-    if (!courseId) {
+    if (!enabled || !courseId) {
       setDocuments([]);
       return;
     }
@@ -48,7 +50,7 @@ export function useTrackDocuments({
     } catch (err) {
       console.warn(`Could not load ${track} documents:`, err);
     }
-  }, [courseId, track]);
+  }, [enabled, courseId, track]);
 
   useEffect(() => {
     void fetchDocuments();
@@ -58,7 +60,7 @@ export function useTrackDocuments({
     async (e?: React.FormEvent, statusMessage?: string) => {
       e?.preventDefault();
       if (!ingestFile) {
-        alert('Please select a PDF document first.');
+        alert('Please select a file to ingest first.');
         return;
       }
       if (!courseId) {

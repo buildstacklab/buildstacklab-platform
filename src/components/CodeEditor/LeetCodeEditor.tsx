@@ -22,6 +22,7 @@ interface LeetCodeEditorProps {
   saveStatus?: string;
   problemTitle?: string;
   readOnly?: boolean;
+  languages?: string[];
 }
 
 const GRAMMAR_BY_LANGUAGE: Record<string, { grammar: Prism.Grammar | undefined; langName: string }> = {
@@ -41,7 +42,9 @@ export const LeetCodeEditor: React.FC<LeetCodeEditorProps> = ({
   saveStatus: externalSaveStatus,
   problemTitle,
   readOnly = false,
+  languages,
 }) => {
+  const languageOptions = languages && languages.length > 0 ? languages : Object.keys(LEETCODE_LANGUAGES);
   const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
   const [internalSavedStatus, setInternalSavedStatus] = useState('Saved');
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
@@ -129,7 +132,7 @@ export const LeetCodeEditor: React.FC<LeetCodeEditorProps> = ({
               onChange={(e) => setLanguage(e.target.value)}
               style={{ backgroundColor: 'transparent', color: '#191919', border: 'none', outline: 'none', fontWeight: 700, fontSize: '12px', cursor: 'pointer', appearance: 'none', paddingRight: '16px' }}
             >
-              {Object.keys(LEETCODE_LANGUAGES).map((lang) => (
+              {languageOptions.map((lang) => (
                 <option key={lang} value={lang} style={{ backgroundColor: '#ffffff', color: '#191919' }}>
                   {lang}
                 </option>

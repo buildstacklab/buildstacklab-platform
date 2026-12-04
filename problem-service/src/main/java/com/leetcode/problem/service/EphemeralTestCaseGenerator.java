@@ -5,21 +5,42 @@ import com.leetcode.problem.model.TestCase;
 import com.leetcode.problem.model.TrackType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
 
 /**
  * Ephemeral (on-the-fly) Stress Testcase Generator.
- * Uses a deterministic PRNG seed derived from problem.getId() to produce a 100-case
- * evaluation suite in milliseconds for algorithmic problems, and specialized multi-threaded
- * concurrency stress suites for OS & Systems problems.
+ * Checks registered {@link LabTrackPlugin} handlers first, then falls back to track-specific suites.
  */
 @Component
 public class EphemeralTestCaseGenerator {
     private static final Logger log = LoggerFactory.getLogger(EphemeralTestCaseGenerator.class);
+    private final Map<TrackType, LabTrackPlugin> trackPlugins = new EnumMap<>(TrackType.class);
+
+    public EphemeralTestCaseGenerator() {}
+
+    @Autowired
+    public EphemeralTestCaseGenerator(List<LabTrackPlugin> plugins) {
+        if (plugins != null) {
+            for (LabTrackPlugin p : plugins) {
+                if (p != null && p.track() != null) {
+                    trackPlugins.put(p.track(), p);
+                }
+            }
+        }
+    }
 
     public List<TestCase> generateSuite(Problem problem, List<TestCase> sampleCases, int targetTotal) {
+        if (problem != null && problem.getTrack() != null) {
+            LabTrackPlugin plugin = trackPlugins.get(problem.getTrack());
+            if (plugin != null) {
+                return (sampleCases != null && !sampleCases.isEmpty())
+                        ? new ArrayList<>(sampleCases)
+                        : plugin.createDefaultTestCases(problem);
+            }
+        }
         if (problem != null && problem.getTrack() == TrackType.SYSTEMS) {
             return generateSystemsSuite(problem, sampleCases);
         }
@@ -28,6 +49,11 @@ public class EphemeralTestCaseGenerator {
         }
         if (problem != null && problem.getTrack() == TrackType.SYS_DESIGN) {
             return generateSysDesignSuite(problem, sampleCases);
+        }
+        if (problem != null && problem.getTrack() == TrackType.SDK) {
+            return (sampleCases != null && !sampleCases.isEmpty())
+                    ? new ArrayList<>(sampleCases)
+                    : SdkEngineeringJudge.createDefaultSdkSuite(problem);
         }
 
         List<TestCase> suite = new ArrayList<>();

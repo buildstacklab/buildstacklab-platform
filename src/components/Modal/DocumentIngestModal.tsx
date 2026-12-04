@@ -13,6 +13,8 @@ interface DocumentIngestModalProps {
   dropzoneLabel?: string;
   dropzoneTitle: string;
   dropzoneHint: string;
+  accept?: string;
+  acceptedExtensions?: string[];
   readySubtitle: string;
   difficultyLabel: string;
   loadingFallbackText: string;
@@ -34,6 +36,7 @@ interface DocumentIngestModalProps {
   isIngesting: boolean;
   ingestStatusText: string;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
+  extraFields?: React.ReactNode;
   onSubmit: (e?: React.FormEvent) => void;
 }
 
@@ -46,6 +49,8 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
   dropzoneLabel,
   dropzoneTitle,
   dropzoneHint,
+  accept = '.pdf,application/pdf',
+  acceptedExtensions = ['.pdf'],
   readySubtitle,
   difficultyLabel,
   loadingFallbackText,
@@ -67,6 +72,7 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
   isIngesting,
   ingestStatusText,
   fileInputRef,
+  extraFields,
   onSubmit,
 }) => (
   <ModalShell
@@ -109,13 +115,14 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,application/pdf"
+            accept={accept}
             style={{ display: 'none' }}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (!file) return;
-              if (!file.name.toLowerCase().endsWith('.pdf')) {
-                alert('Only PDF files are supported.');
+              const lower = file.name.toLowerCase();
+              if (!acceptedExtensions.some((ext) => lower.endsWith(ext))) {
+                alert(`Supported file types: ${acceptedExtensions.join(', ')}`);
                 return;
               }
               setIngestFile(file);
@@ -144,6 +151,8 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
           )}
         </div>
       </div>
+
+      {extraFields}
 
       <div>
         <label className="bsl-label">{difficultyLabel}</label>

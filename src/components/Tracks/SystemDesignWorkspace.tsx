@@ -17,7 +17,8 @@ import ResizableSplitPane from '../Common/ResizableSplitPane';
 import WorkspaceTabBar from './shared/WorkspaceTabBar';
 import TrackTestConsole from './shared/TrackTestConsole';
 import TrackWorkspaceShell from './shared/TrackWorkspaceShell';
-import type { ProblemDto, UserStatsDto } from '../../services/api';
+import type { ProblemDto } from '../../services/api';
+import type { HostedTrackWorkspaceProps } from '../../utils/labTracks';
 import { useAuth } from '../../context/AuthContext';
 import { useProblemTags } from '../../hooks/useProblemTags';
 import { useTrackCatalog } from '../../hooks/useTrackCatalog';
@@ -142,22 +143,16 @@ function mapProblemToBlueprint(p: ProblemDto): DynamicSystemDesignBlueprint {
 const getSysDesignStarter = (bp: DynamicSystemDesignBlueprint | null, lang: string) =>
   getTrackStarterTemplate('SYS_DESIGN', bp, lang);
 
-interface SystemDesignWorkspaceProps {
-  courseId?: string;
-  courseTitle?: string;
-  coursePlatform?: string;
-  onRefreshUserStats?: () => void;
-  onProblemCountChange?: () => void;
-  userStats?: UserStatsDto | null;
-}
-
-export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
+export const SystemDesignWorkspace: React.FC<HostedTrackWorkspaceProps> = ({
   courseId,
   courseTitle,
   coursePlatform,
   onRefreshUserStats,
   onProblemCountChange,
   userStats: propUserStats,
+  hideSidebar = false,
+  externalSelectedItemId,
+  externalProblems,
 }) => {
   const { user } = useAuth();
   const userPrefix = user?.id || 'guest';
@@ -171,11 +166,15 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
     userPrefix,
     propUserStats,
     mapProblem: mapProblemToBlueprint,
+    externalSelectedItemId,
+    externalProblems,
+    onProblemsMutated: onProblemCountChange,
   });
 
   const docs = useTrackDocuments({
     courseId,
     track: 'SYS_DESIGN',
+    enabled: !hideSidebar,
     onProblemsRefresh: catalog.fetchItems,
     onProblemCountChange,
     onRefreshUserStats,
@@ -526,6 +525,7 @@ export const SystemDesignWorkspace: React.FC<SystemDesignWorkspaceProps> = ({
       trackName="System Design"
       courseTitle={courseTitle || courseId}
       coursePlatform={coursePlatform}
+      hideSidebar={hideSidebar}
       isLoading={catalog.isLoading}
       loadingText="Loading distributed architecture blueprint..."
       hasActiveItem={Boolean(bp)}

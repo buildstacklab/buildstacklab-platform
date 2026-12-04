@@ -72,4 +72,23 @@ export function runStarterTemplateTests(): void {
       ).includes('\n')
     );
   }
+
+  // 4. SDK track preserves TypeScript/JavaScript SDK classes and falls back without Java stubs
+  {
+    const sdkItem = {
+      title: 'Typed HTTP Transport',
+      slug: 'typed-http-transport',
+      starterTemplates: {
+        TypeScript:
+          'export class HttpTransport {\\n    async request(path: string): Promise<unknown> {\\n        throw new Error("TODO");\\n    }\\n}',
+      },
+    };
+    const tsSdk = getTrackStarterTemplate('SDK', sdkItem, 'TypeScript');
+    assert.equal(
+      tsSdk,
+      'export class HttpTransport {\n    async request(path: string): Promise<unknown> {\n        throw new Error("TODO");\n    }\n}'
+    );
+    const jsFallback = getTrackStarterTemplate('SDK', sdkItem, 'JavaScript');
+    assert.ok(jsFallback.includes('export class HttpTransport'));
+  }
 }

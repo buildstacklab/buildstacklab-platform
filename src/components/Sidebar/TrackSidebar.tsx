@@ -73,6 +73,11 @@ export interface TrackSidebarProps {
   selectedTagFilter?: string | null;
   onSelectTagFilter?: (tag: string | null) => void;
   availableTags?: string[];
+  trackFilter?: {
+    options: Array<{ id: string; label: string; count: number }>;
+    selected: string;
+    onSelect: (id: string) => void;
+  };
   items: TrackSidebarItem[];
   selectedItemId: string;
   onSelectItem: (id: string) => void;
@@ -117,6 +122,7 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   selectedTagFilter = null,
   onSelectTagFilter,
   availableTags = [],
+  trackFilter,
   items,
   selectedItemId,
   onSelectItem,
@@ -447,8 +453,37 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           )}
         </div>
 
-        {((categories.length > 0 && onSelectCategory) || (onSelectTagFilter && tagFilterEntries.length > 0)) && (
+        {((trackFilter && trackFilter.options.length > 0) || (categories.length > 0 && onSelectCategory) || (onSelectTagFilter && tagFilterEntries.length > 0)) && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {trackFilter && trackFilter.options.length > 0 && (
+              <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }} data-testid="lab-type-filter-bar">
+                {trackFilter.options.map((opt) => {
+                  const active = trackFilter.selected === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => trackFilter.onSelect(opt.id)}
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: active ? 700 : 500,
+                        padding: '3px 8px',
+                        borderRadius: '12px',
+                        border: active ? '1px solid #000000' : '1px solid #E3E1DE',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        backgroundColor: active ? '#000000' : '#FFFFFF',
+                        color: active ? '#FFFFFF' : '#4A4845',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {opt.label}{opt.count > 0 || opt.id === 'ALL' ? ` (${opt.count})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {onSelectTagFilter && tagFilterEntries.length > 0 && (
               <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
                 {tagFilterEntries.map(({ tag, count }) => {
@@ -586,9 +621,14 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
                     </div>
                     {(item.category || item.subtitle || item.metaBadge || (item.tags && item.tags.length > 0)) && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', fontSize: '10.5px', color: '#6B6966', marginTop: '2px' }}>
-                        {(item.category || item.subtitle || item.metaBadge) && (
+                        {item.metaBadge && (
+                          <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#191919', backgroundColor: '#F2F0ED', border: '1px solid #E3E1DE', padding: '0px 5px', borderRadius: '4px', whiteSpace: 'nowrap' }}>
+                            {item.metaBadge}
+                          </span>
+                        )}
+                        {(item.category || item.subtitle) && (
                           <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '140px' }}>
-                            {item.category || item.subtitle || item.metaBadge}
+                            {item.category || item.subtitle}
                           </span>
                         )}
                         {(item.tags || []).slice(0, 2).map((t) => (
