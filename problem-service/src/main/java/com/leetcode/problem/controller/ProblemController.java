@@ -2,22 +2,27 @@ package com.leetcode.problem.controller;
 
 import com.leetcode.problem.dto.CodeDraftDto;
 import com.leetcode.problem.dto.CodeDraftRequest;
+import com.leetcode.problem.dto.GameIntuitionDto;
+import com.leetcode.problem.dto.ProblemTagRequest;
 import com.leetcode.problem.dto.ProblemWhiteboardDto;
 import com.leetcode.problem.dto.ProblemWhiteboardRequest;
 import com.leetcode.problem.dto.RunCodeRequest;
 import com.leetcode.problem.dto.RunCodeResponse;
+import com.leetcode.problem.dto.UserTagsSnapshotDto;
 import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.service.CodeDraftService;
 import com.leetcode.problem.service.ProblemService;
 import com.leetcode.problem.service.ProblemWhiteboardService;
 import com.leetcode.problem.service.UserProblemTagService;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/problems")
@@ -58,29 +63,29 @@ public class ProblemController {
      * Per-user System & Custom Problem Tag Endpoints (Persisted in SQL DB & Backblaze B2 Cloud)
      */
     @GetMapping("/tags")
-    public ResponseEntity<Map<String, Object>> getAllUserTags() {
+    public ResponseEntity<UserTagsSnapshotDto> getAllUserTags() {
         return ResponseEntity.ok(userProblemTagService.getAllUserTags());
     }
 
     @PutMapping("/{id}/tags")
-    public ResponseEntity<Map<String, Object>> setProblemTag(
+    public ResponseEntity<UserTagsSnapshotDto> setProblemTag(
             @PathVariable String id,
-            @RequestBody Map<String, Object> body) {
-        String tag = body != null && body.get("tag") != null ? body.get("tag").toString() : "";
-        boolean enabled = body == null || !body.containsKey("enabled") || Boolean.TRUE.equals(body.get("enabled"));
+            @RequestBody ProblemTagRequest body) {
+        String tag = body != null && body.getTag() != null ? body.getTag() : "";
+        boolean enabled = body == null || body.getEnabled() == null || Boolean.TRUE.equals(body.getEnabled());
         return ResponseEntity.ok(userProblemTagService.setTag(id, tag, enabled));
     }
 
     @PostMapping("/{id}/tags/toggle")
-    public ResponseEntity<Map<String, Object>> toggleProblemTag(
+    public ResponseEntity<UserTagsSnapshotDto> toggleProblemTag(
             @PathVariable String id,
-            @RequestBody Map<String, Object> body) {
-        String tag = body != null && body.get("tag") != null ? body.get("tag").toString() : "";
+            @RequestBody ProblemTagRequest body) {
+        String tag = body != null && body.getTag() != null ? body.getTag() : "";
         return ResponseEntity.ok(userProblemTagService.toggleTag(id, tag));
     }
 
     @DeleteMapping("/tags")
-    public ResponseEntity<Map<String, Object>> deleteUserTagGlobally(@RequestParam String tag) {
+    public ResponseEntity<UserTagsSnapshotDto> deleteUserTagGlobally(@RequestParam String tag) {
         return ResponseEntity.ok(userProblemTagService.deleteUserTagGlobally(tag));
     }
 
@@ -90,23 +95,13 @@ public class ProblemController {
     }
 
     @GetMapping("/{id}/game-intuition")
-    public ResponseEntity<String> getGameIntuition(@PathVariable String id) {
-        Problem problem = problemService.getProblemById(id);
-        String intuition = problem.getGameIntuition();
-        if (intuition == null || intuition.isBlank()) {
-            intuition = problemService.regenerateGameIntuition(id);
-        }
-        return ResponseEntity.ok()
-                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
-                .body(intuition != null ? intuition : "{}");
+    public ResponseEntity<GameIntuitionDto> getGameIntuition(@PathVariable String id) {
+        return ResponseEntity.ok(problemService.getGameIntuitionDto(id));
     }
 
     @PostMapping("/{id}/game-intuition/regenerate")
-    public ResponseEntity<String> regenerateGameIntuition(@PathVariable String id) {
-        String intuition = problemService.regenerateGameIntuition(id);
-        return ResponseEntity.ok()
-                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
-                .body(intuition != null ? intuition : "{}");
+    public ResponseEntity<GameIntuitionDto> regenerateGameIntuition(@PathVariable String id) {
+        return ResponseEntity.ok(problemService.regenerateGameIntuitionDto(id));
     }
 
     @PostMapping
@@ -150,6 +145,10 @@ public class ProblemController {
         return ResponseEntity.ok(saved);
     }
 
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Saved code draft found"),
+            @ApiResponse(responseCode = "204", description = "No draft saved yet", content = @Content)
+    })
     @GetMapping("/{id}/draft")
     public ResponseEntity<CodeDraftDto> getDraft(
             @PathVariable String id,
@@ -178,6 +177,10 @@ public class ProblemController {
         return ResponseEntity.ok(saved);
     }
 
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Saved whiteboard found"),
+            @ApiResponse(responseCode = "204", description = "No whiteboard saved yet", content = @Content)
+    })
     @GetMapping("/{id}/whiteboard")
     public ResponseEntity<ProblemWhiteboardDto> getWhiteboard(@PathVariable String id) {
         return problemWhiteboardService.getWhiteboard(id)

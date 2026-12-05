@@ -3,6 +3,9 @@ package com.leetcode.problem.controller;
 import com.leetcode.problem.dto.ProblemWhiteboardDto;
 import com.leetcode.problem.dto.ProblemWhiteboardRequest;
 import com.leetcode.problem.model.Course;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import com.leetcode.problem.model.CourseDocument;
 import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.service.CourseService;
@@ -51,8 +54,15 @@ public class CourseController {
         return ResponseEntity.ok(courseService.getCourseById(id));
     }
 
-    @RequestMapping(value = "/{id}", method = {RequestMethod.PUT, RequestMethod.PATCH})
+    @PutMapping("/{id}")
     public ResponseEntity<Course> updateCourse(
+            @PathVariable String id,
+            @RequestBody Course course) {
+        return ResponseEntity.ok(courseService.updateCourse(id, course));
+    }
+
+    @PatchMapping("/{id}")
+    public ResponseEntity<Course> patchCourse(
             @PathVariable String id,
             @RequestBody Course course) {
         return ResponseEntity.ok(courseService.updateCourse(id, course));
@@ -150,6 +160,10 @@ public class CourseController {
         return ResponseEntity.ok(saved);
     }
 
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Saved document whiteboard found"),
+            @ApiResponse(responseCode = "204", description = "No document whiteboard saved yet", content = @Content)
+    })
     @GetMapping("/documents/{docId}/whiteboard")
     public ResponseEntity<ProblemWhiteboardDto> getDocumentWhiteboard(
             @PathVariable String docId) {

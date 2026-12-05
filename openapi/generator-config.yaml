@@ -1,0 +1,12 @@
+# OpenAPI Generator configuration for BuildStackLab TypeScript Fetch SDK
+generatorName: typescript-fetch
+inputSpec: openapi/openapi.yaml
+outputDir: src/sdk/generated
+additionalProperties:
+  supportsES6: true
+  typescriptThreePlus: true
+  withInterfaces: true
+  useSingleRequestParameter: true
+  stringEnums: false
+  enumPropertyNaming: original
+  modelPropertyNaming: original

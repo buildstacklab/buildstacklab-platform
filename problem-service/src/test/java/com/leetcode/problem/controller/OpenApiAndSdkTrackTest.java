@@ -74,6 +74,27 @@ class OpenApiAndSdkTrackTest {
                 .andExpect(content().string(containsString("/api/courses")))
                 .andExpect(content().string(containsString("/api/auth/login")))
                 .andExpect(content().string(containsString("/api/submissions")));
+
+        String yaml = mockMvc.perform(get("/v3/api-docs.yaml"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("openapi: 3.0.")))
+                .andExpect(content().string(containsString("application/json")))
+                .andExpect(content().string(containsString("operationId: updateCourse")))
+                .andExpect(content().string(containsString("operationId: patchCourse")))
+                .andExpect(content().string(containsString("UserTagsSnapshotDto:")))
+                .andExpect(content().string(containsString("ProblemTagRequest:")))
+                .andExpect(content().string(containsString("GameIntuitionDto:")))
+                .andExpect(content().string(containsString("SpatialVisualFrame:")))
+                .andExpect(content().string(containsString("TitleUpdateRequest:")))
+                .andExpect(content().string(containsString("TtsRequest:")))
+                .andExpect(content().string(containsString("TtsStatusDto:")))
+                .andExpect(content().string(containsString("\"204\":")))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        org.junit.jupiter.api.Assertions.assertFalse(yaml.contains("updateCourse_1"));
+        org.junit.jupiter.api.Assertions.assertFalse(yaml.contains("#/components/schemas/JsonNode"));
+        org.junit.jupiter.api.Assertions.assertFalse(yaml.contains("\"*/*\":"));
     }
 
     @Test

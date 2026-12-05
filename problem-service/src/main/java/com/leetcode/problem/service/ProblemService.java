@@ -1,5 +1,6 @@
 package com.leetcode.problem.service;
 
+import com.leetcode.problem.dto.GameIntuitionDto;
 import com.leetcode.problem.dto.RunCodeRequest;
 import com.leetcode.problem.dto.RunCodeResponse;
 import com.leetcode.problem.model.Course;
@@ -247,10 +248,21 @@ public class ProblemService {
         }
     }
 
+    public GameIntuitionDto getGameIntuitionDto(String problemId) {
+        Problem problem = getProblemById(problemId);
+        return gameIntuitionService.resolveGameIntuitionDto(problem);
+    }
+
     public String regenerateGameIntuition(String problemId) {
         Problem problem = problemRepository.findById(problemId)
                 .orElseThrow(() -> new NoSuchElementException("Problem not found with id: " + problemId));
         return gameIntuitionService.regenerateAndSave(problem);
+    }
+
+    public GameIntuitionDto regenerateGameIntuitionDto(String problemId) {
+        Problem problem = problemRepository.findById(problemId)
+                .orElseThrow(() -> new NoSuchElementException("Problem not found with id: " + problemId));
+        return gameIntuitionService.regenerateAndSaveDto(problem);
     }
 
     public Problem createProblem(Problem problem) {

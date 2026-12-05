@@ -1,6 +1,12 @@
-import { BuildStackTransport } from './transport';
+import {
+  createBuildStackClient,
+  FetchError,
+  type Course as SdkCourse,
+  type InitOverrideFunction,
+  type Problem as SdkProblem,
+  type TestCase as SdkTestCase,
+} from '../sdk';
 
-const API_BASE = typeof window !== 'undefined' ? '/api' : 'http://localhost:8080/api';
 const ORIGIN_BASE = typeof window !== 'undefined' ? '' : 'http://localhost:8080';
 
 export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD';
@@ -491,35 +497,64 @@ type UserTagsSnapshot = {
   systemTags?: string[];
 };
 
-const getAuthHeaders = (): Record<string, string> => {
+const readAuthToken = (): string | null => {
   try {
-    const token = localStorage.getItem('learning_auth_token');
-    if (token) return { Authorization: `Bearer ${token}` };
+    return localStorage.getItem('learning_auth_token');
   } catch {
-    // LocalStorage unavailable
+    return null;
   }
-  return {};
 };
 
-const transport = new BuildStackTransport({
-  baseUrl: API_BASE,
-  getDefaultHeaders: (opts) => (opts.skipAuth ? undefined : getAuthHeaders()),
-});
-
-const rootTransport = new BuildStackTransport({
+/** Shared OpenAPI-generated TypeScript SDK client used by the frontend app. */
+export const sdkClient = createBuildStackClient({
   baseUrl: ORIGIN_BASE,
-  getDefaultHeaders: (opts) => (opts.skipAuth ? undefined : getAuthHeaders()),
+  token: readAuthToken,
 });
 
-const authPost = async (path: string, body: unknown, fallbackError: string): Promise<AuthResponseDto> => {
+/**
+ * Recursively converts OpenAPI-decoded Date/Set instances back to JSON-compatible
+ * ISO-8601 strings and arrays so existing React components and utilities work seamlessly.
+ */
+const normalizeDto = <T>(value: unknown): T => {
+  if (value instanceof Date) {
+    return value.toISOString() as unknown as T;
+  }
+  if (value instanceof Set) {
+    return Array.from(value, (item) => normalizeDto(item)) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => normalizeDto(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      out[key] = entry === undefined ? undefined : normalizeDto(entry);
+    }
+    return out as T;
+  }
+  return value as T;
+};
+
+const withoutAuthInit: InitOverrideFunction = async ({ init }) => {
+  const headers = { ...(init.headers as Record<string, string> | undefined) };
+  delete headers.Authorization;
+  delete headers.authorization;
+  return { ...init, headers };
+};
+
+const toSdkCourse = (course: Partial<CourseDto>): SdkCourse => {
+  const { createdAt, ...rest } = course;
+  return {
+    ...rest,
+    ...(createdAt ? { createdAt: new Date(createdAt) } : {}),
+  } as SdkCourse;
+};
+
+const authRequest = async (operation: () => Promise<unknown>): Promise<AuthResponseDto> => {
   try {
-    return await transport.request<AuthResponseDto>('POST', path, {
-      body,
-      skipAuth: true,
-      fallbackError,
-    });
+    return normalizeDto<AuthResponseDto>(await operation());
   } catch (err: unknown) {
-    if (err instanceof TypeError) {
+    if (err instanceof TypeError || err instanceof FetchError) {
       throw new Error('Unable to connect to authentication server. Please check your network connection.');
     }
     throw err;
@@ -529,242 +564,248 @@ const authPost = async (path: string, body: unknown, fallbackError: string): Pro
 export const api = {
   // Authentication APIs
   signup: (fullName: string, email: string, password: string): Promise<AuthResponseDto> =>
-    authPost('/auth/signup', { fullName, email, password }, 'Signup failed. Please try again.'),
+    authRequest(() => sdkClient.auth.signup({ signUpRequest: { fullName, email, password } }, withoutAuthInit)),
 
   login: (email: string, password: string): Promise<AuthResponseDto> =>
-    authPost('/auth/login', { email, password }, 'Invalid email or password.'),
+    authRequest(() => sdkClient.auth.login({ loginRequest: { email, password } }, withoutAuthInit)),
 
   getCurrentUser: async (token?: string): Promise<UserDto> => {
-    const activeToken = token || (typeof window !== 'undefined' ? localStorage.getItem('learning_auth_token') : null);
+    const activeToken = token || readAuthToken();
     if (!activeToken) throw new Error('No active session token');
-    return transport.request<UserDto>('GET', '/auth/me', {
-      skipAuth: true,
-      fallbackError: 'Failed to fetch authenticated user session',
-      headers: { Authorization: `Bearer ${activeToken}` },
-    });
+    return normalizeDto<UserDto>(await sdkClient.getCurrentUser(activeToken));
   },
 
   // Problem & Testcase APIs
-  getCourseTrackProblems: (courseId: string, track?: string): Promise<ProblemDto[]> =>
-    transport.request('GET', `/courses/${encodeURIComponent(courseId)}/problems`, {
-      query: track ? { track } : undefined,
-      fallbackError: `Failed to fetch ${track || 'all'} problems for course ${courseId}`,
-    }),
+  getCourseTrackProblems: async (courseId: string, track?: string): Promise<ProblemDto[]> =>
+    normalizeDto<ProblemDto[]>(await sdkClient.courses.getCourseProblems({ id: courseId, track })),
 
-  getProblem: (problemId: string = '1'): Promise<ProblemDto> =>
-    transport.request('GET', `/problems/${encodeURIComponent(problemId)}`, {
-      fallbackError: `Failed to fetch problem ${problemId}`,
-    }),
+  getProblem: async (problemId: string = '1'): Promise<ProblemDto> =>
+    normalizeDto<ProblemDto>(await sdkClient.problems.getProblemById({ id: problemId })),
 
-  createProblem: (problemData: Partial<ProblemDto>): Promise<ProblemDto> =>
-    transport.request('POST', '/problems', {
-      body: problemData,
-      fallbackError: 'Failed to create problem',
-    }),
+  createProblem: async (problemData: Partial<ProblemDto>): Promise<ProblemDto> =>
+    normalizeDto<ProblemDto>(await sdkClient.problems.createProblem({ problem: problemData as SdkProblem })),
 
-  addTestCase: (problemId: string, testCase: Partial<TestCaseDto>): Promise<TestCaseDto> =>
-    transport.request('POST', `/problems/${encodeURIComponent(problemId)}/testcases`, {
-      body: testCase,
-      fallbackError: `Failed to add testcase to problem ${problemId}`,
-    }),
+  addTestCase: async (problemId: string, testCase: Partial<TestCaseDto>): Promise<TestCaseDto> =>
+    normalizeDto<TestCaseDto>(
+      await sdkClient.testCases.addTestCase({ problemId, testCase: testCase as SdkTestCase })
+    ),
 
-  getTestCases: (problemId: string = '1'): Promise<TestCaseDto[]> =>
-    transport.request('GET', `/problems/${encodeURIComponent(problemId)}/testcases/samples`, {
-      fallbackError: `Failed to fetch test cases for problem ${problemId}`,
-    }),
+  getTestCases: async (problemId: string = '1'): Promise<TestCaseDto[]> =>
+    normalizeDto<TestCaseDto[]>(await sdkClient.testCases.getSampleTestCases({ problemId })),
 
-  regenerateProblemTestCases: (problemId: string): Promise<TestCaseDto[]> =>
-    transport.request('POST', `/problems/${encodeURIComponent(problemId)}/testcases/regenerate`, {
-      fallbackError: 'Failed to regenerate test cases',
-    }),
+  regenerateProblemTestCases: async (problemId: string): Promise<TestCaseDto[]> =>
+    normalizeDto<TestCaseDto[]>(await sdkClient.testCases.regenerateTestCases({ problemId })),
 
   // Code Execution & Submissions
-  runCode: (problemId: string, language: string, code: string): Promise<RunCodeResponseDto> =>
-    transport.request('POST', `/problems/${encodeURIComponent(problemId)}/run`, {
-      body: { language, code },
-      fallbackError: 'Run code execution failed',
-    }),
+  runCode: async (problemId: string, language: string, code: string): Promise<RunCodeResponseDto> =>
+    normalizeDto<RunCodeResponseDto>(
+      await sdkClient.problems.runCode({ id: problemId, runCodeRequest: { language, code } })
+    ),
 
-  submitCode: (problemId: string, language: string, code: string): Promise<SubmissionResponseDto> =>
-    transport.request('POST', '/submissions', {
-      body: { problemId, language, code },
-      fallbackError: 'Submission evaluation failed',
-    }),
+  submitCode: async (problemId: string, language: string, code: string): Promise<SubmissionResponseDto> =>
+    normalizeDto<SubmissionResponseDto>(
+      await sdkClient.submissions.submitCode({ submitCodeRequest: { problemId, language, code } })
+    ),
 
-  getSubmissions: (problemId: string = '1', userId?: string): Promise<SubmissionRecordDto[]> =>
-    transport.request('GET', `/problems/${encodeURIComponent(problemId)}/submissions`, {
-      query: { userId },
-      fallbackError: `Failed to fetch submissions for problem ${problemId}`,
-    }),
+  getSubmissions: async (problemId: string = '1', userId?: string): Promise<SubmissionRecordDto[]> =>
+    normalizeDto<SubmissionRecordDto[]>(
+      await sdkClient.submissions.getSubmissionsByProblemId({ problemId, userId })
+    ),
 
-  getUserStats: (userId?: string): Promise<UserStatsDto> =>
-    transport.request('GET', '/users/stats', {
-      query: { userId },
-      fallbackError: 'Failed to fetch user statistics',
-    }),
+  getUserStats: async (userId?: string): Promise<UserStatsDto> =>
+    normalizeDto<UserStatsDto>(await sdkClient.submissions.getUserStats({ userId })),
 
   // Course & Document Management APIs
-  getCourses: (): Promise<CourseDto[]> =>
-    transport.request('GET', '/courses', { fallbackError: 'Failed to fetch courses' }),
+  getCourses: async (): Promise<CourseDto[]> =>
+    normalizeDto<CourseDto[]>(await sdkClient.courses.getAllCourses()),
 
-  createCourse: (course: Partial<CourseDto>): Promise<CourseDto> =>
-    transport.request('POST', '/courses', {
-      body: course,
-      fallbackError: 'Failed to create course',
-    }),
+  createCourse: async (course: Partial<CourseDto>): Promise<CourseDto> =>
+    normalizeDto<CourseDto>(await sdkClient.courses.createCourse({ course: toSdkCourse(course) })),
 
-  updateCourse: (courseId: string, course: Partial<CourseDto>): Promise<CourseDto> =>
-    transport.request('PUT', `/courses/${encodeURIComponent(courseId)}`, {
-      body: course,
-      fallbackError: `Failed to update course ${courseId}`,
-    }),
+  updateCourse: async (courseId: string, course: Partial<CourseDto>): Promise<CourseDto> =>
+    normalizeDto<CourseDto>(
+      await sdkClient.courses.updateCourse({ id: courseId, course: toSdkCourse(course) })
+    ),
 
   deleteCourse: (courseId: string): Promise<void> =>
-    transport.request('DELETE', `/courses/${encodeURIComponent(courseId)}`, {
-      fallbackError: `Failed to delete course ${courseId}`,
-    }),
+    sdkClient.courses.deleteCourse({ id: courseId }),
 
-  getCourseDocuments: (courseId: string, track?: string): Promise<CourseDocumentDto[]> =>
-    transport.request('GET', `/courses/${encodeURIComponent(courseId)}/documents`, {
-      query: track ? { track } : undefined,
-      fallbackError: `Failed to fetch documents for course ${courseId}`,
-    }),
+  getCourseDocuments: async (courseId: string, track?: string): Promise<CourseDocumentDto[]> =>
+    normalizeDto<CourseDocumentDto[]>(await sdkClient.courses.getCourseDocuments({ id: courseId, track })),
 
   deleteCourseDocument: (courseId: string, docId: string): Promise<void> =>
-    transport.request('DELETE', `/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docId)}`, {
-      fallbackError: `Failed to delete document ${docId}`,
-    }),
+    sdkClient.courses.deleteDocument({ id: courseId, docId }),
 
-  uploadCourseDocument: (
+  uploadCourseDocument: async (
     courseId: string,
     file: File,
     title?: string,
     options?: ProblemGenerationOptions
-  ): Promise<CourseDocumentDto> => {
-    const formData = new FormData();
-    formData.append('file', file);
-    if (title) formData.append('title', title);
-    if (options?.track) formData.append('track', options.track);
-    if (options?.easyCount !== undefined) formData.append('easyCount', String(options.easyCount));
-    if (options?.mediumCount !== undefined) formData.append('mediumCount', String(options.mediumCount));
-    if (options?.hardCount !== undefined) formData.append('hardCount', String(options.hardCount));
-    return transport.request('POST', `/courses/${encodeURIComponent(courseId)}/documents`, {
-      body: formData,
-      fallbackError: 'Failed to upload document and generate AI problems',
-    });
-  },
+  ): Promise<CourseDocumentDto> =>
+    normalizeDto<CourseDocumentDto>(
+      await sdkClient.courses.uploadDocument({
+        id: courseId,
+        file,
+        title,
+        track: options?.track,
+        easyCount: options?.easyCount,
+        mediumCount: options?.mediumCount,
+        hardCount: options?.hardCount,
+      })
+    ),
 
   getDocumentFileUrl: (courseId: string, docId: string, download: boolean = false): string =>
-    transport.buildUrl(
-      `/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docId)}/file`,
+    sdkClient.buildUrl(
+      `/api/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docId)}/file`,
       download ? { download: true } : undefined
     ),
 
   // Cloud Code Drafts
-  saveCodeDraft: (problemId: string, language: string, code: string, keepalive: boolean = false): Promise<CodeDraftDto | null> =>
-    transport.tryRequest('PUT', `/problems/${encodeURIComponent(problemId)}/draft`, null, {
-      body: { language, code },
-      keepalive,
-    }),
+  saveCodeDraft: (
+    problemId: string,
+    language: string,
+    code: string,
+    keepalive: boolean = false
+  ): Promise<CodeDraftDto | null> =>
+    sdkClient.tryCall(
+      async () =>
+        normalizeDto<CodeDraftDto>(
+          await sdkClient.problems.saveDraft(
+            { id: problemId, codeDraftRequest: { language, code } },
+            keepalive ? { keepalive: true } : undefined
+          )
+        ),
+      null
+    ),
 
   getCodeDraft: (problemId: string, language?: string): Promise<CodeDraftDto | null> =>
-    transport.tryRequest('GET', `/problems/${encodeURIComponent(problemId)}/draft`, null, {
-      query: { language },
-    }),
+    sdkClient.tryCall(async () => {
+      const draft = await sdkClient.problems.getDraft({ id: problemId, language });
+      return draft ? normalizeDto<CodeDraftDto>(draft) : null;
+    }, null),
 
-  deleteCodeDraft: async (problemId: string, language: string): Promise<void> => {
-    await transport.tryRequest('DELETE', `/problems/${encodeURIComponent(problemId)}/draft`, null, {
-      query: { language },
-    });
-  },
+  deleteCodeDraft: (problemId: string, language: string): Promise<void> =>
+    sdkClient.tryCall(() => sdkClient.problems.deleteDraft({ id: problemId, language }), undefined),
 
   // Dynamic Game Intuition
-  getProblemGameIntuition: (problemId: string): Promise<GameIntuitionData> =>
-    transport.request('GET', `/problems/${encodeURIComponent(problemId)}/game-intuition`, {
-      fallbackError: 'Failed to load game intuition',
-    }),
+  getProblemGameIntuition: async (problemId: string): Promise<GameIntuitionData> =>
+    (await sdkClient.problems.getGameIntuition({ id: problemId })) as GameIntuitionData,
 
-  regenerateGameIntuition: (problemId: string): Promise<GameIntuitionData> =>
-    transport.request('POST', `/problems/${encodeURIComponent(problemId)}/game-intuition/regenerate`, {
-      fallbackError: 'Failed to regenerate game intuition',
-    }),
+  regenerateGameIntuition: async (problemId: string): Promise<GameIntuitionData> =>
+    (await sdkClient.problems.regenerateGameIntuition({ id: problemId })) as GameIntuitionData,
 
   // Cloud Whiteboards
   saveProblemWhiteboard: (problemId: string, data: string): Promise<WhiteboardDto | null> =>
-    transport.tryRequest('PUT', `/problems/${encodeURIComponent(problemId)}/whiteboard`, null, {
-      body: { data },
-    }),
+    sdkClient.tryCall(
+      async () =>
+        normalizeDto<WhiteboardDto>(
+          await sdkClient.problems.saveWhiteboard({ id: problemId, problemWhiteboardRequest: { data } })
+        ),
+      null
+    ),
 
   getProblemWhiteboard: (problemId: string): Promise<WhiteboardDto | null> =>
-    transport.tryRequest('GET', `/problems/${encodeURIComponent(problemId)}/whiteboard`, null),
+    sdkClient.tryCall(async () => {
+      const wb = await sdkClient.problems.getWhiteboard({ id: problemId });
+      return wb ? normalizeDto<WhiteboardDto>(wb) : null;
+    }, null),
 
   getAllWhiteboards: (): Promise<WhiteboardDto[]> =>
-    transport.tryRequest('GET', '/problems/whiteboard/all', []),
+    sdkClient.tryCall(async () => normalizeDto<WhiteboardDto[]>(await sdkClient.problems.getAllWhiteboards()), []),
 
   saveDocumentWhiteboard: (docId: string, data: string): Promise<WhiteboardDto | null> =>
-    transport.tryRequest('PUT', `/courses/documents/${encodeURIComponent(docId)}/whiteboard`, null, {
-      body: { data },
-    }),
+    sdkClient.tryCall(
+      async () =>
+        normalizeDto<WhiteboardDto>(
+          await sdkClient.courses.saveDocumentWhiteboard({ docId, problemWhiteboardRequest: { data } })
+        ),
+      null
+    ),
 
   getDocumentWhiteboard: (docId: string): Promise<WhiteboardDto | null> =>
-    transport.tryRequest('GET', `/courses/documents/${encodeURIComponent(docId)}/whiteboard`, null),
+    sdkClient.tryCall(async () => {
+      const wb = await sdkClient.courses.getDocumentWhiteboard({ docId });
+      return wb ? normalizeDto<WhiteboardDto>(wb) : null;
+    }, null),
 
   // Problem Tags
   getUserProblemTags: (): Promise<UserTagsSnapshot | null> =>
-    transport.tryRequest('GET', '/problems/tags', null),
+    sdkClient.tryCall(() => sdkClient.problems.getAllUserTags() as Promise<UserTagsSnapshot>, null),
 
-  setProblemTag: (problemId: string, tag: string, enabled: boolean): Promise<(UserTagsSnapshot & { problemId: string; tag: string; enabled: boolean }) | null> =>
-    transport.tryRequest('PUT', `/problems/${encodeURIComponent(problemId)}/tags`, null, {
-      body: { tag, enabled },
-    }),
+  setProblemTag: (
+    problemId: string,
+    tag: string,
+    enabled: boolean
+  ): Promise<(UserTagsSnapshot & { problemId: string; tag: string; enabled: boolean }) | null> =>
+    sdkClient.tryCall(
+      () =>
+        sdkClient.problems.setProblemTag({
+          id: problemId,
+          problemTagRequest: { tag, enabled },
+        }) as Promise<UserTagsSnapshot & { problemId: string; tag: string; enabled: boolean }>,
+      null
+    ),
 
   deleteUserTagGlobally: (tag: string): Promise<(UserTagsSnapshot & { deletedTag: string }) | null> =>
-    transport.tryRequest('DELETE', '/problems/tags', null, {
-      query: { tag },
-    }),
+    sdkClient.tryCall(
+      () =>
+        sdkClient.problems.deleteUserTagGlobally({ tag }) as Promise<
+          UserTagsSnapshot & { deletedTag: string }
+        >,
+      null
+    ),
 
   // AI Endpoints
   defineWord: (req: AiWordExplanationRequest): Promise<AiWordExplanationDto | null> =>
-    transport.tryRequest('POST', '/ai/define-word', null, { body: req }),
+    sdkClient.tryCall(async () => await sdkClient.ai.defineWord({ aiWordExplanationRequest: req }), null),
 
   askDoubt: (req: AiDoubtChatRequest): Promise<AiDoubtChatResponse | null> =>
-    transport.tryRequest('POST', '/ai/ask-doubt', null, { body: req }),
+    sdkClient.tryCall(async () => await sdkClient.ai.askDoubt({ aiDoubtChatRequest: req }), null),
 
   getSpatialMentalModel: (req: SpatialMentalModelRequest): Promise<SpatialMentalModelDto | null> =>
-    transport.tryRequest('POST', '/ai/mental-model', null, { body: req }),
+    sdkClient.tryCall(
+      async () => await sdkClient.ai.generateMentalModel({ spatialMentalModelRequest: req }),
+      null
+    ),
 
   // OpenAPI Contract Spec
-  getOpenApiSpec: (): Promise<Record<string, unknown> | null> =>
-    rootTransport.tryRequest<Record<string, unknown> | null>('GET', '/v3/api-docs', null),
+  getOpenApiSpec: (): Promise<Record<string, unknown> | null> => sdkClient.getOpenApiSpec(),
 
   // Problem Illustrations
   getProblemIllustrations: (problemId: string): Promise<ProblemIllustrationDto[]> =>
-    transport.tryRequest('GET', `/problems/${encodeURIComponent(problemId)}/illustrations`, []),
+    sdkClient.tryCall(
+      async () =>
+        normalizeDto<ProblemIllustrationDto[]>(await sdkClient.illustrations.getIllustrations({ problemId })),
+      []
+    ),
 
-  uploadProblemIllustration: (problemId: string, file: File, title?: string): Promise<ProblemIllustrationDto> => {
-    const formData = new FormData();
-    formData.append('file', file);
-    if (title) formData.append('title', title);
-    return transport.request('POST', `/problems/${encodeURIComponent(problemId)}/illustrations`, {
-      body: formData,
-      fallbackError: 'Failed to upload illustration',
-    });
-  },
+  uploadProblemIllustration: async (
+    problemId: string,
+    file: File,
+    title?: string
+  ): Promise<ProblemIllustrationDto> =>
+    normalizeDto<ProblemIllustrationDto>(
+      await sdkClient.illustrations.uploadIllustration({ problemId, file, title })
+    ),
 
-  updateProblemIllustrationTitle: (problemId: string, illustrationId: string, title: string): Promise<ProblemIllustrationDto> =>
-    transport.request('PATCH', `/problems/${encodeURIComponent(problemId)}/illustrations/${encodeURIComponent(illustrationId)}`, {
-      body: { title },
-      fallbackError: 'Failed to update illustration title',
-    }),
+  updateProblemIllustrationTitle: async (
+    problemId: string,
+    illustrationId: string,
+    title: string
+  ): Promise<ProblemIllustrationDto> =>
+    normalizeDto<ProblemIllustrationDto>(
+      await sdkClient.illustrations.updateTitle({
+        problemId,
+        illustrationId,
+        titleUpdateRequest: { title },
+      })
+    ),
 
-  deleteProblemIllustration: async (problemId: string, illustrationId: string): Promise<boolean> => {
-    try {
-      await transport.request('DELETE', `/problems/${encodeURIComponent(problemId)}/illustrations/${encodeURIComponent(illustrationId)}`);
+  deleteProblemIllustration: (problemId: string, illustrationId: string): Promise<boolean> =>
+    sdkClient.tryCall(async () => {
+      await sdkClient.illustrations.deleteIllustration({ problemId, illustrationId });
       return true;
-    } catch {
-      return false;
-    }
-  },
+    }, false),
 };
 
 export default api;

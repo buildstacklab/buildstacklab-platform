@@ -52,24 +52,29 @@ public class GameIntuitionService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public String getOrGenerateGameIntuition(Problem problem) {
+        GameIntuitionDto dto = resolveGameIntuitionDto(problem);
+        return serializeQuietly(dto);
+    }
+
+    /**
+     * Retrieves existing Game Intuition DTO or synthesizes and persists a fresh one.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public GameIntuitionDto resolveGameIntuitionDto(Problem problem) {
         if (problem == null) return null;
 
         if (problem.getGameIntuition() != null && !problem.getGameIntuition().trim().isEmpty()) {
-            return problem.getGameIntuition();
+            try {
+                return objectMapper.readValue(problem.getGameIntuition(), GameIntuitionDto.class);
+            } catch (Exception e) {
+                log.warn("Stored Game Intuition JSON for problem '{}' could not be parsed, regenerating: {}",
+                        problem.getId(), e.getMessage());
+            }
         }
 
-        // Generate dynamically
         GameIntuitionDto dto = generateGameIntuition(problem);
-        try {
-            String json = objectMapper.writeValueAsString(dto);
-            problem.setGameIntuition(json);
-            problemRepository.save(problem);
-            log.info("Persisted dynamic Game Intuition to database for problem '{}' ({})", problem.getTitle(), problem.getId());
-            return json;
-        } catch (Exception e) {
-            log.warn("Failed to serialize GameIntuitionDto to JSON: {}", e.getMessage());
-            return null;
-        }
+        persistDto(problem, dto, "Persisted dynamic Game Intuition");
+        return dto;
     }
 
     /**
@@ -77,17 +82,35 @@ public class GameIntuitionService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public String regenerateAndSave(Problem problem) {
+        return serializeQuietly(regenerateAndSaveDto(problem));
+    }
+
+    /**
+     * Force regenerate and return structured GameIntuitionDto.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public GameIntuitionDto regenerateAndSaveDto(Problem problem) {
         if (problem == null) return null;
 
         GameIntuitionDto dto = generateGameIntuition(problem);
+        persistDto(problem, dto, "Regenerated and persisted Game Intuition");
+        return dto;
+    }
+
+    private void persistDto(Problem problem, GameIntuitionDto dto, String actionLabel) {
+        String json = serializeQuietly(dto);
+        if (json == null) return;
+        problem.setGameIntuition(json);
+        problemRepository.save(problem);
+        log.info("{} to database for problem '{}' ({})", actionLabel, problem.getTitle(), problem.getId());
+    }
+
+    private String serializeQuietly(GameIntuitionDto dto) {
+        if (dto == null) return null;
         try {
-            String json = objectMapper.writeValueAsString(dto);
-            problem.setGameIntuition(json);
-            problemRepository.save(problem);
-            log.info("Regenerated and persisted Game Intuition to database for problem '{}'", problem.getTitle());
-            return json;
+            return objectMapper.writeValueAsString(dto);
         } catch (Exception e) {
-            log.error("Failed to regenerate Game Intuition: {}", e.getMessage(), e);
+            log.warn("Failed to serialize GameIntuitionDto to JSON: {}", e.getMessage());
             return null;
         }
     }

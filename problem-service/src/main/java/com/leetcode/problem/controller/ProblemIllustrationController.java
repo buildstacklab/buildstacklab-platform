@@ -1,6 +1,7 @@
 package com.leetcode.problem.controller;
 
 import com.leetcode.problem.dto.ProblemIllustrationDto;
+import com.leetcode.problem.dto.TitleUpdateRequest;
 import com.leetcode.problem.service.ProblemIllustrationService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -11,7 +12,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/problems/{problemId}/illustrations")
@@ -59,8 +59,8 @@ public class ProblemIllustrationController {
     public ResponseEntity<ProblemIllustrationDto> updateTitle(
             @PathVariable String problemId,
             @PathVariable String illustrationId,
-            @RequestBody Map<String, String> body) {
-        String newTitle = body != null ? body.get("title") : null;
+            @RequestBody TitleUpdateRequest body) {
+        String newTitle = body != null ? body.getTitle() : null;
         ProblemIllustrationDto updated = illustrationService.updateTitle(problemId, illustrationId, newTitle);
         return ResponseEntity.ok(updated);
     }

@@ -6,6 +6,8 @@ import com.leetcode.problem.dto.AiDoubtChatRequest;
 import com.leetcode.problem.dto.AiDoubtChatResponse;
 import com.leetcode.problem.dto.SpatialMentalModelDto;
 import com.leetcode.problem.dto.SpatialMentalModelRequest;
+import com.leetcode.problem.dto.TtsRequest;
+import com.leetcode.problem.dto.TtsStatusDto;
 import com.leetcode.problem.service.AiWordExplainerService;
 import com.leetcode.problem.service.ElevenLabsTtsService;
 import com.leetcode.problem.service.SpatialMentalModelService;
@@ -14,8 +16,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/ai")
@@ -88,8 +88,8 @@ public class AiAssistantController {
     }
 
     @PostMapping("/tts")
-    public ResponseEntity<byte[]> textToSpeech(@RequestBody Map<String, String> body) {
-        String text = body != null ? body.get("text") : null;
+    public ResponseEntity<byte[]> textToSpeech(@RequestBody TtsRequest body) {
+        String text = body != null ? body.getText() : null;
         if (text == null || text.isBlank()) {
             return ResponseEntity.badRequest().build();
         }
@@ -121,10 +121,7 @@ public class AiAssistantController {
     }
 
     @GetMapping("/tts/status")
-    public ResponseEntity<Map<String, Object>> ttsStatus() {
-        return ResponseEntity.ok(Map.of(
-                "configured", elevenLabsTtsService.isConfigured(),
-                "provider", "elevenlabs"
-        ));
+    public ResponseEntity<TtsStatusDto> ttsStatus() {
+        return ResponseEntity.ok(new TtsStatusDto(elevenLabsTtsService.isConfigured(), "elevenlabs"));
     }
 }
