@@ -1,0 +1,2426 @@
+openapi: 3.0.1
+info:
+  title: BuildStackLab Platform API
+  description: "REST API for courses, problems, submissions, code drafts, test cases,\
+    \ AI assistance, illustrations, and multi-track engineering labs (ALGORITHMS,\
+    \ SYSTEMS, DATABASE, SYS_DESIGN, SDK)."
+  version: v1
+servers:
+- url: /
+  description: Current Origin / Vite Dev Proxy
+- url: http://localhost:8080
+  description: Local Backend
+security:
+- bearerAuth: []
+paths:
+  /api/testcases/{id}:
+    get:
+      tags:
+      - test-case-controller
+      operationId: getTestCaseById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestCase"
+    put:
+      tags:
+      - test-case-controller
+      operationId: updateTestCase
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestCase"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestCase"
+    delete:
+      tags:
+      - test-case-controller
+      operationId: deleteTestCase
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+  /api/problems/{id}:
+    get:
+      tags:
+      - problem-controller
+      operationId: getProblemById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    put:
+      tags:
+      - problem-controller
+      operationId: updateProblem
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Problem"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    delete:
+      tags:
+      - problem-controller
+      operationId: deleteProblem
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+  /api/problems/{id}/whiteboard:
+    get:
+      tags:
+      - problem-controller
+      operationId: getWhiteboard
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Saved whiteboard found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemWhiteboardDto"
+        "204":
+          description: No whiteboard saved yet
+    put:
+      tags:
+      - problem-controller
+      operationId: saveWhiteboard
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProblemWhiteboardRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemWhiteboardDto"
+    delete:
+      tags:
+      - problem-controller
+      operationId: deleteWhiteboard
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+  /api/problems/{id}/tags:
+    put:
+      tags:
+      - problem-controller
+      operationId: setProblemTag
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProblemTagRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserTagsSnapshotDto"
+  /api/problems/{id}/draft:
+    get:
+      tags:
+      - problem-controller
+      operationId: getDraft
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: language
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Saved code draft found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodeDraftDto"
+        "204":
+          description: No draft saved yet
+    put:
+      tags:
+      - problem-controller
+      operationId: saveDraft
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CodeDraftRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodeDraftDto"
+    delete:
+      tags:
+      - problem-controller
+      operationId: deleteDraft
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: language
+        in: query
+        required: false
+        schema:
+          type: string
+          default: Java
+      responses:
+        "200":
+          description: OK
+  /api/courses/{id}:
+    get:
+      tags:
+      - course-controller
+      operationId: getCourseById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+    put:
+      tags:
+      - course-controller
+      operationId: updateCourse
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Course"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+    delete:
+      tags:
+      - course-controller
+      operationId: deleteCourse
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+    patch:
+      tags:
+      - course-controller
+      operationId: patchCourse
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Course"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+  /api/courses/documents/{docId}/whiteboard:
+    get:
+      tags:
+      - course-controller
+      operationId: getDocumentWhiteboard
+      parameters:
+      - name: docId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No document whiteboard saved yet
+        "200":
+          description: Saved document whiteboard found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemWhiteboardDto"
+    put:
+      tags:
+      - course-controller
+      operationId: saveDocumentWhiteboard
+      parameters:
+      - name: docId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProblemWhiteboardRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemWhiteboardDto"
+    delete:
+      tags:
+      - course-controller
+      operationId: deleteDocumentWhiteboard
+      parameters:
+      - name: docId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+  /api/submissions:
+    get:
+      tags:
+      - submission-controller
+      operationId: getAllSubmissions
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Submission"
+    post:
+      tags:
+      - submission-controller
+      operationId: submitCode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitCodeRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionResponse"
+  /api/problems:
+    get:
+      tags:
+      - problem-controller
+      operationId: getAllProblems
+      parameters:
+      - name: difficulty
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: tag
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: track
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: courseId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+      - problem-controller
+      operationId: createProblem
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Problem"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/problems/{problemId}/testcases:
+    get:
+      tags:
+      - test-case-controller
+      operationId: getTestCasesByProblemId
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TestCase"
+    post:
+      tags:
+      - test-case-controller
+      operationId: addTestCase
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestCase"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestCase"
+  /api/problems/{problemId}/testcases/regenerate:
+    post:
+      tags:
+      - test-case-controller
+      operationId: regenerateTestCases
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TestCase"
+  /api/problems/{problemId}/illustrations:
+    get:
+      tags:
+      - problem-illustration-controller
+      operationId: getIllustrations
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProblemIllustrationDto"
+    post:
+      tags:
+      - problem-illustration-controller
+      operationId: uploadIllustration
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: title
+        in: query
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              required:
+              - file
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemIllustrationDto"
+  /api/problems/{id}/tags/toggle:
+    post:
+      tags:
+      - problem-controller
+      operationId: toggleProblemTag
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProblemTagRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserTagsSnapshotDto"
+  /api/problems/{id}/run:
+    post:
+      tags:
+      - problem-controller
+      operationId: runCode
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunCodeRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunCodeResponse"
+  /api/problems/{id}/game-intuition/regenerate:
+    post:
+      tags:
+      - problem-controller
+      operationId: regenerateGameIntuition
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GameIntuitionDto"
+  /api/courses:
+    get:
+      tags:
+      - course-controller
+      operationId: getAllCourses
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Course"
+    post:
+      tags:
+      - course-controller
+      operationId: createCourse
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Course"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+  /api/courses/{id}/documents:
+    get:
+      tags:
+      - course-controller
+      operationId: getCourseDocuments
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: track
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CourseDocument"
+    post:
+      tags:
+      - course-controller
+      operationId: uploadDocument
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: title
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: track
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ALGORITHMS
+      - name: easyCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: mediumCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: hardCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              required:
+              - file
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseDocument"
+  /api/courses/{id}/documents/{docId}/regenerate:
+    post:
+      tags:
+      - course-controller
+      operationId: regenerateProblems
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: docId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: track
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ALGORITHMS
+      - name: easyCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: mediumCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: hardCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseDocument"
+  /api/auth/signup:
+    post:
+      tags:
+      - auth-controller
+      operationId: signup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignUpRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+  /api/auth/login:
+    post:
+      tags:
+      - auth-controller
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+  /api/ai/tts:
+    get:
+      tags:
+      - ai-assistant-controller
+      operationId: textToSpeechGet
+      parameters:
+      - name: text
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: string
+                format: byte
+    post:
+      tags:
+      - ai-assistant-controller
+      operationId: textToSpeech
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TtsRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: string
+                format: byte
+  /api/ai/mental-model:
+    get:
+      tags:
+      - ai-assistant-controller
+      operationId: generateMentalModelGet
+      parameters:
+      - name: content
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: context
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: documentTitle
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpatialMentalModelDto"
+    post:
+      tags:
+      - ai-assistant-controller
+      operationId: generateMentalModel
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpatialMentalModelRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpatialMentalModelDto"
+  /api/ai/define-word:
+    get:
+      tags:
+      - ai-assistant-controller
+      operationId: defineWordGet
+      parameters:
+      - name: word
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: context
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: documentTitle
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiWordExplanationDto"
+    post:
+      tags:
+      - ai-assistant-controller
+      operationId: defineWord
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiWordExplanationRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiWordExplanationDto"
+  /api/ai/ask-doubt:
+    post:
+      tags:
+      - ai-assistant-controller
+      operationId: askDoubt
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiDoubtChatRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiDoubtChatResponse"
+  /api/problems/{problemId}/illustrations/{illustrationId}:
+    delete:
+      tags:
+      - problem-illustration-controller
+      operationId: deleteIllustration
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: illustrationId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+    patch:
+      tags:
+      - problem-illustration-controller
+      operationId: updateTitle
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: illustrationId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TitleUpdateRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProblemIllustrationDto"
+  /api/users/{userId}/stats:
+    get:
+      tags:
+      - submission-controller
+      operationId: getUserStatsByPath
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserStatsDto"
+  /api/users/stats:
+    get:
+      tags:
+      - submission-controller
+      operationId: getUserStats
+      parameters:
+      - name: userId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserStatsDto"
+  /api/submissions/{id}:
+    get:
+      tags:
+      - submission-controller
+      operationId: getSubmissionById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Submission"
+  /api/problems/{problemId}/testcases/samples:
+    get:
+      tags:
+      - test-case-controller
+      operationId: getSampleTestCases
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TestCase"
+  /api/problems/{problemId}/submissions:
+    get:
+      tags:
+      - submission-controller
+      operationId: getSubmissionsByProblemId
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: userId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Submission"
+  /api/problems/{problemId}/illustrations/{illustrationId}/raw:
+    get:
+      tags:
+      - problem-illustration-controller
+      operationId: getRawIllustration
+      parameters:
+      - name: problemId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: illustrationId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: string
+                format: byte
+  /api/problems/{id}/game-intuition:
+    get:
+      tags:
+      - problem-controller
+      operationId: getGameIntuition
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GameIntuitionDto"
+  /api/problems/whiteboard/all:
+    get:
+      tags:
+      - problem-controller
+      operationId: getAllWhiteboards
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProblemWhiteboardDto"
+  /api/problems/track/{track}:
+    get:
+      tags:
+      - problem-controller
+      operationId: getProblemsByTrack
+      parameters:
+      - name: track
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Problem"
+  /api/problems/tags:
+    get:
+      tags:
+      - problem-controller
+      operationId: getAllUserTags
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserTagsSnapshotDto"
+    delete:
+      tags:
+      - problem-controller
+      operationId: deleteUserTagGlobally
+      parameters:
+      - name: tag
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserTagsSnapshotDto"
+  /api/courses/{id}/problems:
+    get:
+      tags:
+      - course-controller
+      operationId: getCourseProblems
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: track
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Problem"
+  /api/courses/{id}/documents/{docId}:
+    get:
+      tags:
+      - course-controller
+      operationId: getDocumentById
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: docId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseDocument"
+    delete:
+      tags:
+      - course-controller
+      operationId: deleteDocument
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: docId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+  /api/courses/{id}/documents/{docId}/file:
+    get:
+      tags:
+      - course-controller
+      operationId: getDocumentFile
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: docId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: download
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: string
+                format: byte
+  /api/auth/me:
+    get:
+      tags:
+      - auth-controller
+      operationId: getCurrentUser
+      parameters:
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserDto"
+  /api/ai/tts/status:
+    get:
+      tags:
+      - ai-assistant-controller
+      operationId: ttsStatus
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TtsStatusDto"
+components:
+  schemas:
+    TestCase:
+      type: object
+      properties:
+        id:
+          type: string
+        problemId:
+          type: string
+        input:
+          type: string
+        expectedOutput:
+          type: string
+        explanation:
+          type: string
+        sample:
+          type: boolean
+        isSample:
+          type: boolean
+    Problem:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        slug:
+          type: string
+        difficulty:
+          type: string
+          enum:
+          - EASY
+          - MEDIUM
+          - HARD
+        description:
+          type: string
+        courseId:
+          type: string
+        documentId:
+          type: string
+        track:
+          type: string
+          enum:
+          - ALGORITHMS
+          - SYSTEMS
+          - DATABASE
+          - SYS_DESIGN
+          - SDK
+        category:
+          type: string
+        invariants:
+          type: array
+          items:
+            type: string
+        testHarnessCode:
+          type: string
+        constraints:
+          type: array
+          items:
+            type: string
+        starterTemplates:
+          type: object
+          additionalProperties:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        testCaseIds:
+          type: array
+          items:
+            type: string
+        gameIntuition:
+          type: string
+        acceptanceRate:
+          type: number
+          format: double
+        totalSubmissions:
+          type: integer
+          format: int32
+        acceptedSubmissions:
+          type: integer
+          format: int32
+    ProblemWhiteboardRequest:
+      type: object
+      properties:
+        data:
+          type: string
+    ProblemWhiteboardDto:
+      type: object
+      properties:
+        problemId:
+          type: string
+        data:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    ProblemTagRequest:
+      type: object
+      properties:
+        tag:
+          type: string
+        enabled:
+          type: boolean
+    UserTagsSnapshotDto:
+      type: object
+      properties:
+        tagsByProblem:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        availableTags:
+          type: array
+          items:
+            type: string
+        systemTags:
+          type: array
+          items:
+            type: string
+        problemId:
+          type: string
+        tag:
+          type: string
+        enabled:
+          type: boolean
+        deletedTag:
+          type: string
+    CodeDraftRequest:
+      type: object
+      properties:
+        language:
+          type: string
+        code:
+          type: string
+    CodeDraftDto:
+      type: object
+      properties:
+        problemId:
+          type: string
+        language:
+          type: string
+        code:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    Course:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        platform:
+          type: string
+        description:
+          type: string
+        userId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        documentCount:
+          type: integer
+          format: int32
+        problemCount:
+          type: integer
+          format: int32
+    SubmitCodeRequest:
+      required:
+      - code
+      - language
+      - problemId
+      type: object
+      properties:
+        problemId:
+          type: string
+        language:
+          type: string
+        code:
+          type: string
+        userId:
+          type: string
+    SubmissionResponse:
+      type: object
+      properties:
+        submissionId:
+          type: string
+        problemId:
+          type: string
+        language:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACCEPTED
+          - WRONG_ANSWER
+          - TIME_LIMIT_EXCEEDED
+          - MEMORY_LIMIT_EXCEEDED
+          - RUNTIME_ERROR
+          - COMPILATION_ERROR
+          - PENDING
+        runtimeMs:
+          type: number
+          format: double
+        memoryMb:
+          type: number
+          format: double
+        beatsRuntimePercentile:
+          type: number
+          format: double
+        beatsMemoryPercentile:
+          type: number
+          format: double
+        passedTestCases:
+          type: integer
+          format: int32
+        totalTestCases:
+          type: integer
+          format: int32
+        submittedAt:
+          type: string
+          format: date-time
+        compileError:
+          type: string
+        failedTestCaseInput:
+          type: string
+        failedTestCaseOutput:
+          type: string
+        failedTestCaseExpected:
+          type: string
+        testCaseResults:
+          type: array
+          items:
+            $ref: "#/components/schemas/TestCaseResultDto"
+        logs:
+          type: array
+          items:
+            type: string
+    TestCaseResultDto:
+      type: object
+      properties:
+        testCaseId:
+          type: string
+        input:
+          type: string
+        expectedOutput:
+          type: string
+        actualOutput:
+          type: string
+        passed:
+          type: boolean
+        runtimeMs:
+          type: number
+          format: double
+    ProblemIllustrationDto:
+      type: object
+      properties:
+        id:
+          type: string
+        problemId:
+          type: string
+        userId:
+          type: string
+        title:
+          type: string
+        filename:
+          type: string
+        contentType:
+          type: string
+        fileSize:
+          type: integer
+          format: int64
+        s3Key:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        url:
+          type: string
+    RunCodeRequest:
+      required:
+      - code
+      - language
+      type: object
+      properties:
+        language:
+          type: string
+        code:
+          type: string
+    RunCodeResponse:
+      type: object
+      properties:
+        problemId:
+          type: string
+        language:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACCEPTED
+          - WRONG_ANSWER
+          - TIME_LIMIT_EXCEEDED
+          - MEMORY_LIMIT_EXCEEDED
+          - RUNTIME_ERROR
+          - COMPILATION_ERROR
+          - PENDING
+        runtimeMs:
+          type: number
+          format: double
+        passedTestCases:
+          type: integer
+          format: int32
+        totalTestCases:
+          type: integer
+          format: int32
+        compileError:
+          type: string
+        testCaseResults:
+          type: array
+          items:
+            $ref: "#/components/schemas/TestCaseResultDto"
+        logs:
+          type: array
+          items:
+            type: string
+    CodeBlueprintStep:
+      type: object
+      properties:
+        phase:
+          type: string
+        code:
+          type: string
+    ComponentInfo:
+      type: object
+      properties:
+        name:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+    GameIntuitionDto:
+      type: object
+      properties:
+        gameTitle:
+          type: string
+        gameArchetype:
+          type: string
+        tagline:
+          type: string
+        gamePiece:
+          $ref: "#/components/schemas/ComponentInfo"
+        legalMoves:
+          $ref: "#/components/schemas/ComponentInfo"
+        winCondition:
+          $ref: "#/components/schemas/ComponentInfo"
+        revelation:
+          $ref: "#/components/schemas/RevelationInfo"
+        codeBlueprint:
+          type: array
+          items:
+            $ref: "#/components/schemas/CodeBlueprintStep"
+        simulationConfig:
+          $ref: "#/components/schemas/SimulationConfig"
+    RevelationInfo:
+      type: object
+      properties:
+        title:
+          type: string
+        forwardTrap:
+          type: string
+        backwardTrick:
+          type: string
+    SimulationConfig:
+      type: object
+      properties:
+        type:
+          type: string
+        defaultN:
+          type: integer
+          format: int32
+        defaultK:
+          type: integer
+          format: int32
+        getnLabel:
+          type: string
+        getkLabel:
+          type: string
+    CourseDocument:
+      type: object
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        userId:
+          type: string
+        title:
+          type: string
+        filename:
+          type: string
+        fileSize:
+          type: integer
+          format: int64
+        extractedSummary:
+          type: string
+        extractedText:
+          type: string
+        status:
+          type: string
+        uploadedAt:
+          type: string
+          format: date-time
+        contentType:
+          type: string
+        track:
+          type: string
+        problemIds:
+          type: array
+          items:
+            type: string
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/Problem"
+    SignUpRequest:
+      required:
+      - email
+      - fullName
+      - password
+      type: object
+      properties:
+        fullName:
+          maxLength: 100
+          minLength: 2
+          type: string
+        email:
+          type: string
+        password:
+          maxLength: 64
+          minLength: 6
+          type: string
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: "#/components/schemas/UserDto"
+        message:
+          type: string
+    UserDto:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        fullName:
+          type: string
+        role:
+          type: string
+        avatarUrl:
+          type: string
+    LoginRequest:
+      required:
+      - email
+      - password
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+    TtsRequest:
+      type: object
+      properties:
+        text:
+          type: string
+    SpatialMentalModelRequest:
+      type: object
+      properties:
+        content:
+          type: string
+        context:
+          type: string
+        documentTitle:
+          type: string
+        forceRegenerate:
+          type: boolean
+    Arc:
+      type: object
+      properties:
+        from:
+          type: integer
+          format: int32
+        to:
+          type: integer
+          format: int32
+        label:
+          type: string
+    Arrow:
+      type: object
+      properties:
+        from:
+          type: array
+          items:
+            type: integer
+            format: int32
+        to:
+          type: array
+          items:
+            type: integer
+            format: int32
+        label:
+          type: string
+    Bar:
+      type: object
+      properties:
+        label:
+          type: string
+        start:
+          type: number
+          format: double
+        end:
+          type: number
+          format: double
+        lane:
+          type: integer
+          format: int32
+        state:
+          type: string
+        sublabel:
+          type: string
+    Capacity:
+      type: object
+      properties:
+        used:
+          type: number
+          format: double
+        total:
+          type: number
+          format: double
+        unit:
+          type: string
+    Card:
+      type: object
+      properties:
+        title:
+          type: string
+        items:
+          type: array
+          items:
+            type: string
+        state:
+          type: string
+    Cell:
+      type: object
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+        state:
+          type: string
+        reason:
+          type: string
+    Edge:
+      type: object
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        label:
+          type: string
+        state:
+          type: string
+        directed:
+          type: boolean
+    Marker:
+      type: object
+      properties:
+        at:
+          type: number
+          format: double
+        label:
+          type: string
+        color:
+          type: string
+    Node:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        sublabel:
+          type: string
+        x:
+          type: number
+          format: double
+        "y":
+          type: number
+          format: double
+        state:
+          type: string
+        reason:
+          type: string
+    Pointer:
+      type: object
+      properties:
+        index:
+          type: integer
+          format: int32
+        name:
+          type: string
+        color:
+          type: string
+    SpatialAudioScriptDto:
+      type: object
+      properties:
+        intro:
+          type: string
+        stages:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpatialStageDto"
+        fullNarrationText:
+          type: string
+    SpatialCodeBridgeDto:
+      type: object
+      properties:
+        invariantSummary:
+          type: string
+        timeComplexity:
+          type: string
+        spaceComplexity:
+          type: string
+        starterSnippet:
+          type: string
+    SpatialComponentDto:
+      type: object
+      properties:
+        name:
+          type: string
+        symbol:
+          type: string
+        initialPosition:
+          type: string
+        color:
+          type: string
+    SpatialMentalModelDto:
+      type: object
+      properties:
+        topic:
+          type: string
+        archetype:
+          type: string
+        spatialPrime:
+          $ref: "#/components/schemas/SpatialPrimeDto"
+        audioScript:
+          $ref: "#/components/schemas/SpatialAudioScriptDto"
+        realityProbe:
+          $ref: "#/components/schemas/SpatialRealityProbeDto"
+        codeBridge:
+          $ref: "#/components/schemas/SpatialCodeBridgeDto"
+    SpatialPrimeDto:
+      type: object
+      properties:
+        visualAnchor:
+          type: string
+        geometrySummary:
+          type: string
+        targetOrConstraint:
+          type: string
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpatialComponentDto"
+        initialElements:
+          type: array
+          items:
+            type: string
+        svgVisual:
+          type: string
+    SpatialRealityProbeDto:
+      type: object
+      properties:
+        question:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        correctOptionIndex:
+          type: integer
+          format: int32
+        explanation:
+          type: string
+    SpatialStageDto:
+      type: object
+      properties:
+        phase:
+          type: string
+        title:
+          type: string
+        instruction:
+          type: string
+        mentalCue:
+          type: string
+        durationSeconds:
+          type: integer
+          format: int32
+        actionHighlight:
+          type: string
+        visualFrame:
+          $ref: "#/components/schemas/SpatialVisualFrame"
+    SpatialVisualFrame:
+      type: object
+      properties:
+        kind:
+          type: string
+          example: ARRAY
+          enum:
+          - ARRAY
+          - GRID
+          - TREE
+          - GRAPH
+          - STACK
+          - BALANCE
+          - CARDS
+          - TIMELINE
+          - COMPOSITE
+        caption:
+          type: string
+        formula:
+          type: string
+        layout:
+          type: string
+        cells:
+          type: array
+          items:
+            $ref: "#/components/schemas/Cell"
+        pointers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Pointer"
+        windowRange:
+          type: array
+          items:
+            type: integer
+            format: int32
+        arcs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Arc"
+        rowHeaders:
+          type: array
+          items:
+            type: string
+        colHeaders:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/Cell"
+        arrows:
+          type: array
+          items:
+            $ref: "#/components/schemas/Arrow"
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Node"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/Edge"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StackItem"
+        incoming:
+          $ref: "#/components/schemas/StackItem"
+        rejected:
+          type: array
+          items:
+            $ref: "#/components/schemas/StackItem"
+        capacity:
+          $ref: "#/components/schemas/Capacity"
+        leftTitle:
+          type: string
+        leftItems:
+          type: array
+          items:
+            type: string
+        leftCount:
+          type: integer
+          format: int32
+        rightTitle:
+          type: string
+        rightItems:
+          type: array
+          items:
+            type: string
+        rightCount:
+          type: integer
+          format: int32
+        markerLabel:
+          type: string
+        passed:
+          type: boolean
+        cards:
+          type: array
+          items:
+            $ref: "#/components/schemas/Card"
+        min:
+          type: number
+          format: double
+        max:
+          type: number
+          format: double
+        unit:
+          type: string
+        laneLabels:
+          type: array
+          items:
+            type: string
+        bars:
+          type: array
+          items:
+            $ref: "#/components/schemas/Bar"
+        markers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Marker"
+        frames:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpatialVisualFrame"
+      description: Polymorphic diagram frame keyed by kind
+    StackItem:
+      type: object
+      properties:
+        label:
+          type: string
+        state:
+          type: string
+        reason:
+          type: string
+    AiWordExplanationRequest:
+      type: object
+      properties:
+        word:
+          type: string
+        context:
+          type: string
+        documentTitle:
+          type: string
+    AiWordExplanationDto:
+      type: object
+      properties:
+        word:
+          type: string
+        partOfSpeech:
+          type: string
+        shortDefinition:
+          type: string
+        detailedExplanation:
+          type: string
+        engineeringContext:
+          type: string
+        example:
+          type: string
+        relatedTerms:
+          type: array
+          items:
+            type: string
+    AiDoubtChatRequest:
+      type: object
+      properties:
+        word:
+          type: string
+        context:
+          type: string
+        documentTitle:
+          type: string
+        question:
+          type: string
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessageDto"
+    ChatMessageDto:
+      type: object
+      properties:
+        role:
+          type: string
+        content:
+          type: string
+    AiDoubtChatResponse:
+      type: object
+      properties:
+        reply:
+          type: string
+    TitleUpdateRequest:
+      type: object
+      properties:
+        title:
+          type: string
+    UserStatsDto:
+      type: object
+      properties:
+        userId:
+          type: string
+        totalProblems:
+          type: integer
+          format: int32
+        solvedCount:
+          type: integer
+          format: int32
+        easySolved:
+          type: integer
+          format: int32
+        totalEasy:
+          type: integer
+          format: int32
+        mediumSolved:
+          type: integer
+          format: int32
+        totalMedium:
+          type: integer
+          format: int32
+        hardSolved:
+          type: integer
+          format: int32
+        totalHard:
+          type: integer
+          format: int32
+        solvedProblemIds:
+          uniqueItems: true
+          type: array
+          items:
+            type: string
+        attemptedProblemIds:
+          uniqueItems: true
+          type: array
+          items:
+            type: string
+        totalSubmissions:
+          type: integer
+          format: int32
+        acceptedSubmissions:
+          type: integer
+          format: int32
+        overallAcceptanceRate:
+          type: number
+          format: double
+    Submission:
+      type: object
+      properties:
+        id:
+          type: string
+        problemId:
+          type: string
+        userId:
+          type: string
+        language:
+          type: string
+        code:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACCEPTED
+          - WRONG_ANSWER
+          - TIME_LIMIT_EXCEEDED
+          - MEMORY_LIMIT_EXCEEDED
+          - RUNTIME_ERROR
+          - COMPILATION_ERROR
+          - PENDING
+        runtimeMs:
+          type: number
+          format: double
+        memoryMb:
+          type: number
+          format: double
+        passedTestCases:
+          type: integer
+          format: int32
+        totalTestCases:
+          type: integer
+          format: int32
+        compileError:
+          type: string
+        failedTestCaseInput:
+          type: string
+        failedTestCaseOutput:
+          type: string
+        failedTestCaseExpected:
+          type: string
+        submittedAt:
+          type: string
+          format: date-time
+        executionLogs:
+          type: array
+          items:
+            type: string
+    TtsStatusDto:
+      type: object
+      properties:
+        configured:
+          type: boolean
+        provider:
+          type: string
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

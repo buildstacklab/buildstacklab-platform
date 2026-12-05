@@ -1,8 +1,10 @@
 package com.leetcode.problem.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.ArrayList;
 import java.util.List;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class GameIntuitionDto {
 
     private String gameTitle;
@@ -95,6 +97,7 @@ public class GameIntuitionDto {
         this.simulationConfig = simulationConfig;
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class ComponentInfo {
         private String name;
         private String title;
@@ -139,6 +142,7 @@ public class GameIntuitionDto {
         }
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class RevelationInfo {
         private String title;
         private String forwardTrap;
@@ -177,6 +181,7 @@ public class GameIntuitionDto {
         }
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class CodeBlueprintStep {
         private String phase;
         private String code;
@@ -205,6 +210,7 @@ public class GameIntuitionDto {
         }
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class SimulationConfig {
         private String type; // e.g. "PLATFORMER_STAIRS", "GRID_CHESS", "TWO_POINTER_ARRAY", "STACK_QUEUE"
         private Integer defaultN;

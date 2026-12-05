@@ -2,6 +2,7 @@ package com.leetcode.problem.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leetcode.problem.dto.UserTagsSnapshotDto;
 import com.leetcode.problem.model.UserProblemTag;
 import com.leetcode.problem.repository.UserProblemTagRepository;
 import com.leetcode.problem.security.SecurityUtils;
@@ -83,13 +84,13 @@ public class UserProblemTagService {
         return cleaned;
     }
 
-    public Map<String, Object> getAllUserTags() {
+    public UserTagsSnapshotDto getAllUserTags() {
         String userId = SecurityUtils.getCurrentUserId();
         List<UserProblemTag> rows = ensureHydratedRows(userId);
         return buildTagSummaryPayload(rows);
     }
 
-    public Map<String, Object> setTag(String problemId, String rawTag, boolean enabled) {
+    public UserTagsSnapshotDto setTag(String problemId, String rawTag, boolean enabled) {
         String userId = SecurityUtils.getCurrentUserId();
         cloudCheckedUsers.add(userId);
 
@@ -125,14 +126,14 @@ public class UserProblemTagService {
         Map<String, List<String>> tagsByProblem = buildTagsByProblem(updatedRows);
         mirrorSnapshotsAsync(userId, tagsByProblem);
 
-        Map<String, Object> payload = buildTagSummaryPayload(updatedRows);
-        payload.put("problemId", problemId);
-        payload.put("tag", tag);
-        payload.put("enabled", enabled);
+        UserTagsSnapshotDto payload = buildTagSummaryPayload(updatedRows);
+        payload.setProblemId(problemId);
+        payload.setTag(tag);
+        payload.setEnabled(enabled);
         return payload;
     }
 
-    public Map<String, Object> toggleTag(String problemId, String rawTag) {
+    public UserTagsSnapshotDto toggleTag(String problemId, String rawTag) {
         String userId = SecurityUtils.getCurrentUserId();
         String tag = normalizeTag(rawTag);
         if (tag.isEmpty()) {
@@ -144,7 +145,7 @@ public class UserProblemTagService {
         return setTag(problemId, tag, !currentlyTagged);
     }
 
-    public Map<String, Object> deleteUserTagGlobally(String rawTag) {
+    public UserTagsSnapshotDto deleteUserTagGlobally(String rawTag) {
         String userId = SecurityUtils.getCurrentUserId();
         cloudCheckedUsers.add(userId);
 
@@ -157,8 +158,8 @@ public class UserProblemTagService {
         Map<String, List<String>> tagsByProblem = buildTagsByProblem(updatedRows);
         mirrorSnapshotsAsync(userId, tagsByProblem);
 
-        Map<String, Object> payload = buildTagSummaryPayload(updatedRows);
-        payload.put("deletedTag", tag);
+        UserTagsSnapshotDto payload = buildTagSummaryPayload(updatedRows);
+        payload.setDeletedTag(tag);
         return payload;
     }
 
@@ -224,17 +225,13 @@ public class UserProblemTagService {
         return map;
     }
 
-    private Map<String, Object> buildTagSummaryPayload(List<UserProblemTag> rows) {
+    private UserTagsSnapshotDto buildTagSummaryPayload(List<UserProblemTag> rows) {
         Map<String, List<String>> tagsByProblem = buildTagsByProblem(rows);
         LinkedHashSet<String> available = new LinkedHashSet<>(SYSTEM_TAGS);
         for (UserProblemTag row : rows) {
             available.add(row.getTag());
         }
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("tagsByProblem", tagsByProblem);
-        payload.put("availableTags", new ArrayList<>(available));
-        payload.put("systemTags", SYSTEM_TAGS);
-        return payload;
+        return new UserTagsSnapshotDto(tagsByProblem, new ArrayList<>(available), SYSTEM_TAGS);
     }
 
     private String allTagsCloudKey(String userId) {
