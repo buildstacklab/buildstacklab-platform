@@ -1,0 +1,210 @@
+{
+  "topic" : "0/1 Knapsack (Skip vs. Pack)",
+  "archetype" : "GRID_MATRIX",
+  "spatialPrime" : {
+    "visualAnchor" : "A small backpack with capacity 7 and items with weights & values. Each item is a binary choice: pack it or skip it.",
+    "geometrySummary" : "2D choice table tracking best value per item count and backpack weight.",
+    "targetOrConstraint" : "Pack items without exceeding capacity 7 while maximizing total value.",
+    "components" : [ {
+      "name" : "Backpack Capacity",
+      "symbol" : "W = 7",
+      "initialPosition" : "Weight slots 0..7",
+      "color" : "#38BDF8"
+    }, {
+      "name" : "Best Packed Value",
+      "symbol" : "Val",
+      "initialPosition" : "Max value at each weight",
+      "color" : "#10B981"
+    } ],
+    "initialElements" : [ "(wt=1,val=1)", "(wt=3,val=4)", "(wt=4,val=5)" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">0/1 Knapsack Optimization</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Best = max(Skip item, Take item + remaining capacity)</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture a backpack with a 7 kg limit and three items on a table.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Empty Backpack of Capacity 7",
+      "instruction" : "Picture an empty backpack that holds at most 7 kg, and a row of 3 items: (1 kg, $1), (3 kg, $4), and (4 kg, $5). With 0 items considered, every weight limit from 0 to 7 gives $0.",
+      "mentalCue" : "Start with an empty bag row where every weight limit holds value 0.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Capacity W = 7",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "Best value achievable with 0 items across weights 0..7",
+        "formula" : "Empty bag: all weight slots = $0",
+        "cells" : [ {
+          "label" : "w=0",
+          "value" : "0",
+          "state" : "start"
+        }, {
+          "label" : "w=1",
+          "value" : "0",
+          "state" : "normal"
+        }, {
+          "label" : "w=3",
+          "value" : "0",
+          "state" : "normal"
+        }, {
+          "label" : "w=4",
+          "value" : "0",
+          "state" : "normal"
+        }, {
+          "label" : "w=7",
+          "value" : "0",
+          "state" : "dim"
+        } ]
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Consider Item 1 (1 kg, $1) & Item 2 (3 kg, $4)",
+      "instruction" : "First item (1 kg, $1) fits into any slot >= 1, giving $1. When item 2 (3 kg, $4) arrives, at weight 4 we compare: skip item 2 ($1) vs. pack item 2 ($4) plus best value for leftover 1 kg ($1) = $5!",
+      "mentalCue" : "Packing an item leaves (W - weight) kg behind — just read the best earlier answer for that leftover weight.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "At w=4: $1 + $4 = $5",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "After items (1kg,$1) and (3kg,$4): w=4 combines $4 + leftover w=1 ($1)",
+        "formula" : "Take(3kg) at w=4: 4 + best[1] = 4 + 1 = $5",
+        "cells" : [ {
+          "label" : "w=0",
+          "value" : "0",
+          "state" : "normal"
+        }, {
+          "label" : "w=1",
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "label" : "w=2",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "w=3",
+          "value" : "4",
+          "state" : "active"
+        }, {
+          "label" : "w=4",
+          "value" : "5",
+          "state" : "goal"
+        } ],
+        "pointers" : [ {
+          "index" : 1,
+          "name" : "leftover",
+          "color" : "#F59E0B"
+        }, {
+          "index" : 4,
+          "name" : "w=4",
+          "color" : "#10B981"
+        } ],
+        "arcs" : [ {
+          "from" : 1,
+          "to" : 4,
+          "label" : "+3kg ($4)"
+        } ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Consider Item 3 (4 kg, $5) at Weight 7",
+      "instruction" : "Now item 3 (4 kg, $5) arrives. Look at capacity 7 kg: if you skip it, you keep $5. If you pack it ($5), 7 - 4 = 3 kg remain free — and weight 3 already holds $4 from item 2! Together: $5 + $4 = $9.",
+      "mentalCue" : "You never need to re-try every subset; leftover capacity 3 already stores its best answer.",
+      "durationSeconds" : 10,
+      "actionHighlight" : "At w=7: $5 + $4 = $9",
+      "visualFrame" : {
+        "kind" : "STACK",
+        "caption" : "Backpack holds (4kg,$5) + (3kg,$4) = 7 kg total for $9",
+        "formula" : "max(Skip=$5, Pack=$5 + best[7-4]=$4) = $9",
+        "items" : [ {
+          "label" : "Item 2: 3kg ($4)",
+          "state" : "match"
+        }, {
+          "label" : "Item 3: 4kg ($5)",
+          "state" : "goal"
+        } ],
+        "rejected" : [ {
+          "label" : "Item 1: 1kg ($1)",
+          "reason" : "Skipped to save weight"
+        } ],
+        "capacity" : {
+          "used" : 7,
+          "total" : 7,
+          "unit" : "kg"
+        }
+      }
+    }, {
+      "phase" : "THE_SNAP",
+      "title" : "Why Loop Weight Backwards in 1D?",
+      "instruction" : "When keeping only a single row of weight slots in memory, update from 7 down to the item's weight. Reading from the left then reads the PREVIOUS item's clean value instead of accidentally packing the same item twice!",
+      "mentalCue" : "Going right-to-left ensures each item is used at most once.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "Backward loop protects 0/1 rule",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "Updating right-to-left (7 -> 4) reads unmodified left slots",
+        "formula" : "7 reads slot 3 from previous round -> $9",
+        "cells" : [ {
+          "label" : "w=0",
+          "value" : "0",
+          "state" : "normal"
+        }, {
+          "label" : "w=3",
+          "value" : "4",
+          "state" : "match"
+        }, {
+          "label" : "w=4",
+          "value" : "5",
+          "state" : "normal"
+        }, {
+          "label" : "w=7",
+          "value" : "9",
+          "state" : "goal"
+        } ],
+        "pointers" : [ {
+          "index" : 1,
+          "name" : "read clean",
+          "color" : "#38BDF8"
+        }, {
+          "index" : 3,
+          "name" : "write",
+          "color" : "#10B981"
+        } ],
+        "arcs" : [ {
+          "from" : 1,
+          "to" : 3,
+          "label" : "add 4kg"
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Always Compare Skip vs. Take + Leftover",
+      "instruction" : "Every 0/1 Knapsack step is a two-way balance check: keep the previous best at this weight, or drop this item in and look up the best value for the remaining free space.",
+      "mentalCue" : "Decision at every slot: keep old best vs. pack item + leftover best.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "max(skip, val + best[w - wt])",
+      "visualFrame" : {
+        "kind" : "BALANCE",
+        "caption" : "Every item faces a simple 2-way comparison at capacity w=7",
+        "formula" : "Best = max(Skip = 5, Take = 9) = $9",
+        "leftTitle" : "Option A: Skip Item 3",
+        "leftItems" : [ "Keep Item 1 + Item 2", "Total = $5" ],
+        "leftCount" : 5,
+        "rightTitle" : "Option B: Pack Item 3",
+        "rightItems" : [ "Item 3 ($5)", "+ Best of leftover 3kg ($4)" ],
+        "rightCount" : 9,
+        "markerLabel" : "Winner: $9",
+        "passed" : true
+      }
+    } ],
+    "fullNarrationText" : "Picture a backpack with a 7 kg limit. Picture an empty backpack that holds at most 7 kg, and a row of 3 items: (1 kg, $1), (3 kg, $4), and (4 kg, $5). With 0 items considered, every weight limit from 0 to 7 gives $0. First item (1 kg, $1) fits into any slot >= 1, giving $1. When item 2 (3 kg, $4) arrives, at weight 4 we compare: skip item 2 ($1) vs. pack item 2 ($4) plus best value for leftover 1 kg ($1) = $5! Now item 3 (4 kg, $5) arrives. Look at capacity 7 kg: if you skip it, you keep $5. If you pack it ($5), 7 - 4 = 3 kg remain free — and weight 3 already holds $4 from item 2! Together: $5 + $4 = $9. When keeping only a single row of weight slots in memory, update from 7 down to the item's weight. Reading from the left then reads the PREVIOUS item's clean value instead of accidentally packing the same item twice! Every 0/1 Knapsack step is a two-way balance check: keep the previous best at this weight, or drop this item in and look up the best value for the remaining free space."
+  },
+  "realityProbe" : {
+    "question" : "When using a single 1D array for 0/1 Knapsack, why must capacity loop backwards from W down to itemWeight?",
+    "options" : [ "So that reading slot (w - wt) still gives the previous item's value and prevents reusing the current item", "Because items must always be sorted from heaviest to lightest", "Because capacity 0 cannot hold any item", "Because backwards loops run faster in Java" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "Updating right-to-left guarantees slot (w - wt) has not yet been updated for the current item, enforcing the 0/1 once-only rule."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "dp[w] = Math.max(dp[w], val[i] + dp[w - wt[i]]); // loop w from W down to wt[i]",
+    "timeComplexity" : "O(N * W)",
+    "spaceComplexity" : "O(W)",
+    "starterSnippet" : "public int knapsack01(int[] wt, int[] val, int W) {\n    int[] dp = new int[W + 1];\n    for (int i = 0; i < wt.length; i++) {\n        for (int w = W; w >= wt[i]; w--) {\n            dp[w] = Math.max(dp[w], val[i] + dp[w - wt[i]]);\n        }\n    }\n    return dp[W];\n}\n"
+  }
+}

@@ -1,0 +1,103 @@
+import json, sys, re, inspect, math
+from typing import List, Dict, Tuple, Set, Optional, Any
+
+class ListNode:
+    def __init__(self, val=0, next=None):
+        self.val = val
+        self.next = next
+    @staticmethod
+    def from_list(arr):
+        if not arr: return None
+        dummy = ListNode(0)
+        cur = dummy
+        for v in arr:
+            cur.next = ListNode(v)
+            cur = cur.next
+        return dummy.next
+    def to_list(self):
+        res, cur = [], self
+        while cur and len(res) < 2000:
+            res.append(cur.val)
+            cur = cur.next
+        return res
+
+class TreeNode:
+    def __init__(self, val=0, left=None, right=None):
+        self.val = val
+        self.left = left
+        self.right = right
+
+# User Code
+{{USER_CODE}}
+
+test_cases = [
+{{TEST_CASES}}
+]
+
+expected_method = {{EXPECTED_METHOD}}
+
+sol = None
+fn = None
+if 'Solution' in globals():
+    sol = Solution()
+    methods = [m for m in dir(sol) if not m.startswith('_') and callable(getattr(sol, m))]
+    if expected_method and hasattr(sol, expected_method):
+        fn = getattr(sol, expected_method)
+    elif methods:
+        fn = getattr(sol, methods[0])
+elif expected_method and expected_method in globals():
+    fn = globals()[expected_method]
+
+def compare_vals(actual, expected_str):
+    if actual is None and expected_str == 'null': return True
+    a_str = json.dumps(actual) if not isinstance(actual, str) else actual
+    a_clean = a_str.replace(' ', '')
+    e_clean = expected_str.replace(' ', '')
+    if a_clean.lower() == e_clean.lower(): return True
+    try:
+        d_act = float(a_clean)
+        d_exp = float(e_clean)
+        if abs(d_act - d_exp) < 1e-4: return True
+    except: pass
+    if isinstance(actual, (list, tuple)) and e_clean.startswith('[') and e_clean.endswith(']'):
+        try:
+            exp_list = json.loads(expected_str)
+            if len(actual) == len(exp_list):
+                if all(abs(float(a) - float(b)) < 1e-4 if isinstance(a, (int, float)) and isinstance(b, (int, float)) else a == b for a, b in zip(actual, exp_list)):
+                    return True
+            sorted_act = sorted(list(actual))
+            sorted_exp = sorted(exp_list)
+            if sorted_act == sorted_exp: return True
+        except: pass
+    return False
+
+results = []
+for tc in test_cases:
+    try:
+        if not fn: raise Exception("No callable solution method found")
+        scope = {'ListNode': ListNode, 'TreeNode': TreeNode}
+        parts = [p.strip() for p in re.split(r",(?=\s*[a-zA-Z_]\w*\s*=)", tc['input']) if p.strip()]
+        exec("\n".join(parts), scope)
+
+        sig = inspect.signature(fn)
+        args = []
+        for p_name, param in sig.parameters.items():
+            if p_name in scope:
+                val = scope[p_name]
+                if (param.annotation == 'ListNode' or p_name.startswith('l')) and isinstance(val, list):
+                    val = ListNode.from_list(val)
+                args.append(val)
+
+        res = fn(*args)
+        if isinstance(res, ListNode):
+            actual_val = res.to_list()
+        else:
+            actual_val = res
+
+        actual_repr = json.dumps(actual_val) if not isinstance(actual_val, str) else actual_val
+        pass_flag = compare_vals(actual_val, tc['expected'])
+        results.append({'id': tc['id'], 'actual': actual_repr, 'passed': pass_flag})
+    except Exception as e:
+        results.append({'id': tc['id'], 'actual': f'Error: {type(e).__name__}: {str(e)}', 'passed': False})
+
+print(json.dumps(results))

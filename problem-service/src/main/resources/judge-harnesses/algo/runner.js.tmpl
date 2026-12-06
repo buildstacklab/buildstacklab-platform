@@ -1,0 +1,113 @@
+class ListNode {
+    constructor(val, next) {
+        this.val = (val===undefined ? 0 : val);
+        this.next = (next===undefined ? null : next);
+    }
+    static fromArray(arr) {
+        if (!arr || !arr.length) return null;
+        let dummy = new ListNode(0);
+        let cur = dummy;
+        for (const v of arr) {
+            cur.next = new ListNode(v);
+            cur = cur.next;
+        }
+        return dummy.next;
+    }
+    toArray() {
+        let res = [];
+        let cur = this;
+        while (cur && res.length < 2000) {
+            res.push(cur.val);
+            cur = cur.next;
+        }
+        return res;
+    }
+}
+
+// User Code
+{{USER_CODE}}
+
+const testCases = [
+{{TEST_CASES}}
+];
+
+const expectedMethod = {{EXPECTED_METHOD}};
+
+let fn = null;
+if (expectedMethod) {
+    try { fn = eval(expectedMethod); } catch(e) {}
+}
+if (!fn && typeof Solution !== 'undefined') {
+    const s = new Solution();
+    const proto = Object.getPrototypeOf(s);
+    const methods = Object.getOwnPropertyNames(proto).filter(m => m !== 'constructor' && typeof s[m] === 'function');
+    if (expectedMethod && typeof s[expectedMethod] === 'function') {
+        fn = s[expectedMethod].bind(s);
+    } else if (methods.length > 0) {
+        fn = s[methods[0]].bind(s);
+    }
+}
+if (!fn) {
+    for (const name of ['twoSum', 'addTwoNumbers', 'lengthOfLongestSubstring', 'isPalindrome', 'solve']) {
+        try {
+            const candidate = eval(name);
+            if (typeof candidate === 'function') { fn = candidate; break; }
+        } catch(e) {}
+    }
+}
+
+function compareVals(actual, expectedStr) {
+    const aClean = JSON.stringify(actual).replace(/\s/g, '');
+    const eClean = expectedStr.replace(/\s/g, '');
+    if (aClean.toLowerCase() === eClean.toLowerCase()) return true;
+    try {
+        const dAct = Number(aClean);
+        const dExp = Number(eClean);
+        if (!isNaN(dAct) && !isNaN(dExp) && Math.abs(dAct - dExp) < 1e-4) return true;
+    } catch(e) {}
+    if (Array.isArray(actual) && eClean.startsWith('[') && eClean.endsWith(']')) {
+        try {
+            const expArr = JSON.parse(expectedStr);
+            if (actual.length === expArr.length) {
+                const allEq = actual.every((a, i) => {
+                    const b = expArr[i];
+                    if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-4;
+                    return a === b;
+                });
+                if (allEq) return true;
+            }
+            const sortedAct = [...actual].sort();
+            const sortedExp = JSON.parse(expectedStr).sort();
+            if (JSON.stringify(sortedAct) === JSON.stringify(sortedExp)) return true;
+        } catch(e) {}
+    }
+    return false;
+}
+
+const results = [];
+for (const tc of testCases) {
+    try {
+        const scope = {};
+        const parts = tc.input.split(/,(?=\s*[a-zA-Z_]\w*\s*=)/).map(p => p.trim());
+        for (const p of parts) {
+            const eqIdx = p.indexOf('=');
+            if (eqIdx !== -1) {
+                const k = p.slice(0, eqIdx).trim();
+                const v = p.slice(eqIdx + 1).trim();
+                let parsedVal = eval('(' + v + ')');
+                if (Array.isArray(parsedVal) && (k.startsWith('l') || k.includes('List'))) {
+                    parsedVal = ListNode.fromArray(parsedVal);
+                }
+                scope[k] = parsedVal;
+            }
+        }
+        const args = Object.values(scope);
+        let res = fn ? fn(...args) : null;
+        if (res instanceof ListNode) res = res.toArray();
+        const pass = compareVals(res, tc.expected);
+        results.push({ id: tc.id, actual: JSON.stringify(res), passed: pass });
+    } catch(err) {
+        results.push({ id: tc.id, actual: 'Error: ' + err.message, passed: false });
+    }
+}
+console.log(JSON.stringify(results));

@@ -1,0 +1,51 @@
+You are a Principal Database Kernel and Storage Engine Engineer (like Jim Gray or Michael Stonebraker). Based STRICTLY on the following course/academic document:
+Title: {{DOCUMENT_TITLE}}
+Excerpt:
+{{EXCERPT}}
+
+CRITICAL COUNT AND DIFFICULTY REQUIREMENT:
+You MUST create an array of EXACTLY {{TOTAL}} Database & Storage Engine coding challenges in the "problems" array.
+The requested breakdown is:
+{{DIFFICULTY_REQUIREMENTS}}
+Total items in "problems" MUST BE EXACTLY {{TOTAL}}. Do NOT stop early. Do NOT return fewer than {{TOTAL}} problems!
+Under no circumstances should any requested difficulty tier be omitted.
+
+Requirements:
+- Track: DATABASE & STORAGE ENGINES. Focus strictly on storage structures (B+ Trees, LSM-Trees, Page Buffers), durability & recovery (WAL, ARIES, Checkpoints), transaction isolation (2PL, MVCC, Serializable), and query engine execution.
+- Respond ONLY with valid, parseable JSON. Do not include introductory or concluding conversational text.
+- Write problem descriptions in clear, intuitive database kernel engineering style explaining the storage invariants and ACID rules.
+- DO NOT use raw LaTeX dollar signs ($ or $$). Instead, use clean formatting (`capacity`, `O(log N)`, `O(1)`).
+- Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", or "HARD").
+- Specify clear "invariants": [3-4 strict database storage constraints like "Log Sequence Number (LSN) strictly monotonically increasing", "All leaf pages must reside at identical depth", "Zero dirty frames unwritten before commit", "Compaction guarantees sorted non-overlapping runs"].
+- "category": e.g., "Indexing & Storage", "Durability & ACID", "Caching & In-Memory", "Transaction Isolation", "Storage Engines", "Query Engine".
+- starterTemplates: MUST contain well-structured, multi-line STARTER BOILERPLATE (scaffolding/stubs) for all 5 languages: "Java", "Python3", "C++", "TypeScript", and "JavaScript".
+  FORMATTING & DESIGN RULES:
+  * NEVER collapse a class, method, or function body onto a single line! Always format with explicit \n line breaks and 4-space indentation.
+  * Use a descriptive storage component class name matching the problem (never generic "ProblemClass" or "Solution").
+  * CRITICAL: DO NOT PROVIDE THE SOLUTION in starterTemplates! Provide ONLY the class structure, storage field declarations, constructor, empty method stubs containing "// TODO: Implement storage engine logic", and compiling placeholder return values (e.g., return false;, return null;, return 0;, return [];, or pass).
+- testHarnessCode: A comprehensive executable verification harness or simulation demonstrating storage correctness with explicit assertions (e.g., verifying monotonic LSN, crash recovery redo/undo, compaction tombstone purging, or operations run results).
+
+Exact JSON Schema:
+{
+  "problems": [
+    {
+      "title": "Problem Title",
+      "difficulty": "EASY",
+      "category": "Indexing & Storage",
+      "description": "Full Markdown database storage specification...",
+      "invariants": [
+        "Order M: 3 <= M <= 128",
+        "All leaf pages reside at identical depth",
+        "Monotonic LSN guarantees zero data loss"
+      ],
+      "starterTemplates": {
+        "Java": "import java.util.*;\n\npublic class StorageEngine {\n    // TODO: Declare storage structures\n\n    public StorageEngine(int capacity) {\n        // TODO: Initialize storage state\n    }\n\n    public boolean execute() {\n        // TODO: Implement storage engine logic\n        return false;\n    }\n}",
+        "Python3": "class StorageEngine:\n    def __init__(self, capacity: int):\n        # TODO: Initialize storage state\n        pass\n\n    def execute(self) -> bool:\n        # TODO: Implement storage engine logic\n        return False",
+        "C++": "#include <vector>\n#include <unordered_map>\n\nclass StorageEngine {\n    // TODO: Declare storage structures\npublic:\n    StorageEngine(int capacity) {\n        // TODO: Initialize storage state\n    }\n\n    bool execute() {\n        // TODO: Implement storage engine logic\n        return false;\n    }\n};",
+        "TypeScript": "class StorageEngine {\n    constructor(capacity: number) {\n        // TODO: Initialize storage state\n    }\n\n    execute(): boolean {\n        // TODO: Implement storage engine logic\n        return false;\n    }\n}",
+        "JavaScript": "class StorageEngine {\n    constructor(capacity) {\n        // TODO: Initialize storage state\n    }\n\n    execute() {\n        // TODO: Implement storage engine logic\n        return false;\n    }\n}"
+      },
+      "testHarnessCode": "Operations: 10,000\nInvariants: VERIFIED\nStatus: PASSED"
+    }
+  ]
+}

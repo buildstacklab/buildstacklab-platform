@@ -1,0 +1,402 @@
+{
+  "topic" : "Count N-Digit Numbers with Exact Digit Sum",
+  "archetype" : "GRID_MATRIX",
+  "spatialPrime" : {
+    "visualAnchor" : "A table where rows are how many digits typed so far (1..3) and columns are the running digit sum (0..6).",
+    "geometrySummary" : "Grid tracking how many prefixes reach each digit sum.",
+    "targetOrConstraint" : "Count 3-digit positive numbers whose digits add up to 6.",
+    "components" : [ {
+      "name" : "First Digit",
+      "symbol" : "1..9",
+      "initialPosition" : "Cannot start with 0",
+      "color" : "#38BDF8"
+    }, {
+      "name" : "Final Target",
+      "symbol" : "3 digits, sum 6",
+      "initialPosition" : "Bottom-right cell = 21",
+      "color" : "#10B981"
+    } ],
+    "initialElements" : [ "1 digit: [1,1,1,1,1,1]", "2 digits: [1,2,3,4,5,6]", "3 digits: [1,3,6,10,15,21]" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">Count N-Digit Numbers with Digit Sum</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">ways(len, sum) = sum of ways(len-1, sum-digit)</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture a scoreboard tracking how many numbers reach each digit sum at each length.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Set Up Rows (Digits) × Columns (Sum)",
+      "instruction" : "Draw a small scoreboard with 3 rows (for 1-digit, 2-digit, and 3-digit prefixes) and columns for sums 1 through 6. Each cell holds how many numbers reach that sum.",
+      "mentalCue" : "Two numbers with the same length and same sum behave identically for future digits!",
+      "durationSeconds" : 8,
+      "actionHighlight" : "N=3 digits, Target Sum=6",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "Scoreboard for 1..3 digits and sums 1..6",
+        "formula" : "Goal: bottom-right cell (3 digits, sum=6)",
+        "rowHeaders" : [ "1 digit", "2 digits", "3 digits" ],
+        "colHeaders" : [ "s=1", "s=2", "s=3", "s=4", "s=5", "s=6" ],
+        "rows" : [ [ {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        } ], [ {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        } ], [ {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "goal"
+        } ] ]
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Row 1: First Digit Can Be 1..6 (Never 0!)",
+      "instruction" : "For the first digit, leading zeros are forbidden, so only digits 1, 2, 3, 4, 5, and 6 are allowed. Each gives exactly 1 single-digit prefix with that sum!",
+      "mentalCue" : "Leading-zero rule simply sets Row 1 directly from digits 1..9.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "Row 1 = [1, 1, 1, 1, 1, 1]",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "Row 1 filled: 1 way each for single digits 1..6",
+        "formula" : "No leading zero -> only 1..6 start",
+        "rowHeaders" : [ "1 digit", "2 digits", "3 digits" ],
+        "colHeaders" : [ "s=1", "s=2", "s=3", "s=4", "s=5", "s=6" ],
+        "rows" : [ [ {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "start"
+        } ], [ {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        } ], [ {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "goal"
+        } ] ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Row 2: Append Any Digit 0..9",
+      "instruction" : "For the 2nd digit, 0 IS allowed! To reach sum 3 with 2 digits, append 0 to sum 3 (1 way), 1 to sum 2 (1 way), or 2 to sum 1 (1 way) = 3 ways (numbers 12, 21, 30).",
+      "mentalCue" : "Every cell in Row 2 simply adds the Row 1 cells at or to its left.",
+      "durationSeconds" : 10,
+      "actionHighlight" : "Row 2 = [1, 2, 3, 4, 5, 6]",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "Row 2 sums up valid predecessors from Row 1",
+        "formula" : "e.g., 2-digit sum=3 = 1+1+1 = 3 ways",
+        "rowHeaders" : [ "1 digit", "2 digits", "3 digits" ],
+        "colHeaders" : [ "s=1", "s=2", "s=3", "s=4", "s=5", "s=6" ],
+        "rows" : [ [ {
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        } ], [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "2",
+          "state" : "normal"
+        }, {
+          "value" : "3",
+          "state" : "active"
+        }, {
+          "value" : "4",
+          "state" : "normal"
+        }, {
+          "value" : "5",
+          "state" : "normal"
+        }, {
+          "value" : "6",
+          "state" : "normal"
+        } ], [ {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "dim"
+        }, {
+          "value" : "?",
+          "state" : "goal"
+        } ] ],
+        "arrows" : [ {
+          "from" : [ 0, 0 ],
+          "to" : [ 1, 2 ],
+          "label" : "+2"
+        }, {
+          "from" : [ 0, 1 ],
+          "to" : [ 1, 2 ],
+          "label" : "+1"
+        }, {
+          "from" : [ 0, 2 ],
+          "to" : [ 1, 2 ],
+          "label" : "+0"
+        } ]
+      }
+    }, {
+      "phase" : "THE_SNAP",
+      "title" : "Row 3: Add All 6 Ways Into Sum 6",
+      "instruction" : "To reach sum 6 on digit 3, append 0..5 to the Row 2 cells for sums 6 down to 1: 6 + 5 + 4 + 3 + 2 + 1 = 21 valid 3-digit numbers!",
+      "mentalCue" : "Adding one digit shifts the sum column right by that digit's value.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "1 + 2 + 3 + 4 + 5 + 6 = 21",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "Row 3 at s=6 adds all Row 2 counts: 1+2+3+4+5+6 = 21",
+        "formula" : "Final answer = 21",
+        "rowHeaders" : [ "1 digit", "2 digits", "3 digits" ],
+        "colHeaders" : [ "s=1", "s=2", "s=3", "s=4", "s=5", "s=6" ],
+        "rows" : [ [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        } ], [ {
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "value" : "2",
+          "state" : "match"
+        }, {
+          "value" : "3",
+          "state" : "match"
+        }, {
+          "value" : "4",
+          "state" : "match"
+        }, {
+          "value" : "5",
+          "state" : "match"
+        }, {
+          "value" : "6",
+          "state" : "match"
+        } ], [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "3",
+          "state" : "normal"
+        }, {
+          "value" : "6",
+          "state" : "normal"
+        }, {
+          "value" : "10",
+          "state" : "normal"
+        }, {
+          "value" : "15",
+          "state" : "normal"
+        }, {
+          "value" : "21",
+          "state" : "goal"
+        } ] ],
+        "arrows" : [ {
+          "from" : [ 1, 5 ],
+          "to" : [ 2, 5 ],
+          "label" : "+0"
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Track Only (Length, Sum So Far)",
+      "instruction" : "Instead of generating all 900 three-digit numbers, group prefixes by (length, current sum) and try digits 0..9 to transition one row down.",
+      "mentalCue" : "Group numbers by their running sum instead of listing each number.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Same prefix sum = same future",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "Complete 3×6 table yielding 21 at (3 digits, sum 6)",
+        "formula" : "Answer = 21",
+        "rowHeaders" : [ "1 digit", "2 digits", "3 digits" ],
+        "colHeaders" : [ "s=1", "s=2", "s=3", "s=4", "s=5", "s=6" ],
+        "rows" : [ [ {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        } ], [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "2",
+          "state" : "normal"
+        }, {
+          "value" : "3",
+          "state" : "normal"
+        }, {
+          "value" : "4",
+          "state" : "normal"
+        }, {
+          "value" : "5",
+          "state" : "normal"
+        }, {
+          "value" : "6",
+          "state" : "normal"
+        } ], [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "3",
+          "state" : "normal"
+        }, {
+          "value" : "6",
+          "state" : "normal"
+        }, {
+          "value" : "10",
+          "state" : "normal"
+        }, {
+          "value" : "15",
+          "state" : "normal"
+        }, {
+          "value" : "21",
+          "state" : "goal"
+        } ] ]
+      }
+    } ],
+    "fullNarrationText" : "Picture a scoreboard for N-digit numbers. Draw a small scoreboard with 3 rows (for 1-digit, 2-digit, and 3-digit prefixes) and columns for sums 1 through 6. Each cell holds how many numbers reach that sum. For the first digit, leading zeros are forbidden, so only digits 1, 2, 3, 4, 5, and 6 are allowed. Each gives exactly 1 single-digit prefix with that sum! For the 2nd digit, 0 IS allowed! To reach sum 3 with 2 digits, append 0 to sum 3 (1 way), 1 to sum 2 (1 way), or 2 to sum 1 (1 way) = 3 ways (numbers 12, 21, 30). To reach sum 6 on digit 3, append 0..5 to the Row 2 cells for sums 6 down to 1: 6 + 5 + 4 + 3 + 2 + 1 = 21 valid 3-digit numbers! Instead of generating all 900 three-digit numbers, group prefixes by (length, current sum) and try digits 0..9 to transition one row down."
+  },
+  "realityProbe" : {
+    "question" : "Why can the first digit row (1 digit) NOT include digit 0 when building positive N-digit numbers?",
+    "options" : [ "Because positive N-digit numbers cannot start with a leading zero", "Because digit 0 has value greater than 6", "Because modulo 10^9+7 forbids zero", "Because the table only has 3 rows" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "A positive N-digit integer cannot start with a leading zero, so the first digit must be between 1 and 9."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "dp[i][j] = (dp[i][j] + dp[i-1][j-d]) % MOD;",
+    "timeComplexity" : "O(N * Sum * 10)",
+    "spaceComplexity" : "O(N * Sum)",
+    "starterSnippet" : "public int countNDigitNumbers(int n, int sum) {\n    int MOD = 1_000_000_007;\n    int[][] dp = new int[n + 1][sum + 1];\n    for (int d = 1; d <= 9 && d <= sum; d++) dp[1][d] = 1;\n    for (int i = 2; i <= n; i++) {\n        for (int j = 1; j <= sum; j++) {\n            for (int d = 0; d <= 9 && d <= j; d++) {\n                dp[i][j] = (dp[i][j] + dp[i - 1][j - d]) % MOD;\n            }\n        }\n    }\n    return dp[n][sum];\n}\n"
+  }
+}

@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import type { SpatialArrayFrame } from '../../../../services/api';
 import type { InspectHandler } from '../spatialTypes';
 import { buildArrayCellTooltip, getElementInspectProps, getStatePalette } from '../spatialPalettes';
+import { computeArrayArcLayout } from '../arrayArcLayout';
 import { ArrowMarkerDef, EmptyFrameNotice, SvgPillLabel } from '../svgPrimitives';
 
 interface ArrayFrameViewProps {
@@ -12,22 +13,28 @@ interface ArrayFrameViewProps {
   onClearInspect?: () => void;
 }
 
+const ARRAY_GAP = 8;
+const ARRAY_PAD_X = 16;
+
 export const ArrayFrameView: React.FC<ArrayFrameViewProps> = React.memo(
   ({ frame, svgIdPrefix, compact, onInspect, onClearInspect }) => {
     const cells = Array.isArray(frame.cells) ? frame.cells : [];
-    if (cells.length === 0) {
+    const count = cells.length;
+    const slotW = count <= 5 ? 88 : count <= 8 ? 72 : count <= 11 ? 60 : 52;
+    const step = slotW + ARRAY_GAP;
+    const rawArcs = frame.arcs;
+
+    const arcLayout = useMemo(
+      () => (count > 0 ? computeArrayArcLayout(rawArcs ?? [], count, slotW, ARRAY_PAD_X, step) : { svgHeight: 0, baseY: 0, items: [], colorsUsed: [] }),
+      [rawArcs, count, slotW, step]
+    );
+
+    if (count === 0) {
       return <EmptyFrameNotice message="No cells available for this sequence step." />;
     }
 
-    const count = cells.length;
-    const slotW = count <= 5 ? 88 : count <= 8 ? 72 : count <= 11 ? 60 : 52;
-    const gap = 8;
-    const padX = 16;
-    const step = slotW + gap;
-    const totalW = padX * 2 + count * slotW + Math.max(0, count - 1) * gap;
-    const arcs = Array.isArray(frame.arcs) ? frame.arcs : [];
+    const totalW = ARRAY_PAD_X * 2 + count * slotW + Math.max(0, count - 1) * ARRAY_GAP;
     const pointers = Array.isArray(frame.pointers) ? frame.pointers : [];
-    const centerX = (idx: number) => padX + idx * step + slotW / 2;
 
     const pointersByIndex = new Map<number, typeof pointers>();
     pointers.forEach((p) => {
@@ -38,9 +45,9 @@ export const ArrayFrameView: React.FC<ArrayFrameViewProps> = React.memo(
     });
 
     const arcAttachedSet = new Set<number>();
-    arcs.forEach((a) => {
-      arcAttachedSet.add(Math.round(a.from));
-      arcAttachedSet.add(Math.round(a.to));
+    arcLayout.items.forEach((a) => {
+      arcAttachedSet.add(a.fromIdx);
+      arcAttachedSet.add(a.toIdx);
     });
 
     const validWindow =
@@ -54,45 +61,61 @@ export const ArrayFrameView: React.FC<ArrayFrameViewProps> = React.memo(
           ]
         : null;
 
-    const arrowMarkerId = `${svgIdPrefix}-arr-arc`;
+    const markerIdForColor = (color: string) =>
+      `${svgIdPrefix}-arr-${color.replace(/[^a-zA-Z0-9]/g, '')}`;
 
     return (
       <div style={{ width: '100%', overflowX: 'auto', paddingBottom: 4 }}>
-        <div style={{ width: totalW, minWidth: '100%', margin: '0 auto', position: 'relative' }}>
-          {arcs.length > 0 && (
-            <svg width={totalW} height={54} viewBox={`0 0 ${totalW} 54`} style={{ display: 'block', margin: '0 auto', overflow: 'visible' }}>
+        <div style={{ width: totalW, margin: '0 auto', position: 'relative' }}>
+          {arcLayout.items.length > 0 && (
+            <svg
+              width={totalW}
+              height={arcLayout.svgHeight}
+              viewBox={`0 0 ${totalW} ${arcLayout.svgHeight}`}
+              style={{ display: 'block', overflow: 'visible' }}
+            >
               <defs>
-                <ArrowMarkerDef id={arrowMarkerId} color="#38bdf8" />
+                {arcLayout.colorsUsed.map((color) => (
+                  <ArrowMarkerDef key={color} id={markerIdForColor(color)} color={color} refX={9} />
+                ))}
               </defs>
-              {arcs.map((arc, idx) => {
-                const fromIdx = Math.max(0, Math.min(count - 1, Math.round(arc.from)));
-                const toIdx = Math.max(0, Math.min(count - 1, Math.round(arc.to)));
-                const isSelf = fromIdx === toIdx;
-                const x1 = centerX(fromIdx);
-                const x2 = centerX(toIdx);
-                const midX = (x1 + x2) / 2;
-                const lift = isSelf ? 34 : Math.min(44, Math.max(20, Math.abs(x2 - x1) * 0.25));
-                const ctrlY = 50 - lift;
-                const pathD = isSelf
-                  ? `M ${x1 - 10} 49 C ${x1 - 18} 14, ${x1 + 18} 14, ${x1 + 10} 49`
-                  : `M ${x1} 49 Q ${midX} ${ctrlY} ${x2} 49`;
+              {arcLayout.items.map((arc) => {
+                const arcInspectProps = getElementInspectProps(
+                  () => ({
+                    title: arc.label ? `${arc.label} (idx ${arc.fromIdx} ↔ idx ${arc.toIdx})` : `Connection (idx ${arc.fromIdx} → idx ${arc.toIdx})`,
+                    state: 'active',
+                    reason: arc.isSelf
+                      ? `Self-transition on position ${arc.fromIdx} (${cells[arc.fromIdx]?.value ?? ''}).`
+                      : `Links position ${arc.fromIdx} (${cells[arc.fromIdx]?.value ?? ''}) and position ${arc.toIdx} (${cells[arc.toIdx]?.value ?? ''}).`,
+                    tags: [`idx ${arc.fromIdx}`, `idx ${arc.toIdx}`],
+                  }),
+                  onInspect,
+                  onClearInspect
+                );
                 return (
-                  <g key={`arc-${idx}`}>
+                  <g
+                    key={arc.key}
+                    {...arcInspectProps}
+                    style={{ cursor: onInspect ? 'help' : 'default' }}
+                  >
                     <path
-                      d={pathD}
+                      d={arc.pathD}
                       fill="none"
-                      stroke="#38bdf8"
+                      stroke={arc.color}
                       strokeWidth={2}
-                      strokeDasharray={isSelf ? undefined : '4 3'}
-                      markerEnd={`url(#${arrowMarkerId})`}
+                      strokeDasharray={arc.isSelf ? undefined : '4 3'}
+                      markerEnd={`url(#${markerIdForColor(arc.color)})`}
                     />
+                    {!arc.isSelf && (
+                      <circle cx={arc.x1} cy={arc.baseY} r={2.5} fill={arc.color} />
+                    )}
                     {arc.label && (
                       <SvgPillLabel
-                        x={midX}
-                        centerY={Math.max(10, (ctrlY + 49) / 2 - 5)}
+                        x={arc.midX}
+                        centerY={arc.pillCenterY}
                         label={arc.label}
-                        strokeColor="#38bdf8"
-                        minWidth={48}
+                        strokeColor={arc.color}
+                        minWidth={arc.pillMinWidth}
                       />
                     )}
                   </g>
@@ -101,13 +124,13 @@ export const ArrayFrameView: React.FC<ArrayFrameViewProps> = React.memo(
             </svg>
           )}
 
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'stretch', gap, padding: `${validWindow ? 18 : 4}px ${padX}px 6px` }}>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'stretch', gap: ARRAY_GAP, padding: `${validWindow ? 18 : 4}px ${ARRAY_PAD_X}px 6px` }}>
             {validWindow && (
               <div
                 style={{
                   position: 'absolute',
-                  left: padX + validWindow[0] * step - 5,
-                  width: (validWindow[1] - validWindow[0] + 1) * slotW + (validWindow[1] - validWindow[0]) * gap + 10,
+                  left: ARRAY_PAD_X + validWindow[0] * step - 5,
+                  width: (validWindow[1] - validWindow[0] + 1) * slotW + (validWindow[1] - validWindow[0]) * ARRAY_GAP + 10,
                   top: 2,
                   bottom: 0,
                   border: '1.5px dashed #38bdf8',
@@ -181,7 +204,7 @@ export const ArrayFrameView: React.FC<ArrayFrameViewProps> = React.memo(
           </div>
 
           {pointers.length > 0 && (
-            <div style={{ display: 'flex', gap, padding: `2px ${padX}px 0` }}>
+            <div style={{ display: 'flex', gap: ARRAY_GAP, padding: `2px ${ARRAY_PAD_X}px 0` }}>
               {cells.map((_, idx) => {
                 const bucket = pointersByIndex.get(idx) || [];
                 return (

@@ -51,6 +51,32 @@ class SpatialMentalModelServiceTest {
     }
 
     @Test
+    void testAllExternalizedFallbackPresetsAndPromptLoadCleanly() {
+        String prompt = service.loadSystemPrompt();
+        assertNotNull(prompt);
+        assertTrue(prompt.contains("SUPPORTED `visualFrame` SCHEMAS"));
+
+        for (String key : java.util.List.of(
+                "unique-bst", "interval-timeline", "composite-graph-heap", "digit-dp",
+                "coin-change", "knapsack", "graph", "grid-matrix",
+                "stack", "tree", "balance-search", "sliding-window", "two-pointer")) {
+            SpatialMentalModelDto preset = service.loadFallbackPreset(key);
+            assertNotNull(preset, "Preset should load: " + key);
+            assertNotNull(preset.getSpatialPrime(), "spatialPrime missing for " + key);
+            assertNotNull(preset.getSpatialPrime().getSvgVisual(), "svgVisual missing for " + key);
+            assertNotNull(preset.getAudioScript(), "audioScript missing for " + key);
+            assertFalse(preset.getAudioScript().getStages().isEmpty(), "stages empty for " + key);
+            assertFalse(preset.getAudioScript().getFullNarrationText().isBlank(), "narration blank for " + key);
+            preset.getAudioScript().getStages().forEach(st ->
+                    assertTrue(st.getVisualFrame() != null && st.getVisualFrame().hasNonNull("kind"),
+                            "visualFrame missing kind for " + key));
+            assertNotNull(preset.getRealityProbe(), "realityProbe missing for " + key);
+            assertFalse(preset.getRealityProbe().getOptions().isEmpty(), "options empty for " + key);
+            assertNotNull(preset.getCodeBridge(), "codeBridge missing for " + key);
+        }
+    }
+
+    @Test
     void testEndToEndMentalModelGenerationWithNormalization() {
         SpatialMentalModelRequest request = new SpatialMentalModelRequest(
                 "Two pointers converging from left and right in a sorted array to find target sum",

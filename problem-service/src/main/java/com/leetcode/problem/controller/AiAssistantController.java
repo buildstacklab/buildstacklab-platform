@@ -7,15 +7,9 @@ import com.leetcode.problem.dto.AiDoubtChatResponse;
 import com.leetcode.problem.dto.SpatialMentalModelDto;
 import com.leetcode.problem.dto.SpatialMentalModelRequest;
 import com.leetcode.problem.service.AiWordExplainerService;
-import com.leetcode.problem.service.ElevenLabsTtsService;
 import com.leetcode.problem.service.SpatialMentalModelService;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/ai")
@@ -24,14 +18,11 @@ public class AiAssistantController {
 
     private final AiWordExplainerService explainerService;
     private final SpatialMentalModelService spatialMentalModelService;
-    private final ElevenLabsTtsService elevenLabsTtsService;
 
     public AiAssistantController(AiWordExplainerService explainerService,
-                                SpatialMentalModelService spatialMentalModelService,
-                                ElevenLabsTtsService elevenLabsTtsService) {
+                                SpatialMentalModelService spatialMentalModelService) {
         this.explainerService = explainerService;
         this.spatialMentalModelService = spatialMentalModelService;
-        this.elevenLabsTtsService = elevenLabsTtsService;
     }
 
     @PostMapping("/define-word")
@@ -85,46 +76,5 @@ public class AiAssistantController {
         SpatialMentalModelRequest req = new SpatialMentalModelRequest(content, context, documentTitle);
         SpatialMentalModelDto model = spatialMentalModelService.generateMentalModel(req);
         return ResponseEntity.ok(model);
-    }
-
-    @PostMapping("/tts")
-    public ResponseEntity<byte[]> textToSpeech(@RequestBody Map<String, String> body) {
-        String text = body != null ? body.get("text") : null;
-        if (text == null || text.isBlank()) {
-            return ResponseEntity.badRequest().build();
-        }
-        byte[] audio = elevenLabsTtsService.synthesizeSpeech(text);
-        if (audio == null || audio.length == 0) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-        }
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.valueOf("audio/mpeg"));
-        headers.setContentLength(audio.length);
-        headers.setCacheControl("public, max-age=86400");
-        return new ResponseEntity<>(audio, headers, HttpStatus.OK);
-    }
-
-    @GetMapping("/tts")
-    public ResponseEntity<byte[]> textToSpeechGet(@RequestParam("text") String text) {
-        if (text == null || text.isBlank()) {
-            return ResponseEntity.badRequest().build();
-        }
-        byte[] audio = elevenLabsTtsService.synthesizeSpeech(text);
-        if (audio == null || audio.length == 0) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-        }
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.valueOf("audio/mpeg"));
-        headers.setContentLength(audio.length);
-        headers.setCacheControl("public, max-age=86400");
-        return new ResponseEntity<>(audio, headers, HttpStatus.OK);
-    }
-
-    @GetMapping("/tts/status")
-    public ResponseEntity<Map<String, Object>> ttsStatus() {
-        return ResponseEntity.ok(Map.of(
-                "configured", elevenLabsTtsService.isConfigured(),
-                "provider", "elevenlabs"
-        ));
     }
 }

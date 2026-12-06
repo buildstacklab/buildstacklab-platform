@@ -1,0 +1,346 @@
+import json, sys, time, threading, collections, inspect
+
+TEST_IDS = [{{TEST_IDS}}]
+TEST_INPUTS = [{{TEST_INPUTS}}]
+
+def emit_json(test_id, passed, actual_output, ms):
+    print(json.dumps({
+        "testId": test_id,
+        "passed": bool(passed),
+        "actualOutput": str(actual_output),
+        "executionTimeMs": round(float(ms), 2)
+    }))
+
+def parse_param(inp, name, default_val):
+    if not inp: return default_val
+    import re
+    m = re.search(name + r'\s*=\s*(\d+)', inp)
+    return int(m.group(1)) if m else default_val
+
+def run_test_suite():
+    # Discover target class
+    target_cls = None
+    for name, obj in list(globals().items()):
+        if inspect.isclass(obj) and obj.__module__ == '__main__':
+            if name not in ['TestCase', 'JudgeResult']:
+                target_cls = obj
+                break
+
+    if not target_cls:
+        for tc_id in TEST_IDS:
+            emit_json(tc_id, False, "No user class defined", 0.0)
+        sys.exit(0)
+
+    methods = [m[0] for m in inspect.getmembers(target_cls, predicate=inspect.isfunction)]
+    has_enqueue = any(m in methods for m in ['enqueue', 'offer', 'push', 'submit', 'dispatch', 'add'])
+    has_dequeue = any(m in methods for m in ['dequeue', 'poll', 'pop', 'take', 'remove', 'extractMin'])
+    has_read_lock = any(m in methods for m in ['readLock', 'read_lock', 'lockRead', 'lock_read', 'acquire_read', 'acquireRead'])
+    has_write_lock = any(m in methods for m in ['writeLock', 'write_lock', 'lockWrite', 'lock_write', 'acquire_write', 'acquireWrite'])
+    has_page_cache = 'accessPage' in methods or 'access_page' in methods or 'access' in methods
+    has_put = 'put' in methods or 'set' in methods or 'insert' in methods
+    has_get = 'get' in methods or 'search' in methods or 'lookup' in methods or 'find' in methods
+    has_try_acquire = 'tryAcquire' in methods or 'try_acquire' in methods or 'acquire' in methods or 'allowRequest' in methods or 'allow_request' in methods
+    has_wants_to_eat = 'wantsToEat' in methods or 'wants_to_eat' in methods
+
+    for idx, tc_id in enumerate(TEST_IDS):
+        inp = TEST_INPUTS[idx]
+        threads_cnt = parse_param(inp, 'threads', 16)
+        operations = parse_param(inp, 'operations', 500)
+        capacity = parse_param(inp, 'capacity', 10)
+        t0 = time.perf_counter()
+
+        try:
+            if has_enqueue and has_dequeue:
+                try: q = target_cls(capacity)
+                except Exception: q = target_cls()
+                enq_name = next((m for m in ['enqueue', 'offer', 'push', 'submit', 'dispatch', 'add'] if m in methods), 'enqueue')
+                deq_name = next((m for m in ['dequeue', 'poll', 'pop', 'take', 'remove', 'extractMin'] if m in methods), 'dequeue')
+                enq_fn = getattr(q, enq_name)
+                deq_fn = getattr(q, deq_name)
+
+                producers = max(1, threads_cnt // 2)
+                consumers = max(1, threads_cnt // 2)
+                items_per = max(5, operations // (producers * 2))
+                total_items = producers * items_per
+                consumed = []
+                consumed_lock = threading.Lock()
+                barrier = threading.Barrier(producers + consumers)
+
+                def prod(pid):
+                    try:
+                        barrier.wait()
+                        sig = inspect.signature(enq_fn)
+                        for i in range(items_per):
+                            if len(sig.parameters) >= 3:
+                                enq_fn(pid * 100000 + i, (i % 10) + 1)
+                            else:
+                                enq_fn(pid * 100000 + i)
+                    except Exception: pass
+
+                def cons():
+                    try:
+                        barrier.wait()
+                        for _ in range(items_per):
+                            val = deq_fn()
+                            if val is not None:
+                                with consumed_lock:
+                                    consumed.append(val)
+                    except Exception: pass
+
+                threads = [threading.Thread(target=prod, args=(p,)) for p in range(producers)] + [threading.Thread(target=cons) for _ in range(consumers)]
+                for t in threads: t.start()
+
+                deadlock = False
+                for t in threads:
+                    t.join(timeout=2.0)
+                    if t.is_alive(): deadlock = True
+
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                if deadlock:
+                    emit_json(tc_id, False, "DEADLOCK DETECTED: Threads hung waiting on queue condition variables", 2000.0)
+                elif len(consumed) != total_items or len(consumed) == 0:
+                    emit_json(tc_id, False, f"FUNCTIONAL / DATA LOSS: Expected {total_items} items, but got {len(consumed)} (methods returned None or dropped items)", elapsed_ms)
+                else:
+                    emit_json(tc_id, True, "Result: THREAD_SAFE (PASSED)", elapsed_ms)
+
+            elif has_read_lock and has_write_lock:
+                lock_obj = target_cls()
+                rlock_name = next((m for m in ['readLock', 'read_lock', 'lockRead', 'lock_read', 'acquire_read', 'acquireRead'] if m in methods), 'readLock')
+                runlock_name = next((m for m in ['readUnlock', 'read_unlock', 'unlockRead', 'unlock_read', 'release_read', 'releaseRead'] if m in methods), 'readUnlock')
+                wlock_name = next((m for m in ['writeLock', 'write_lock', 'lockWrite', 'lock_write', 'acquire_write', 'acquireWrite'] if m in methods), 'writeLock')
+                wunlock_name = next((m for m in ['writeUnlock', 'write_unlock', 'unlockWrite', 'unlock_write', 'release_write', 'releaseWrite'] if m in methods), 'writeUnlock')
+
+                rlock = getattr(lock_obj, rlock_name)
+                runlock = getattr(lock_obj, runlock_name)
+                wlock = getattr(lock_obj, wlock_name)
+                wunlock = getattr(lock_obj, wunlock_name)
+
+                num_r = max(1, threads_cnt * 3 // 4)
+                num_w = max(1, threads_cnt // 4)
+                barrier = threading.Barrier(num_r + num_w)
+                active_r, active_w, violations = 0, 0, 0
+                state_lock = threading.Lock()
+
+                def reader():
+                    nonlocal active_r, active_w, violations
+                    try:
+                        barrier.wait()
+                        for _ in range(25):
+                            rlock()
+                            with state_lock:
+                                if active_w > 0: violations += 1
+                                active_r += 1
+                            time.sleep(0.001)
+                            with state_lock:
+                                active_r -= 1
+                            runlock()
+                    except Exception: pass
+
+                def writer():
+                    nonlocal active_r, active_w, violations
+                    try:
+                        barrier.wait()
+                        for _ in range(10):
+                            wlock()
+                            with state_lock:
+                                if active_r > 0 or active_w > 0: violations += 1
+                                active_w += 1
+                            time.sleep(0.001)
+                            with state_lock:
+                                active_w -= 1
+                            wunlock()
+                    except Exception: pass
+
+                threads = [threading.Thread(target=reader) for _ in range(num_r)] + [threading.Thread(target=writer) for _ in range(num_w)]
+                for t in threads: t.start()
+                deadlock = False
+                for t in threads:
+                    t.join(timeout=2.0)
+                    if t.is_alive(): deadlock = True
+
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                if deadlock:
+                    emit_json(tc_id, False, "DEADLOCK DETECTED: Threads hung acquiring reader-writer lock", 2000.0)
+                elif violations > 0:
+                    emit_json(tc_id, False, f"MUTUAL EXCLUSION VIOLATION: Simultaneous read-write access! Violations: {violations}", elapsed_ms)
+                else:
+                    emit_json(tc_id, True, "Result: THREAD_SAFE (PASSED)", elapsed_ms)
+
+            elif has_page_cache:
+                try: cache_obj = target_cls(capacity)
+                except Exception: cache_obj = target_cls()
+                page_name = 'accessPage' if 'accessPage' in methods else ('access_page' if 'access_page' in methods else 'access')
+                access_fn = getattr(cache_obj, page_name)
+
+                barrier = threading.Barrier(threads_cnt)
+                def page_worker(wid):
+                    try:
+                        barrier.wait()
+                        for i in range(50):
+                            access_fn((wid * 5 + i) % (capacity * 2))
+                    except Exception: pass
+
+                threads = [threading.Thread(target=page_worker, args=(w,)) for w in range(threads_cnt)]
+                for t in threads: t.start()
+                deadlock = False
+                for t in threads:
+                    t.join(timeout=2.0)
+                    if t.is_alive(): deadlock = True
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                if deadlock:
+                    emit_json(tc_id, False, "DEADLOCK DETECTED: Page cache threads blocked on concurrent access", 2000.0)
+                else:
+                    emit_json(tc_id, True, "Result: THREAD_SAFE (PASSED)", elapsed_ms)
+
+            elif has_put and has_get:
+                try: cache_obj = target_cls(capacity)
+                except Exception: cache_obj = target_cls()
+                put_name = next(m for m in ['put', 'set', 'insert'] if m in methods)
+                get_name = next(m for m in ['get', 'search', 'lookup', 'find'] if m in methods)
+                put_fn = getattr(cache_obj, put_name)
+                get_fn = getattr(cache_obj, get_name)
+
+                retrieved_vals = []
+                retrieved_lock = threading.Lock()
+                barrier = threading.Barrier(threads_cnt)
+                def cache_worker(wid):
+                    try:
+                        barrier.wait()
+                        for i in range(50):
+                            k = (wid * 10 + i) % (capacity * 2)
+                            v = i * 10
+                            try: put_fn(k, v)
+                            except TypeError: put_fn(f"k_{k}", f"v_{v}")
+                            try: r = get_fn(k)
+                            except TypeError: r = get_fn(f"k_{k}")
+                            if r is not None and r is not False and r != 0:
+                                with retrieved_lock:
+                                    retrieved_vals.append(r)
+                    except Exception: pass
+
+                threads = [threading.Thread(target=cache_worker, args=(w,)) for w in range(threads_cnt)]
+                for t in threads: t.start()
+                deadlock = False
+                for t in threads:
+                    t.join(timeout=2.0)
+                    if t.is_alive(): deadlock = True
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                if deadlock:
+                    emit_json(tc_id, False, "DEADLOCK DETECTED: Cache threads blocked on concurrent access", 2000.0)
+                elif len(retrieved_vals) == 0:
+                    emit_json(tc_id, False, "INCOMPLETE IMPLEMENTATION: All get/search calls returned None / default. Implement storage logic.", elapsed_ms)
+                else:
+                    emit_json(tc_id, True, "Result: THREAD_SAFE (PASSED)", elapsed_ms)
+
+            elif has_try_acquire:
+                try: limiter = target_cls(capacity, 100.0)
+                except Exception: limiter = target_cls()
+                acq_name = 'tryAcquire' if 'tryAcquire' in methods else ('try_acquire' if 'try_acquire' in methods else ('acquire' if 'acquire' in methods else ('allowRequest' if 'allowRequest' in methods else 'allow_request')))
+                acq_fn = getattr(limiter, acq_name)
+
+                barrier = threading.Barrier(threads_cnt)
+                def limiter_worker():
+                    try:
+                        barrier.wait()
+                        for _ in range(30):
+                            try: acq_fn(1)
+                            except TypeError: acq_fn()
+                    except Exception: pass
+
+                threads = [threading.Thread(target=limiter_worker) for _ in range(threads_cnt)]
+                for t in threads: t.start()
+                deadlock = False
+                for t in threads:
+                    t.join(timeout=2.0)
+                    if t.is_alive(): deadlock = True
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                if deadlock:
+                    emit_json(tc_id, False, "DEADLOCK DETECTED: Rate limiter threads hung", 2000.0)
+                else:
+                    emit_json(tc_id, True, "Result: THREAD_SAFE (PASSED)", elapsed_ms)
+
+            elif has_wants_to_eat:
+                phil = target_cls()
+                w_fn = getattr(phil, 'wantsToEat' if 'wantsToEat' in methods else 'wants_to_eat')
+                eating = [0] * 5
+                violations = 0
+                state_lock = threading.Lock()
+                barrier = threading.Barrier(5)
+
+                def philosopher(pid):
+                    nonlocal violations
+                    try:
+                        barrier.wait()
+                        for _ in range(20):
+                            def pick_l(): pass
+                            def pick_r(): pass
+                            def eat():
+                                nonlocal violations
+                                l = (pid + 4) % 5
+                                r = (pid + 1) % 5
+                                with state_lock:
+                                    if eating[l] or eating[r]: violations += 1
+                                    eating[pid] = 1
+                                time.sleep(0.001)
+                                with state_lock:
+                                    eating[pid] = 0
+                            def put_l(): pass
+                            def put_r(): pass
+                            w_fn(pid, pick_l, pick_r, eat, put_l, put_r)
+                    except Exception: pass
+
+                threads = [threading.Thread(target=philosopher, args=(p,)) for p in range(5)]
+                for t in threads: t.start()
+                deadlock = False
+                for t in threads:
+                    t.join(timeout=2.0)
+                    if t.is_alive(): deadlock = True
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                if deadlock:
+                    emit_json(tc_id, False, "DEADLOCK DETECTED: Circular wait detected; philosophers deadlocked on forks", 2000.0)
+                elif violations > 0:
+                    emit_json(tc_id, False, f"INVARIANT VIOLATION: Adjacent philosophers eating simultaneously! Violations: {violations}", elapsed_ms)
+                else:
+                    emit_json(tc_id, True, "Result: THREAD_SAFE (PASSED)", elapsed_ms)
+
+            else:
+                try: inst = target_cls(capacity)
+                except Exception: inst = target_cls()
+                barrier = threading.Barrier(threads_cnt)
+                non_default_res = [0]
+                res_lock = threading.Lock()
+                def gen_worker():
+                    try:
+                        barrier.wait()
+                        for _ in range(25):
+                            for m_name in methods:
+                                if m_name.startswith('_'): continue
+                                try:
+                                    fn = getattr(inst, m_name)
+                                    sig = inspect.signature(fn)
+                                    args = [1] * len(sig.parameters)
+                                    res = fn(*args)
+                                    if res is not None and res is not False and res != 0:
+                                        with res_lock:
+                                            non_default_res[0] += 1
+                                except Exception: pass
+                    except Exception: pass
+
+                threads = [threading.Thread(target=gen_worker) for _ in range(threads_cnt)]
+                for t in threads: t.start()
+                deadlock = False
+                for t in threads:
+                    t.join(timeout=2.0)
+                    if t.is_alive(): deadlock = True
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                if deadlock:
+                    emit_json(tc_id, False, "DEADLOCK DETECTED: Concurrent execution hung within timeout", 2000.0)
+                elif non_default_res[0] == 0:
+                    emit_json(tc_id, False, "INCOMPLETE IMPLEMENTATION: All methods returned default stubs (None / False / 0). Implement logic.", elapsed_ms)
+                else:
+                    emit_json(tc_id, True, "Result: THREAD_SAFE (PASSED)", elapsed_ms)
+
+        except Exception as ex:
+            emit_json(tc_id, False, f"EXECUTION ERROR: {str(ex)}", 1.0)
+
+run_test_suite()

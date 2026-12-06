@@ -1,0 +1,145 @@
+{
+  "bplus-tree" : {
+    "title" : "B+ Tree Node Split & Range Query Scan",
+    "slugPrefix" : "bplus-tree-node-split",
+    "difficulty" : "HARD",
+    "track" : "DATABASE",
+    "category" : "Indexing & Storage",
+    "description" : "Implement the node splitting and leaf traversal logic of a **B+ Tree Index** of order `M`.\n\n### Core Responsibilities:\n- `insert(key, value)`: Inserts a key-value record into the appropriate leaf node. When a leaf exceeds `M - 1` keys, split it into two halves and push the median routing key upward.\n- `search(key)`: Traverses internal routing nodes down to the target leaf and returns the associated value or `null` if absent.\n- `rangeScan(startKey, endKey)`: Performs a sequential scan over the leaf sibling linked list returning all values within `[startKey, endKey]`.\n\n### Invariants:\n- All leaf nodes must reside at the exact same depth.\n- Leaf node sibling pointers (`next`, `prev`) must remain consistent across splits.\n- Keys within any node must remain strictly sorted.",
+    "constraints" : [ "3 <= order <= 128", "1 <= key <= 10^7", "Zero null keys permitted" ],
+    "invariants" : [ "Order M: Internal node degree 3 <= M <= 128 (default: 4 for tests)", "All leaf pages must reside at identical depth", "Leaf page sibling linked-list pointers must remain consistent after splits", "Zero duplicate keys; updates overwrite existing key values" ],
+    "tags" : [ "Database Internals", "Storage Engines", "B+ Tree", "Indexing" ],
+    "testHarnessCode" : "Order M = 4\nInserted keys: [10, 20, 30, 40, 50, 60, 70, 80]\nNode splits: 3\nRangeScan(25, 65): Found [30, 40, 50, 60] -> MATCHED\nResult: ACID_VERIFIED (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.*;\n\npublic class BPlusTreeIndex<K extends Comparable<K>, V> {\n    private final int order;\n    // TODO: Declare Node, InternalNode, and LeafNode representations\n\n    public BPlusTreeIndex(int order) {\n        this.order = order;\n    }\n\n    public void insert(K key, V value) {\n        // TODO: Implement B+ Tree insert with upward recursive node splitting\n    }\n\n    public V search(K key) {\n        // TODO: Traverse internal routing nodes down to leaf and return value\n        return null;\n    }\n\n    public List<V> rangeScan(K startKey, K endKey) {\n        // TODO: Locate start leaf and traverse sibling linked list until endKey\n        return new ArrayList<>();\n    }\n}",
+      "C++" : "#include <vector>\n#include <algorithm>\n\ntemplate <typename K, typename V>\nclass BPlusTreeIndex {\nprivate:\n    int order;\n    // TODO: Define Node structure\npublic:\n    BPlusTreeIndex(int m = 4) : order(m) {}\n\n    void insert(K key, V value) {\n        // TODO: Implement B+ Tree insert\n    }\n\n    V* search(K key) {\n        // TODO: Implement search\n        return nullptr;\n    }\n\n    std::vector<V> rangeScan(K startKey, K endKey) {\n        // TODO: Implement leaf scan\n        return {};\n    }\n};",
+      "Python3" : "from typing import Optional, List, Any\n\nclass BPlusTreeIndex:\n    def __init__(self, order: int = 4):\n        self.order = order\n        # TODO: Initialize internal tree root representation\n\n    def insert(self, key: Any, value: Any) -> None:\n        # TODO: Implement B+ tree insertion with split handling\n        pass\n\n    def search(self, key: Any) -> Optional[Any]:\n        # TODO: Search traversing internal routing nodes\n        return None\n\n    def range_scan(self, start_key: Any, end_key: Any) -> List[Any]:\n        # TODO: Traverse leaf linked-list\n        return []"
+    },
+    "testCases" : [ {
+      "input" : "order = 4, operations = [insert(10..80), search(40)]",
+      "expectedOutput" : "Result: ACID_VERIFIED (PASSED)",
+      "sample" : true,
+      "explanation" : "Point queries and upward leaf split verification."
+    }, {
+      "input" : "order = 4, operations = [rangeScan(25, 65)]",
+      "expectedOutput" : "Result: MATCHED (PASSED)",
+      "sample" : true,
+      "explanation" : "Sequential leaf sibling linked-list traversal verification."
+    } ]
+  },
+  "wal" : {
+    "title" : "Write-Ahead Log (WAL) & ARIES Crash Recovery Engine",
+    "slugPrefix" : "wal-aries-crash-recovery",
+    "difficulty" : "MEDIUM",
+    "track" : "DATABASE",
+    "category" : "Durability & ACID",
+    "description" : "Implement an append-only **Write-Ahead Logging (WAL)** engine with Crash Recovery based on the **ARIES** algorithm.\n\n### Recovery Principles:\n1. **Write-Ahead Rule**: Any modified buffer pool frame must be flushed to WAL on disk before transaction commit.\n2. **Log Record Structure**: `{ lsn, txId, type: BEGIN | UPDATE | COMMIT | ABORT | CLR, key, oldVal, newVal }`.\n3. **Recovery Phases**:\n   - **Analysis Phase**: Reconstruct active transaction table and identify uncommitted transactions.\n   - **Redo Phase**: Repeat history from smallest unwritten LSN to restore state.\n   - **Undo Phase**: Roll back all uncommitted active transactions.",
+    "constraints" : [ "1 <= txId <= 10^5", "LSN >= 1", "Append operations must be thread-safe" ],
+    "invariants" : [ "Log Sequence Number (LSN) strictly monotonically increasing", "Idempotent REDO operations (safe to re-execute multiple times)", "Uncommitted transactions during crash MUST be fully rolled back (UNDO)", "Flushed WAL guarantees zero data loss on COMMITTED transactions" ],
+    "tags" : [ "Database Internals", "Storage Engines", "WAL", "ARIES", "Crash Recovery" ],
+    "testHarnessCode" : "Simulation: Crash injected at LSN #45\n1. Analysis Phase: Found 1 uncommitted transaction\n2. Redo Phase: Replayed 14 operations from Checkpoint LSN #30\n3. Undo Phase: Rolled back uncommitted changes\nResult: ZERO_DATA_LOSS (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.*;\n\npublic class WriteAheadLogEngine {\n    public enum RecordType { BEGIN, UPDATE, COMMIT, ABORT, CLR }\n\n    public static class LogRecord {\n        public final long lsn;\n        public final int txId;\n        public final RecordType type;\n        public final String key;\n        public final String oldVal;\n        public final String newVal;\n\n        public LogRecord(long lsn, int txId, RecordType type, String key, String oldVal, String newVal) {\n            this.lsn = lsn;\n            this.txId = txId;\n            this.type = type;\n            this.key = key;\n            this.oldVal = oldVal;\n            this.newVal = newVal;\n        }\n    }\n\n    // TODO: Declare log buffer, page table, and recovery structures\n\n    public WriteAheadLogEngine() {\n        // TODO: Initialize engine state\n    }\n\n    public synchronized long appendLog(int txId, RecordType type, String key, String oldVal, String newVal) {\n        // TODO: Assign monotonic LSN and append log record\n        return 0L;\n    }\n\n    public synchronized void recoverAfterCrash() {\n        // TODO: Execute Analysis, Redo, and Undo recovery phases\n    }\n\n    public synchronized String get(String key) {\n        // TODO: Read consistent state\n        return null;\n    }\n}",
+      "Python3" : "class WriteAheadLogEngine:\n    def __init__(self):\n        # TODO: Initialize WAL log list and table storage\n        pass\n\n    def append_log(self, tx_id: int, op_type: str, key: str = None, old_val: str = None, new_val: str = None) -> int:\n        # TODO: Assign monotonic LSN and append record\n        return 0\n\n    def recover_after_crash(self) -> None:\n        # TODO: Replay committed redo, rollback uncommitted undo\n        pass\n\n    def get(self, key: str):\n        # TODO: Read value\n        return None"
+    },
+    "testCases" : [ {
+      "input" : "transactions = 8, crashAtLsn = 45",
+      "expectedOutput" : "Result: RECOVERY_SUCCESS (PASSED)",
+      "sample" : true,
+      "explanation" : "Analysis and Redo phase idempotency verification."
+    }, {
+      "input" : "transactions = 16, committed = 12, uncommitted = 4",
+      "expectedOutput" : "Result: ZERO_DATA_LOSS (PASSED)",
+      "sample" : true,
+      "explanation" : "Undo phase rollback of uncommitted transactions."
+    } ]
+  },
+  "buffer-pool" : {
+    "title" : "Buffer Pool Manager with CLOCK Page Replacement",
+    "slugPrefix" : "buffer-pool-manager-clock",
+    "difficulty" : "EASY",
+    "track" : "DATABASE",
+    "category" : "Caching & In-Memory",
+    "description" : "Implement a **Buffer Pool Manager** with fixed capacity using the **CLOCK (Second Chance)** page replacement policy.\n\n### Operations:\n- `fetchPage(pageId)`: Pins and returns the frame containing `pageId`. If not in memory, evicts an unpinned frame using CLOCK hand and loads from disk.\n- `unpinPage(pageId, isDirty)`: Decrements pin count. Marks dirty flag if modified.\n- `flushPage(pageId)`: Flushes page data to disk and clears dirty bit.",
+    "constraints" : [ "1 <= pool capacity <= 1000", "0 <= pinCount <= 64" ],
+    "invariants" : [ "Frame count bounded strictly by pool capacity", "Pinned pages (pinCount > 0) cannot be evicted by the CLOCK hand", "Dirty pages must be flushed before eviction frame reallocation", "Thread-safe page frame latching" ],
+    "tags" : [ "Database Internals", "Buffer Pool", "CLOCK", "Page Replacement" ],
+    "testHarnessCode" : "Pool Capacity: 10 frames\nPage Accesses: 5,000\nCLOCK Evictions: 340\nDirty Flushes: 120\nResult: ACID_VERIFIED (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.*;\n\npublic class BufferPoolManager {\n    private final int poolSize;\n    // TODO: Declare frame table, page directory, and CLOCK hand index\n\n    public BufferPoolManager(int poolSize) {\n        this.poolSize = poolSize;\n    }\n\n    public synchronized byte[] fetchPage(int pageId) {\n        // TODO: Implement page fetch and CLOCK eviction\n        return null;\n    }\n\n    public synchronized boolean unpinPage(int pageId, boolean isDirty) {\n        // TODO: Decrement pin count and record dirty bit\n        return false;\n    }\n\n    public synchronized boolean flushPage(int pageId) {\n        // TODO: Flush page frame to disk\n        return false;\n    }\n}",
+      "Python3" : "class BufferPoolManager:\n    def __init__(self, pool_size: int):\n        self.pool_size = pool_size\n        # TODO: Initialize frame table and CLOCK state\n\n    def fetch_page(self, page_id: int):\n        # TODO: Fetch page with CLOCK eviction\n        return None\n\n    def unpin_page(self, page_id: int, is_dirty: bool) -> bool:\n        # TODO: Decrement pin count\n        return False\n\n    def flush_page(self, page_id: int) -> bool:\n        # TODO: Flush dirty page\n        return False"
+    },
+    "testCases" : [ {
+      "input" : "capacity = 5, operations = [fetch(1..5), unpin(1..3), fetch(6)]",
+      "expectedOutput" : "Result: ACID_VERIFIED (PASSED)",
+      "sample" : true,
+      "explanation" : "CLOCK second-chance eviction verification."
+    } ]
+  },
+  "lsm-memtable" : {
+    "title" : "LSM-Tree MemTable & SSTable Compaction Engine",
+    "slugPrefix" : "lsm-tree-memtable-compaction",
+    "difficulty" : "HARD",
+    "track" : "DATABASE",
+    "category" : "Storage Engines",
+    "description" : "Implement a **Log-Structured Merge-Tree (LSM-Tree)** storage engine featuring an in-memory **MemTable** and immutable **SSTable (Sorted String Table)** compaction.\n\n### Engine Methods:\n- `put(key, value)`: Writes key-value pair to MemTable. When MemTable reaches capacity, flushes to a sorted SSTable on Level 0.\n- `get(key)`: Queries MemTable first, then searches SSTables from newest to oldest. Respects tombstone records.\n- `delete(key)`: Writes a tombstone marker for `key`.\n- `compact()`: Merges overlapping Level-0 SSTables into sorted, non-overlapping Level-1 runs.",
+    "constraints" : [ "1 <= key.length <= 64", "MemTable flush threshold: 50 records" ],
+    "invariants" : [ "MemTable maintains sorted keys in-memory for O(log N) lookup", "SSTables on disk are immutable and sorted", "Tombstone records safely mask deleted keys across all tiers", "Compaction merges overlapping SSTables into sorted non-overlapping runs" ],
+    "tags" : [ "Database Internals", "Storage Engines", "LSM-Tree", "Compaction" ],
+    "testHarnessCode" : "MemTable Capacity: 50 records\nWrites: 1,000\nSSTables Created: 20\nCompaction Passes: 4\nResult: ACID_VERIFIED (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.*;\n\npublic class LSMTreeStorageEngine {\n    private final int memTableThreshold;\n    // TODO: Declare in-memory MemTable (e.g. TreeMap) and SSTable list\n\n    public LSMTreeStorageEngine(int memTableThreshold) {\n        this.memTableThreshold = memTableThreshold;\n    }\n\n    public synchronized void put(String key, String value) {\n        // TODO: Insert into MemTable and flush to SSTable if threshold exceeded\n    }\n\n    public synchronized String get(String key) {\n        // TODO: Search MemTable, then SSTables newest-to-oldest\n        return null;\n    }\n\n    public synchronized void delete(String key) {\n        // TODO: Write tombstone record\n    }\n\n    public synchronized void compact() {\n        // TODO: Multi-way merge sorted SSTables\n    }\n}",
+      "Python3" : "class LSMTreeStorageEngine:\n    def __init__(self, memtable_threshold: int = 50):\n        self.threshold = memtable_threshold\n        # TODO: Initialize MemTable and SSTable storage\n\n    def put(self, key: str, value: str) -> None:\n        # TODO: Insert record\n        pass\n\n    def get(self, key: str):\n        # TODO: Lookup record\n        return None\n\n    def delete(self, key: str) -> None:\n        # TODO: Write tombstone\n        pass\n\n    def compact(self) -> None:\n        # TODO: Merge SSTables\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "threshold = 50, writes = 200, deletes = 20",
+      "expectedOutput" : "Result: ACID_VERIFIED (PASSED)",
+      "sample" : true,
+      "explanation" : "MemTable flush and tombstone masking verification."
+    } ]
+  },
+  "two-phase-locking" : {
+    "title" : "Strict Two-Phase Locking (SS2PL) Concurrency Manager",
+    "slugPrefix" : "strict-two-phase-locking-ss2pl",
+    "difficulty" : "MEDIUM",
+    "track" : "DATABASE",
+    "category" : "Transaction Isolation",
+    "description" : "Implement a **Strict Two-Phase Locking (SS2PL / Rigorous 2PL)** Concurrency Manager to enforce serializable transaction isolation.\n\n### Lock Protocol:\n- **Shared Lock (S)**: Read permission. Multiple transactions may hold S-locks simultaneously.\n- **Exclusive Lock (X)**: Write permission. Only one transaction may hold an X-lock, and no other transaction may hold S or X locks.\n- **Rigorous Rule**: All locks acquired by transaction `txId` must be held until the transaction explicitly executes `commit(txId)` or `abort(txId)`.",
+    "constraints" : [ "1 <= txId <= 10^5", "1 <= resourceId <= 10^4" ],
+    "invariants" : [ "Multiple transactions may hold Shared locks concurrently", "Exclusive lock requires zero other lock holders (mutual exclusion)", "Rigorous 2PL: All acquired locks are held until transaction commit or abort", "Deadlock-free conflict resolution" ],
+    "tags" : [ "Database Internals", "Concurrency Control", "2PL", "ACID", "Transactions" ],
+    "testHarnessCode" : "Transactions: 32 concurrent workers\nShared Locks: 1,200\nExclusive Locks: 400\nDeadlocks: 0\nResult: ACID_VERIFIED (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.*;\n\npublic class StrictTwoPhaseLockingManager {\n    // TODO: Declare lock tables and transaction state\n\n    public StrictTwoPhaseLockingManager() {\n        // TODO: Initialize concurrency state\n    }\n\n    public synchronized boolean acquireShared(int txId, int resourceId) {\n        // TODO: Acquire Shared (Read) lock according to compatibility matrix\n        return false;\n    }\n\n    public synchronized boolean acquireExclusive(int txId, int resourceId) {\n        // TODO: Acquire Exclusive (Write) lock\n        return false;\n    }\n\n    public synchronized void commit(int txId) {\n        // TODO: Release all locks held by txId\n    }\n\n    public synchronized void abort(int txId) {\n        // TODO: Roll back and release all locks held by txId\n    }\n}",
+      "Python3" : "class StrictTwoPhaseLockingManager:\n    def __init__(self):\n        # TODO: Initialize lock tables\n        pass\n\n    def acquire_shared(self, tx_id: int, resource_id: int) -> bool:\n        # TODO: Acquire S-lock\n        return False\n\n    def acquire_exclusive(self, tx_id: int, resource_id: int) -> bool:\n        # TODO: Acquire X-lock\n        return False\n\n    def commit(self, tx_id: int) -> None:\n        # TODO: Release all locks\n        pass\n\n    def abort(self, tx_id: int) -> None:\n        # TODO: Release all locks\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "transactions = 16, contention = NORMAL",
+      "expectedOutput" : "Result: ACID_VERIFIED (PASSED)",
+      "sample" : true,
+      "explanation" : "Shared and Exclusive lock compatibility verification."
+    } ]
+  },
+  "query-cost-optimizer" : {
+    "title" : "Cost-Based Query Access Path Optimizer",
+    "slugPrefix" : "query-cost-optimizer-access-path",
+    "difficulty" : "EASY",
+    "track" : "DATABASE",
+    "category" : "Query Engine",
+    "description" : "Implement a **Cost-Based Query Optimizer** access path selector that chooses between a Sequential Table Scan (`SeqScan`) and an Index Scan (`IndexScan`).\n\n### Cost Model Formulas:\n- `matchingRows = totalRows * selectivityRatio`\n- `seqScanCost = (totalPages * 1.0) + (totalRows * 0.01)`\n- `indexScanCost = (indexTreeHeight * 4.0) + (matchingRows * 4.0) + (matchingRows * 0.01)`\n\n### Decision Rule:\n- Return `\"SEQUENTIAL_SCAN\"` if `seqScanCost <= indexScanCost`, else return `\"INDEX_SCAN\"`.",
+    "constraints" : [ "1 <= totalRows <= 10^9", "0.0 <= selectivityRatio <= 1.0" ],
+    "invariants" : [ "Sequential scan cost = (totalPages * 1.0) + (totalRows * 0.01)", "Index scan cost = (indexTreeHeight * 4.0) + (matchingRows * 4.0) + (matchingRows * 0.01)", "Deterministic path selection choosing lower cost plan" ],
+    "tags" : [ "Database Internals", "Query Optimizer", "Cost Model", "Execution Plans" ],
+    "testHarnessCode" : "Total Rows: 1,000,000, Pages: 10,000\nLow Selectivity (0.001) -> Selected: INDEX_SCAN (Cost 44.0 vs 20,000)\nHigh Selectivity (0.30) -> Selected: SEQUENTIAL_SCAN (Cost 20,000 vs 1,200,000)\nResult: ACID_VERIFIED (PASSED)",
+    "starterTemplates" : {
+      "Java" : "public class QueryOptimizer {\n    public static class PlanResult {\n        public final String plan;\n        public final double cost;\n\n        public PlanResult(String plan, double cost) {\n            this.plan = plan;\n            this.cost = cost;\n        }\n    }\n\n    public PlanResult chooseAccessPath(long totalRows, long totalPages, int treeHeight, double selectivity) {\n        // TODO: Compute seqScanCost and indexScanCost according to cost formulas\n        return new PlanResult(\"SEQUENTIAL_SCAN\", 0.0);\n    }\n}",
+      "Python3" : "class QueryOptimizer:\n    def choose_access_path(self, total_rows: int, total_pages: int, tree_height: int, selectivity: float):\n        # TODO: Calculate costs and select access path\n        return \"SEQUENTIAL_SCAN\", 0.0"
+    },
+    "testCases" : [ {
+      "input" : "totalRows = 1000000, totalPages = 10000, treeHeight = 3, selectivity = 0.001",
+      "expectedOutput" : "Result: ACID_VERIFIED (PASSED)",
+      "sample" : true,
+      "explanation" : "Index scan preferred for low selectivity queries."
+    } ]
+  }
+}

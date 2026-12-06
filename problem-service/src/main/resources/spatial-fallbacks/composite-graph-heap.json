@@ -1,0 +1,537 @@
+{
+  "topic" : "Shortest Path Dijkstra (Graph + Heap)",
+  "archetype" : "GRAPH_NETWORK",
+  "spatialPrime" : {
+    "visualAnchor" : "A weighted road map on the left paired with a live shortest-distance scorecard on the right.",
+    "geometrySummary" : "Dual-view simulation linking graph edge relaxation with distance updates.",
+    "targetOrConstraint" : "Find shortest travel distance from node S to every other node (A, B, C).",
+    "components" : [ {
+      "name" : "Road Graph",
+      "symbol" : "G",
+      "initialPosition" : "Left panel showing edge weights",
+      "color" : "#38BDF8"
+    }, {
+      "name" : "Best Distances",
+      "symbol" : "Dist",
+      "initialPosition" : "Right panel tracking lowest cost so far",
+      "color" : "#10B981"
+    } ],
+    "initialElements" : [ "S=0", "A=4", "B=2 -> via B to C = 5" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">Shortest Paths (Graph + Distance Table)</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Pick closest unvisited node -&gt; relax outgoing roads</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Watch the road network on the left and shortest-distance scorecard on the right update together.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Initialize Start Node Distance to Zero",
+      "instruction" : "Look at both panels together: the road map sits on the left, and the best-known distance from start S sits on the right. Every node starts at unreachable except S = 0.",
+      "mentalCue" : "Always pick the settled shortest unvisited node next.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Dist: [S:0, A:inf, B:inf, C:inf]",
+      "visualFrame" : {
+        "kind" : "COMPOSITE",
+        "caption" : "Start at S (distance 0); all neighbors start unknown",
+        "formula" : "Dist = [S:0, A:∞, B:∞, C:∞]",
+        "layout" : "split",
+        "frames" : [ {
+          "kind" : "GRAPH",
+          "caption" : "Weighted Graph",
+          "nodes" : [ {
+            "id" : "S",
+            "label" : "S",
+            "sublabel" : "0",
+            "x" : 16,
+            "y" : 50,
+            "state" : "start"
+          }, {
+            "id" : "A",
+            "label" : "A",
+            "sublabel" : "∞",
+            "x" : 50,
+            "y" : 22,
+            "state" : "normal"
+          }, {
+            "id" : "B",
+            "label" : "B",
+            "sublabel" : "∞",
+            "x" : 50,
+            "y" : 78,
+            "state" : "normal"
+          }, {
+            "id" : "C",
+            "label" : "C",
+            "sublabel" : "∞",
+            "x" : 84,
+            "y" : 50,
+            "state" : "goal"
+          } ],
+          "edges" : [ {
+            "from" : "S",
+            "to" : "A",
+            "label" : "4",
+            "state" : "normal",
+            "directed" : true
+          }, {
+            "from" : "S",
+            "to" : "B",
+            "label" : "2",
+            "state" : "normal",
+            "directed" : true
+          }, {
+            "from" : "B",
+            "to" : "A",
+            "label" : "1",
+            "state" : "normal",
+            "directed" : true
+          }, {
+            "from" : "B",
+            "to" : "C",
+            "label" : "5",
+            "state" : "normal",
+            "directed" : true
+          }, {
+            "from" : "A",
+            "to" : "C",
+            "label" : "3",
+            "state" : "normal",
+            "directed" : true
+          } ]
+        }, {
+          "kind" : "ARRAY",
+          "caption" : "Distance Table",
+          "formula" : "Next min = S(0)",
+          "cells" : [ {
+            "label" : "S",
+            "value" : "0",
+            "state" : "start"
+          }, {
+            "label" : "A",
+            "value" : "∞",
+            "state" : "dim"
+          }, {
+            "label" : "B",
+            "value" : "∞",
+            "state" : "dim"
+          }, {
+            "label" : "C",
+            "value" : "∞",
+            "state" : "dim"
+          } ],
+          "pointers" : [ {
+            "index" : 0,
+            "name" : "Min=0",
+            "color" : "#F59E0B"
+          } ]
+        } ]
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Explore From S -> Update A=4 and B=2",
+      "instruction" : "Pop closest node S (cost 0) and inspect its two roads: S -> A costs 4, and S -> B costs 2. Write 4 and 2 into the distance cards on the right.",
+      "mentalCue" : "Between A(4) and B(2), B is closer — so B gets picked next!",
+      "durationSeconds" : 9,
+      "actionHighlight" : "Relax S->A (4) & S->B (2)",
+      "visualFrame" : {
+        "kind" : "COMPOSITE",
+        "caption" : "Relax edges from S updates A=4 and B=2; B=2 is smallest",
+        "formula" : "Next smallest = B (2)",
+        "layout" : "split",
+        "frames" : [ {
+          "kind" : "GRAPH",
+          "caption" : "Explore from S",
+          "nodes" : [ {
+            "id" : "S",
+            "label" : "S",
+            "sublabel" : "done",
+            "x" : 16,
+            "y" : 50,
+            "state" : "match"
+          }, {
+            "id" : "A",
+            "label" : "A",
+            "sublabel" : "4",
+            "x" : 50,
+            "y" : 22,
+            "state" : "active"
+          }, {
+            "id" : "B",
+            "label" : "B",
+            "sublabel" : "2",
+            "x" : 50,
+            "y" : 78,
+            "state" : "start"
+          }, {
+            "id" : "C",
+            "label" : "C",
+            "sublabel" : "∞",
+            "x" : 84,
+            "y" : 50,
+            "state" : "normal"
+          } ],
+          "edges" : [ {
+            "from" : "S",
+            "to" : "A",
+            "label" : "4",
+            "state" : "active",
+            "directed" : true
+          }, {
+            "from" : "S",
+            "to" : "B",
+            "label" : "2",
+            "state" : "active",
+            "directed" : true
+          }, {
+            "from" : "B",
+            "to" : "A",
+            "label" : "1",
+            "state" : "normal",
+            "directed" : true
+          }, {
+            "from" : "B",
+            "to" : "C",
+            "label" : "5",
+            "state" : "normal",
+            "directed" : true
+          }, {
+            "from" : "A",
+            "to" : "C",
+            "label" : "3",
+            "state" : "normal",
+            "directed" : true
+          } ]
+        }, {
+          "kind" : "ARRAY",
+          "caption" : "Distance Table",
+          "formula" : "Pick B (2 < 4)",
+          "cells" : [ {
+            "label" : "S",
+            "value" : "0",
+            "state" : "match"
+          }, {
+            "label" : "A",
+            "value" : "4",
+            "state" : "active"
+          }, {
+            "label" : "B",
+            "value" : "2",
+            "state" : "start"
+          }, {
+            "label" : "C",
+            "value" : "∞",
+            "state" : "dim"
+          } ],
+          "pointers" : [ {
+            "index" : 2,
+            "name" : "Next Min",
+            "color" : "#38BDF8"
+          } ]
+        } ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Pop B(2): Shortcut B->A Drops A to 3!",
+      "instruction" : "Visit B (locked at cost 2). Traveling B -> A costs 2 + 1 = 3, beating A's old cost 4! Meanwhile B -> C gives 2 + 5 = 7. Both distance slots update immediately.",
+      "mentalCue" : "A shorter detour through a newly popped node lowers A's best distance from 4 to 3.",
+      "durationSeconds" : 10,
+      "actionHighlight" : "2 + 1 = 3 beats old 4!",
+      "visualFrame" : {
+        "kind" : "COMPOSITE",
+        "caption" : "Detour S->B->A costs 3 < 4; B->C sets C=7",
+        "formula" : "A improved: 4 -> 3!",
+        "layout" : "split",
+        "frames" : [ {
+          "kind" : "GRAPH",
+          "caption" : "Relax edges from B",
+          "nodes" : [ {
+            "id" : "S",
+            "label" : "S",
+            "sublabel" : "0",
+            "x" : 16,
+            "y" : 50,
+            "state" : "match"
+          }, {
+            "id" : "A",
+            "label" : "A",
+            "sublabel" : "3!",
+            "x" : 50,
+            "y" : 22,
+            "state" : "active"
+          }, {
+            "id" : "B",
+            "label" : "B",
+            "sublabel" : "2 (done)",
+            "x" : 50,
+            "y" : 78,
+            "state" : "match"
+          }, {
+            "id" : "C",
+            "label" : "C",
+            "sublabel" : "7",
+            "x" : 84,
+            "y" : 50,
+            "state" : "active"
+          } ],
+          "edges" : [ {
+            "from" : "S",
+            "to" : "A",
+            "label" : "4",
+            "state" : "dim",
+            "directed" : true
+          }, {
+            "from" : "S",
+            "to" : "B",
+            "label" : "2",
+            "state" : "match",
+            "directed" : true
+          }, {
+            "from" : "B",
+            "to" : "A",
+            "label" : "1 (2+1=3)",
+            "state" : "active",
+            "directed" : true
+          }, {
+            "from" : "B",
+            "to" : "C",
+            "label" : "5 (2+5=7)",
+            "state" : "active",
+            "directed" : true
+          }, {
+            "from" : "A",
+            "to" : "C",
+            "label" : "3",
+            "state" : "normal",
+            "directed" : true
+          } ]
+        }, {
+          "kind" : "ARRAY",
+          "caption" : "Updated Distance Table",
+          "formula" : "3 < 4 updates A!",
+          "cells" : [ {
+            "label" : "S",
+            "value" : "0",
+            "state" : "match"
+          }, {
+            "label" : "A",
+            "value" : "3",
+            "state" : "goal"
+          }, {
+            "label" : "B",
+            "value" : "2",
+            "state" : "match"
+          }, {
+            "label" : "C",
+            "value" : "7",
+            "state" : "active"
+          } ],
+          "pointers" : [ {
+            "index" : 1,
+            "name" : "Next Min=3",
+            "color" : "#10B981"
+          } ]
+        } ]
+      }
+    }, {
+      "phase" : "THE_SNAP",
+      "title" : "Pop A(3): Path S->B->A->C Hits C = 6!",
+      "instruction" : "Now pick the next closest node A (cost 3). Road A -> C adds 3, giving 3 + 3 = 6 — beating C's earlier route of 7!",
+      "mentalCue" : "Because road weights are non-negative, A's cost 3 was already final when popped.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "3 + 3 = 6 beats old 7!",
+      "visualFrame" : {
+        "kind" : "COMPOSITE",
+        "caption" : "Relax A->C improves C from 7 down to 6",
+        "formula" : "Best C = 3 + 3 = 6!",
+        "layout" : "split",
+        "frames" : [ {
+          "kind" : "GRAPH",
+          "caption" : "Final Shortest Path Tree",
+          "nodes" : [ {
+            "id" : "S",
+            "label" : "S",
+            "sublabel" : "0",
+            "x" : 16,
+            "y" : 50,
+            "state" : "match"
+          }, {
+            "id" : "A",
+            "label" : "A",
+            "sublabel" : "3",
+            "x" : 50,
+            "y" : 22,
+            "state" : "goal"
+          }, {
+            "id" : "B",
+            "label" : "B",
+            "sublabel" : "2",
+            "x" : 50,
+            "y" : 78,
+            "state" : "match"
+          }, {
+            "id" : "C",
+            "label" : "C",
+            "sublabel" : "6",
+            "x" : 84,
+            "y" : 50,
+            "state" : "goal"
+          } ],
+          "edges" : [ {
+            "from" : "S",
+            "to" : "A",
+            "label" : "4",
+            "state" : "dim",
+            "directed" : true
+          }, {
+            "from" : "S",
+            "to" : "B",
+            "label" : "2",
+            "state" : "goal",
+            "directed" : true
+          }, {
+            "from" : "B",
+            "to" : "A",
+            "label" : "1",
+            "state" : "goal",
+            "directed" : true
+          }, {
+            "from" : "B",
+            "to" : "C",
+            "label" : "5",
+            "state" : "dim",
+            "directed" : true
+          }, {
+            "from" : "A",
+            "to" : "C",
+            "label" : "3",
+            "state" : "goal",
+            "directed" : true
+          } ]
+        }, {
+          "kind" : "ARRAY",
+          "caption" : "Final Shortest Distances",
+          "formula" : "S:0, B:2, A:3, C:6",
+          "cells" : [ {
+            "label" : "S",
+            "value" : "0",
+            "state" : "match"
+          }, {
+            "label" : "A",
+            "value" : "3",
+            "state" : "goal"
+          }, {
+            "label" : "B",
+            "value" : "2",
+            "state" : "match"
+          }, {
+            "label" : "C",
+            "value" : "6",
+            "state" : "goal"
+          } ],
+          "pointers" : [ {
+            "index" : 3,
+            "name" : "Done = 6",
+            "color" : "#10B981"
+          } ]
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Always Lock the Minimum Frontier Node Next",
+      "instruction" : "Each time you pick the cheapest frontier node from your min-heap scorecard, no detour using heavier future paths can ever beat it — so relax its neighbors and lock it in.",
+      "mentalCue" : "Synchronize graph exploration with a cheapest-next distance table.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Greedy choice + Edge relaxation",
+      "visualFrame" : {
+        "kind" : "COMPOSITE",
+        "caption" : "Complete shortest-path invariant across Graph + Scorecard",
+        "formula" : "Final: [0, 3, 2, 6]",
+        "layout" : "split",
+        "frames" : [ {
+          "kind" : "GRAPH",
+          "caption" : "Locked Paths",
+          "nodes" : [ {
+            "id" : "S",
+            "label" : "S",
+            "sublabel" : "0",
+            "x" : 16,
+            "y" : 50,
+            "state" : "goal"
+          }, {
+            "id" : "A",
+            "label" : "A",
+            "sublabel" : "3",
+            "x" : 50,
+            "y" : 22,
+            "state" : "goal"
+          }, {
+            "id" : "B",
+            "label" : "B",
+            "sublabel" : "2",
+            "x" : 50,
+            "y" : 78,
+            "state" : "goal"
+          }, {
+            "id" : "C",
+            "label" : "C",
+            "sublabel" : "6",
+            "x" : 84,
+            "y" : 50,
+            "state" : "goal"
+          } ],
+          "edges" : [ {
+            "from" : "S",
+            "to" : "B",
+            "label" : "2",
+            "state" : "goal",
+            "directed" : true
+          }, {
+            "from" : "B",
+            "to" : "A",
+            "label" : "1",
+            "state" : "goal",
+            "directed" : true
+          }, {
+            "from" : "A",
+            "to" : "C",
+            "label" : "3",
+            "state" : "goal",
+            "directed" : true
+          } ]
+        }, {
+          "kind" : "ARRAY",
+          "caption" : "All Nodes Settled",
+          "formula" : "Every distance final",
+          "cells" : [ {
+            "label" : "S",
+            "value" : "0",
+            "state" : "goal"
+          }, {
+            "label" : "A",
+            "value" : "3",
+            "state" : "goal"
+          }, {
+            "label" : "B",
+            "value" : "2",
+            "state" : "goal"
+          }, {
+            "label" : "C",
+            "value" : "6",
+            "state" : "goal"
+          } ]
+        } ]
+      }
+    } ],
+    "fullNarrationText" : "Watch graph relaxation and distance updates side by side. Look at both panels together: the road map sits on the left, and the best-known distance from start S sits on the right. Every node starts at unreachable except S = 0. Pop closest node S (cost 0) and inspect its two roads: S -> A costs 4, and S -> B costs 2. Write 4 and 2 into the distance cards on the right. Visit B (locked at cost 2). Traveling B -> A costs 2 + 1 = 3, beating A's old cost 4! Meanwhile B -> C gives 2 + 5 = 7. Both distance slots update immediately. Now pick the next closest node A (cost 3). Road A -> C adds 3, giving 3 + 3 = 6 — beating C's earlier route of 7! Each time you pick the cheapest frontier node from your min-heap scorecard, no detour using heavier future paths can ever beat it — so relax its neighbors and lock it in."
+  },
+  "realityProbe" : {
+    "question" : "Why must all edge weights be non-negative before Dijkstra permanently locks the cheapest node popped from the heap?",
+    "options" : [ "Because any path through remaining frontier nodes costs at least as much as the node just popped", "Because priority queues cannot store negative integers", "Because undirected graphs always sum to zero", "Because DFS visits nodes in alphabetical order" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "With non-negative edge weights, adding extra hops can never reduce an already larger path distance."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "Pop min (dist, u); for edge u->v(w): if (dist + w < d[v]) { d[v] = dist + w; pq.add(v); }",
+    "timeComplexity" : "O((V + E) log V)",
+    "spaceComplexity" : "O(V + E)",
+    "starterSnippet" : "public int[] shortestPaths(int n, List<int[]>[] adj, int src) {\n    int[] dist = new int[n];\n    Arrays.fill(dist, Integer.MAX_VALUE);\n    dist[src] = 0;\n    PriorityQueue<int[]> pq = new PriorityQueue<>(Comparator.comparingInt(a -> a[0]));\n    pq.offer(new int[]{0, src});\n    while (!pq.isEmpty()) {\n        int[] cur = pq.poll();\n        if (cur[0] > dist[cur[1]]) continue;\n        for (int[] e : adj[cur[1]]) {\n            if (cur[0] + e[1] < dist[e[0]]) {\n                dist[e[0]] = cur[0] + e[1];\n                pq.offer(new int[]{dist[e[0]], e[0]});\n            }\n        }\n    }\n    return dist;\n}\n"
+  }
+}

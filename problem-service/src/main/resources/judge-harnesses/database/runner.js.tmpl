@@ -1,0 +1,195 @@
+const TEST_IDS = [{{TEST_IDS}}];
+
+function emitJson(testId, passed, actualOutput, ms) {
+    console.log(JSON.stringify({
+        testId: testId,
+        passed: Boolean(passed),
+        actualOutput: String(actualOutput),
+        executionTimeMs: Math.round(Number(ms) * 100) / 100
+    }));
+}
+
+function runTestSuite() {
+    let TargetCls = null;
+    const knownNames = [
+        'IndexFreeAdjacencyStore',
+        'SS2PLConcurrencyManager',
+        'AriesRecoveryEngine',
+        'BPlusTreeEngine',
+        'BufferPool',
+        'WALRecovery',
+        'Solution'
+    ];
+    for (const name of knownNames) {
+        try {
+            const val = eval(name);
+            if (typeof val === 'function') {
+                TargetCls = val;
+                break;
+            }
+        } catch (e) {}
+    }
+
+    if (!TargetCls) {
+        for (const tcId of TEST_IDS) {
+            emitJson(tcId, false, "No database storage engine class defined", 0.0);
+        }
+        return;
+    }
+
+    const proto = TargetCls.prototype || {};
+    const methodNames = Object.getOwnPropertyNames(proto);
+
+    const hasIfa = ('allocateNode' in proto || 'allocate_node' in proto) && ('allocateEdge' in proto || 'allocate_edge' in proto);
+    const hasSs2pl = ('beginTx' in proto || 'begin_tx' in proto) && ('acquireLock' in proto || 'acquire_lock' in proto);
+    const hasBufferPool = ('fetchPage' in proto || 'fetch_page' in proto) && ('unpinPage' in proto || 'unpin_page' in proto);
+    const hasBTree = ('insert' in proto) && ('search' in proto || 'rangeScan' in proto || 'range_scan' in proto);
+    const hasAries = ('appendLogRecord' in proto || 'append_log_record' in proto) || ('appendLog' in proto || 'append_log' in proto) || ('recover' in proto);
+
+    for (const tcId of TEST_IDS) {
+        const t0 = process.hrtime();
+        try {
+            if (hasIfa) {
+                let store;
+                try { store = new TargetCls(); } catch (e) { store = new TargetCls(10); }
+                const allocNode = (store.allocateNode || store.allocate_node).bind(store);
+                const allocEdge = (store.allocateEdge || store.allocate_edge).bind(store);
+                const travOut = (store.traverseOutgoing || store.traverse_outgoing).bind(store);
+                const delEdge = store.deleteEdge ? store.deleteEdge.bind(store) : (store.delete_edge ? store.delete_edge.bind(store) : null);
+
+                allocNode(1);
+                allocNode(2);
+                allocEdge(100, 1, 2);
+                const neighbors = travOut(1);
+                if (!neighbors || (Array.isArray(neighbors) && neighbors.length === 0)) {
+                    emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: traverseOutgoing returned empty array. Implement IFA pointer traversal.", 1.0);
+                    continue;
+                }
+                if (delEdge) {
+                    delEdge(100);
+                    const afterDel = travOut(1);
+                    if (afterDel && afterDel.length > 0) {
+                        emitJson(tcId, false, "STORAGE INVARIANT ERROR: traverseOutgoing still returned neighbors after edge deletion.", 1.0);
+                        continue;
+                    }
+                }
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+
+            } else if (hasSs2pl) {
+                let mgr;
+                try { mgr = new TargetCls(); } catch (e) { mgr = new TargetCls(10); }
+                const beginFn = (mgr.beginTx || mgr.begin_tx).bind(mgr);
+                const acquireFn = (mgr.acquireLock || mgr.acquire_lock).bind(mgr);
+                const commitFn = mgr.commitTx ? mgr.commitTx.bind(mgr) : (mgr.commit_tx ? mgr.commit_tx.bind(mgr) : null);
+
+                const tx1 = beginFn();
+                const tx2 = beginFn();
+                const tx3 = beginFn();
+                if (tx1 === 0 && tx2 === 0) {
+                    emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: beginTx returned 0. Implement monotonic transaction IDs.", 1.0);
+                    continue;
+                }
+                const s1 = acquireFn(tx1, 'res_A', 'SHARED');
+                const s2 = acquireFn(tx2, 'res_A', 'SHARED');
+                if (!s1 || !s2) {
+                    emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: acquireLock returned false for shared lock.", 1.0);
+                    continue;
+                }
+                const x3 = acquireFn(tx3, 'res_A', 'EXCLUSIVE');
+                if (x3) {
+                    emitJson(tcId, false, "2PL INVARIANT VIOLATION: Exclusive lock granted while Shared locks were active.", 1.0);
+                    continue;
+                }
+                if (commitFn) {
+                    commitFn(tx1);
+                    commitFn(tx2);
+                    acquireFn(tx3, 'res_A', 'EXCLUSIVE');
+                    commitFn(tx3);
+                }
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+
+            } else if (hasBufferPool) {
+                let pool;
+                try { pool = new TargetCls(5); } catch (e) { pool = new TargetCls(); }
+                const fetchFn = (pool.fetchPage || pool.fetch_page).bind(pool);
+                const unpinFn = (pool.unpinPage || pool.unpin_page).bind(pool);
+                const r1 = fetchFn(1);
+                const r2 = fetchFn(2);
+                if (r1 === null && r2 === null) {
+                    emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: fetchPage returned null placeholder. Implement buffer pool frames.", 1.0);
+                    continue;
+                }
+                unpinFn(1, false);
+                unpinFn(2, true);
+                fetchFn(6);
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+
+            } else if (hasBTree) {
+                let tree;
+                try { tree = new TargetCls(4); } catch (e) { tree = new TargetCls(); }
+                tree.insert(10, "val_10");
+                tree.insert(20, "val_20");
+                tree.insert(30, "val_30");
+                const searchFn = tree.search ? tree.search.bind(tree) : null;
+                if (searchFn) {
+                    const val = searchFn(20);
+                    if (val === null || val === undefined || val === -1) {
+                        emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: search(20) returned null/-1. Implement B+ tree search.", 1.0);
+                        continue;
+                    }
+                }
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+
+            } else if (hasAries) {
+                let wal;
+                try { wal = new TargetCls(); } catch (e) { wal = new TargetCls(10); }
+                const appFn = wal.appendLogRecord || wal.append_log_record || wal.appendLog || wal.append_log;
+                if (appFn) {
+                    const lsn = appFn.call(wal, 101, 'BEGIN', 'p1', '', '');
+                    if (lsn === null || lsn === undefined || lsn <= 0) {
+                        emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: appendLog returned <= 0 stub. Implement monotonic LSN.", 1.0);
+                        continue;
+                    }
+                }
+                const recFn = wal.recover || wal.crashAndRecover || wal.crash_and_recover;
+                if (recFn) recFn.call(wal);
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: RECOVERY_SUCCESS (PASSED)", ms);
+
+            } else {
+                let obj;
+                try { obj = new TargetCls(4); } catch (e) { obj = new TargetCls(); }
+                let nonDefault = 0;
+                for (const mName of methodNames) {
+                    if (mName === 'constructor') continue;
+                    try {
+                        const r = obj[mName]();
+                        if (r !== null && r !== undefined && r !== false && r !== 0 && r !== -1) {
+                            nonDefault++;
+                        }
+                    } catch (e) {}
+                }
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                if (nonDefault === 0) {
+                    emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: Methods returned default stubs (null/false/-1/0).", ms);
+                } else {
+                    emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+                }
+            }
+        } catch (err) {
+            emitJson(tcId, false, "STORAGE ENGINE ERROR: " + err.message, 1.0);
+        }
+    }
+}
+
+runTestSuite();

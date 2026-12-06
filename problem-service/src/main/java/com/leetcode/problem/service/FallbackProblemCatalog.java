@@ -1,0 +1,322 @@
+package com.leetcode.problem.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leetcode.problem.model.Difficulty;
+import com.leetcode.problem.model.Problem;
+import com.leetcode.problem.model.TestCase;
+import com.leetcode.problem.model.TrackType;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Loads and instantiates externalized offline fallback problem catalogs per track.
+ */
+final class FallbackProblemCatalog {
+
+    private static final String CATALOG_DIR = "/fallback-problems/";
+    private static final Pattern ENDPOINT_PATTERN = Pattern.compile("(?<![\\w.-])(/(?:api|v[0-9]+)(?:/[a-zA-Z0-9_{}.-]+)+)");
+
+    private record BundleRule(List<String> keywords, String easyKey, String mediumKey, String hardKey) {}
+
+    private static final Map<TrackType, String> TRACK_FILES = Map.of(
+            TrackType.ALGORITHMS, "algorithms.json",
+            TrackType.SYSTEMS, "systems.json",
+            TrackType.DATABASE, "database.json",
+            TrackType.SYS_DESIGN, "sys_design.json"
+    );
+
+    private static final Map<TrackType, List<BundleRule>> TRACK_RULES = Map.of(
+            TrackType.ALGORITHMS, List.of(
+                    new BundleRule(List.of("knowledge graph", "labeled property graph", "cypher", "tripartite", "rdf", "sparql", "graphrag", "neuro-symbolic", "triples", "entity resolution"),
+                            "kg-easy", "kg-medium", "kg-hard"),
+                    new BundleRule(List.of("neural", "deep learning", "gradient", "loss", "backprop", "weight", "activation", "layer", "cnn", "epoch"),
+                            "dl-easy", "dl-medium", "dl-hard"),
+                    new BundleRule(List.of("tree", "bst", "binary search tree", "leaf", "root", "ancestor", "traversal"),
+                            "tree-easy", "tree-medium", "tree-hard"),
+                    new BundleRule(List.of("graph", "bfs", "dfs", "dijkstra", "shortest path", "topological", "cycle"),
+                            "graph-easy", "graph-medium", "graph-hard")
+            ),
+            TrackType.SYSTEMS, List.of(
+                    new BundleRule(List.of("memory", "virtual memory", "page", "paging", "tlb", "cache frame", "swap"),
+                            "token-bucket", "page-cache", "work-stealing"),
+                    new BundleRule(List.of("lock-free", "atomic", "cas", "compare and swap", "treiber", "aba"),
+                            "counter", "rw-lock", "lock-free-stack"),
+                    new BundleRule(List.of("philosopher", "deadlock", "resource hierarchy", "circular wait", "dijkstra"),
+                            "counter", "queue", "philosophers")
+            ),
+            TrackType.DATABASE, List.of(
+                    new BundleRule(List.of("wal", "recovery", "aries", "log", "redo", "undo", "crash", "checkpoint", "lsn"),
+                            "buffer-pool", "wal", "bplus-tree"),
+                    new BundleRule(List.of("lsm", "sstable", "memtable", "compaction", "bloom", "leveldb", "rocksdb"),
+                            "query-cost-optimizer", "wal", "lsm-memtable"),
+                    new BundleRule(List.of("transaction", "acid", "isolation", "2pl", "locking", "concurrency control", "serializable", "mvcc"),
+                            "buffer-pool", "two-phase-locking", "bplus-tree")
+            ),
+            TrackType.SYS_DESIGN, List.of(
+                    new BundleRule(List.of("payment", "webhook", "transaction", "ledger", "idempotent", "kafka", "outbox"),
+                            "rate-limiter", "url-shortener", "payment-webhook"),
+                    new BundleRule(List.of("video", "streaming", "cdn", "hls", "transcoding", "media", "netflix"),
+                            "rate-limiter", "notification-dispatcher", "video-streaming"),
+                    new BundleRule(List.of("chat", "websocket", "notification", "realtime", "messaging", "push", "pubsub"),
+                            "rate-limiter", "notification-dispatcher", "payment-webhook")
+            )
+    );
+
+    private static final Map<TrackType, BundleRule> DEFAULT_BUNDLES = Map.of(
+            TrackType.ALGORITHMS, new BundleRule(List.of(), "algo-easy", "algo-medium", "algo-hard"),
+            TrackType.SYSTEMS, new BundleRule(List.of(), "counter", "queue", "philosophers"),
+            TrackType.DATABASE, new BundleRule(List.of(), "buffer-pool", "wal", "bplus-tree"),
+            TrackType.SYS_DESIGN, new BundleRule(List.of(), "rate-limiter", "url-shortener", "payment-webhook")
+    );
+
+    private final ObjectMapper objectMapper;
+    private final ProblemService problemService;
+    private final TestCaseService testCaseService;
+    private final Map<TrackType, JsonNode> catalogCache = new ConcurrentHashMap<>();
+
+    FallbackProblemCatalog(ObjectMapper objectMapper, ProblemService problemService, TestCaseService testCaseService) {
+        this.objectMapper = objectMapper;
+        this.problemService = problemService;
+        this.testCaseService = testCaseService;
+    }
+
+    List<Problem> generateProblems(TrackType trackType, String courseId, String documentId, String documentTitle,
+                                   String content, int easyCount, int mediumCount, int hardCount) {
+        TrackType resolvedTrack = trackType != null ? trackType : TrackType.ALGORITHMS;
+        if (resolvedTrack == TrackType.SDK) {
+            return generateSdkProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+        }
+
+        String textLower = ((documentTitle != null ? documentTitle : "") + " " + (content != null ? content : ""))
+                .toLowerCase(Locale.ROOT);
+        BundleRule bundle = resolveBundle(resolvedTrack, textLower);
+
+        List<Problem> created = new ArrayList<>(easyCount + mediumCount + hardCount);
+        addRepeated(created, resolvedTrack, bundle.easyKey(), easyCount, courseId, documentId);
+        addRepeated(created, resolvedTrack, bundle.mediumKey(), mediumCount, courseId, documentId);
+        addRepeated(created, resolvedTrack, bundle.hardKey(), hardCount, courseId, documentId);
+        return created;
+    }
+
+    Problem instantiatePreset(TrackType trackType, String presetKey, String courseId, String documentId) {
+        JsonNode catalog = catalogCache.computeIfAbsent(trackType, this::readCatalog);
+        JsonNode spec = catalog.get(presetKey);
+        if (spec == null || spec.isMissingNode()) {
+            throw new IllegalStateException("Missing fallback preset '" + presetKey + "' in " + trackType);
+        }
+
+        Problem p = new Problem();
+        p.setTitle(spec.path("title").asText());
+        p.setSlug(spec.path("slugPrefix").asText("problem") + "-" + (System.currentTimeMillis() % 10000));
+        p.setDifficulty(Difficulty.valueOf(spec.path("difficulty").asText("MEDIUM")));
+        p.setTrack(TrackType.fromString(spec.path("track").asText(trackType.name())));
+        if (spec.hasNonNull("category")) p.setCategory(spec.get("category").asText());
+        p.setCourseId(courseId);
+        p.setDocumentId(documentId);
+        p.setDescription(spec.path("description").asText(""));
+        p.setConstraints(readStringList(spec.get("constraints")));
+        p.setInvariants(readStringList(spec.get("invariants")));
+        p.setTags(readStringList(spec.get("tags")));
+        if (spec.hasNonNull("testHarnessCode")) p.setTestHarnessCode(spec.get("testHarnessCode").asText());
+
+        Map<String, String> templates = new LinkedHashMap<>();
+        JsonNode tplNode = spec.get("starterTemplates");
+        if (tplNode != null && tplNode.isObject()) {
+            tplNode.fieldNames().forEachRemaining(lang -> templates.put(lang, tplNode.get(lang).asText("")));
+        }
+        p.setStarterTemplates(templates);
+
+        Problem saved = problemService != null ? problemService.createProblem(p) : p;
+        if (testCaseService != null && saved.getId() != null && spec.has("testCases") && spec.get("testCases").isArray()) {
+            int idx = 1;
+            for (JsonNode tcNode : spec.get("testCases")) {
+                TestCase tc = new TestCase(
+                        "tc_" + saved.getId() + "_" + idx,
+                        saved.getId(),
+                        tcNode.path("input").asText(""),
+                        tcNode.path("expectedOutput").asText(""),
+                        tcNode.path("sample").asBoolean(true),
+                        tcNode.path("explanation").asText("")
+                );
+                testCaseService.addTestCase(saved.getId(), tc);
+                idx++;
+            }
+        }
+        return saved;
+    }
+
+    List<Problem> generateSdkProblems(String courseId, String documentId, String documentTitle, String content,
+                                      int easyCount, int mediumCount, int hardCount) {
+        String endpointHint = extractFirstEndpointHint(content);
+        String clientCls = sanitizeClassName(documentTitle);
+        if (!clientCls.endsWith("Client")) clientCls = clientCls + "Client";
+
+        List<Problem> out = new ArrayList<>(easyCount + mediumCount + hardCount);
+        for (int i = 0; i < easyCount; i++) {
+            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, Difficulty.EASY, "Transport & Auth",
+                    clientCls + " — Auth Transport Wrapper (" + endpointHint + ")", clientCls, endpointHint, false));
+        }
+        for (int i = 0; i < mediumCount; i++) {
+            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, Difficulty.MEDIUM, "Resilience & Errors",
+                    clientCls + " — Resilient Retry & Error Mapping (" + endpointHint + ")", clientCls, endpointHint, true));
+        }
+        for (int i = 0; i < hardCount; i++) {
+            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, Difficulty.HARD, "Pagination & SDK Design",
+                    clientCls + " — Typed Paginated SDK Client (" + endpointHint + ")", clientCls, endpointHint, true));
+        }
+        return out;
+    }
+
+    JsonNode getCatalog(TrackType trackType) {
+        return catalogCache.computeIfAbsent(trackType, this::readCatalog);
+    }
+
+    static String sanitizeClassName(String title) {
+        if (title == null || title.isBlank()) return "Solution";
+        String clean = title.replaceAll("[^a-zA-Z0-9]+", " ").trim();
+        StringBuilder sb = new StringBuilder();
+        for (String word : clean.split("\\s+")) {
+            if (!word.isEmpty()) {
+                sb.append(Character.toUpperCase(word.charAt(0)));
+                if (word.length() > 1) sb.append(word.substring(1));
+            }
+        }
+        return sb.length() > 0 ? sb.toString() : "Solution";
+    }
+
+    private void addRepeated(List<Problem> out, TrackType track, String key, int count, String courseId, String documentId) {
+        for (int i = 0; i < count; i++) {
+            out.add(instantiatePreset(track, key, courseId, documentId));
+        }
+    }
+
+    private BundleRule resolveBundle(TrackType track, String textLower) {
+        for (BundleRule rule : TRACK_RULES.getOrDefault(track, List.of())) {
+            for (String kw : rule.keywords()) {
+                if (textLower.contains(kw)) return rule;
+            }
+        }
+        return DEFAULT_BUNDLES.getOrDefault(track, DEFAULT_BUNDLES.get(TrackType.ALGORITHMS));
+    }
+
+    private JsonNode readCatalog(TrackType track) {
+        String file = TRACK_FILES.getOrDefault(track, "algorithms.json");
+        String resourcePath = CATALOG_DIR + file;
+        try (InputStream in = FallbackProblemCatalog.class.getResourceAsStream(resourcePath)) {
+            if (in == null) throw new IllegalStateException("Missing fallback catalog: " + resourcePath);
+            return objectMapper.readTree(in);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to load fallback catalog: " + resourcePath, e);
+        }
+    }
+
+    private static List<String> readStringList(JsonNode arrayNode) {
+        if (arrayNode == null || !arrayNode.isArray()) return new ArrayList<>();
+        List<String> list = new ArrayList<>(arrayNode.size());
+        arrayNode.forEach(item -> list.add(item.asText()));
+        return list;
+    }
+
+    private static String extractFirstEndpointHint(String content) {
+        if (content == null || content.isBlank()) return "/v1/resources";
+        Matcher m = ENDPOINT_PATTERN.matcher(content);
+        return m.find() ? m.group(1) : "/v1/resources";
+    }
+
+    private Problem createSdkFallbackLab(String courseId, String documentId, String docTitle,
+                                         Difficulty diff, String category, String title,
+                                         String clientCls, String endpointPath, boolean includeRetry) {
+        Problem p = new Problem();
+        p.setTitle(title);
+        p.setSlug(title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "")
+                + "-" + (System.currentTimeMillis() % 10000));
+        p.setDifficulty(diff);
+        p.setTrack(TrackType.SDK);
+        p.setCategory(category);
+        p.setCourseId(courseId);
+        p.setDocumentId(documentId);
+        p.setDescription("""
+                Based on **%s**, implement `%s.request(path, options)` targeting endpoint `%s`.
+
+                ### Requirements
+                - Join `baseUrl` and `path` safely without duplicate slashes.
+                - Attach `Authorization: Bearer <token>` when `getToken?.()` returns a token.
+                - %s
+                - Map non-2xx responses to an `Error` carrying `.status = res.status`.
+                """.formatted(docTitle, clientCls, endpointPath,
+                includeRetry ? "Retry transient 429/5xx responses up to maxRetries while failing fast on 400/404." : "Parse and return the JSON payload cleanly."));
+        p.setConstraints(List.of("Use standard Web fetch API", "Propagate status codes cleanly on errors"));
+        p.setInvariants(List.of("Endpoint wrapped: " + endpointPath, "Bearer token injection preserved"));
+        p.setTags(List.of("SDK Engineering", "TypeScript", category));
+
+        Map<String, String> tpls = new LinkedHashMap<>();
+        tpls.put("TypeScript", CodeTemplateFormatter.formatTemplate("""
+                export interface SdkConfig {
+                    baseUrl: string;
+                    getToken?: () => string | null;
+                }
+
+                export class %s {
+                    private readonly baseUrl: string;
+                    private readonly getToken?: () => string | null;
+
+                    constructor(config: SdkConfig) {
+                        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');
+                        this.getToken = config.getToken;
+                    }
+
+                    async request<T>(path: string, options: { maxRetries?: number } = {}): Promise<T> {
+                        // TODO: Implement fetch transport, Bearer auth header, error status, and retries
+                        void path;
+                        void options;
+                        return undefined as T;
+                    }
+                }
+                """.formatted(clientCls), "TypeScript"));
+        tpls.put("JavaScript", CodeTemplateFormatter.formatTemplate("""
+                export class %s {
+                    constructor(config) {
+                        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');
+                        this.getToken = config.getToken;
+                    }
+
+                    async request(path, options = {}) {
+                        // TODO: Implement fetch transport, Bearer auth header, error status, and retries
+                        return undefined;
+                    }
+                }
+                """.formatted(clientCls), "JavaScript"));
+        p.setStarterTemplates(tpls);
+
+        Problem saved = problemService != null ? problemService.createProblem(p) : p;
+        if (testCaseService != null && saved.getId() != null) {
+            testCaseService.addTestCase(saved.getId(), new TestCase(
+                    "tc_" + saved.getId() + "_1", saved.getId(),
+                    "{\"method\":\"request\",\"args\":[\"" + endpointPath + "\"],\"token\":\"tok_doc\",\"mockResponse\":{\"status\":200,\"body\":{\"endpoint\":\"" + endpointPath + "\",\"ok\":true}},\"expect\":{\"method\":\"GET\",\"urlContains\":\"" + endpointPath + "\",\"header\":{\"Authorization\":\"Bearer tok_doc\"},\"result\":{\"endpoint\":\"" + endpointPath + "\",\"ok\":true}}}",
+                    "{\"endpoint\":\"" + endpointPath + "\",\"ok\":true}", true,
+                    "Calls " + endpointPath + " with Bearer auth and parses JSON"
+            ));
+            testCaseService.addTestCase(saved.getId(), new TestCase(
+                    "tc_" + saved.getId() + "_2", saved.getId(),
+                    "{\"method\":\"request\",\"args\":[\"" + endpointPath + "\"],\"mockResponse\":{\"status\":404,\"body\":{\"message\":\"Not found\"}},\"expect\":{\"throws\":true,\"errorStatus\":404,\"callCount\":1}}",
+                    "Error(404)", true,
+                    "Surfaces 404 error immediately without extra retries"
+            ));
+            if (includeRetry) {
+                testCaseService.addTestCase(saved.getId(), new TestCase(
+                        "tc_" + saved.getId() + "_3", saved.getId(),
+                        "{\"method\":\"request\",\"args\":[\"" + endpointPath + "\",{\"maxRetries\":2}],\"mockResponses\":[{\"status\":503},{\"status\":200,\"body\":{\"recovered\":true}}],\"expect\":{\"minCalls\":2,\"result\":{\"recovered\":true}}}",
+                        "{\"recovered\":true}", false,
+                        "Retries transient 503 failure and succeeds"
+                ));
+            }
+        }
+        return saved;
+    }
+}

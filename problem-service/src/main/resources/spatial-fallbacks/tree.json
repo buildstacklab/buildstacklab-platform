@@ -1,0 +1,336 @@
+{
+  "topic" : "Binary Search Tree Navigation",
+  "archetype" : "TREE_HIERARCHY",
+  "spatialPrime" : {
+    "visualAnchor" : "A sorted decision tree starting at root 50. Smaller keys branch left; larger keys branch right.",
+    "geometrySummary" : "Binary Search Tree where every comparison cuts the remaining tree in half.",
+    "targetOrConstraint" : "Search for target key 30 in the Binary Search Tree.",
+    "components" : [ {
+      "name" : "Root Node",
+      "symbol" : "50",
+      "initialPosition" : "Top entry point",
+      "color" : "#38BDF8"
+    }, {
+      "name" : "Left Branch",
+      "symbol" : "< node",
+      "initialPosition" : "Smaller keys",
+      "color" : "#F59E0B"
+    }, {
+      "name" : "Target Node",
+      "symbol" : "30",
+      "initialPosition" : "Goal key",
+      "color" : "#10B981"
+    } ],
+    "initialElements" : [ "50", "25", "75", "10", "30" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">Binary Search Tree Lookup</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Target &lt; node -&gt; Left | Target &gt; node -&gt; Right</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture a sorted tree rooted at 50 where smaller goes left and larger goes right.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Start at Root 50 Looking for 30",
+      "instruction" : "Picture the Binary Search Tree rooted at 50: everything smaller than 50 sits in the left branch, and everything larger sits in the right branch. You are looking for 30.",
+      "mentalCue" : "One comparison at a node eliminates an entire half of the tree.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Compare 30 vs 50",
+      "visualFrame" : {
+        "kind" : "TREE",
+        "caption" : "Start at root 50 searching for target 30",
+        "formula" : "Compare target 30 with root 50",
+        "nodes" : [ {
+          "id" : "50",
+          "label" : "50",
+          "sublabel" : "start",
+          "x" : 50,
+          "y" : 18,
+          "state" : "start"
+        }, {
+          "id" : "25",
+          "label" : "25",
+          "sublabel" : "",
+          "x" : 28,
+          "y" : 52,
+          "state" : "normal"
+        }, {
+          "id" : "75",
+          "label" : "75",
+          "sublabel" : "",
+          "x" : 72,
+          "y" : 52,
+          "state" : "normal"
+        }, {
+          "id" : "10",
+          "label" : "10",
+          "sublabel" : "",
+          "x" : 16,
+          "y" : 84,
+          "state" : "normal"
+        }, {
+          "id" : "30",
+          "label" : "30",
+          "sublabel" : "target?",
+          "x" : 40,
+          "y" : 84,
+          "state" : "normal"
+        } ],
+        "edges" : [ {
+          "from" : "50",
+          "to" : "25",
+          "label" : "< 50",
+          "state" : "normal",
+          "directed" : false
+        }, {
+          "from" : "50",
+          "to" : "75",
+          "label" : "> 50",
+          "state" : "normal",
+          "directed" : false
+        }, {
+          "from" : "25",
+          "to" : "10",
+          "label" : "< 25",
+          "state" : "normal",
+          "directed" : false
+        }, {
+          "from" : "25",
+          "to" : "30",
+          "label" : "> 25",
+          "state" : "normal",
+          "directed" : false
+        } ]
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "30 < 50 -> Go Left (Ignore All of 75)",
+      "instruction" : "Compare 30 with 50. Since 30 is smaller than 50, 30 CANNOT exist anywhere on the right side (75 and up). Step down the left edge to 25.",
+      "mentalCue" : "Smaller always goes left; right side is completely ignored.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Discard right subtree",
+      "visualFrame" : {
+        "kind" : "TREE",
+        "caption" : "30 < 50: take left branch to 25 and discard 75",
+        "formula" : "30 < 50 -> move left to 25",
+        "nodes" : [ {
+          "id" : "50",
+          "label" : "50",
+          "sublabel" : "visited",
+          "x" : 50,
+          "y" : 18,
+          "state" : "start"
+        }, {
+          "id" : "25",
+          "label" : "25",
+          "sublabel" : "current",
+          "x" : 28,
+          "y" : 52,
+          "state" : "active"
+        }, {
+          "id" : "75",
+          "label" : "75",
+          "sublabel" : "ignored",
+          "x" : 72,
+          "y" : 52,
+          "state" : "dim"
+        }, {
+          "id" : "10",
+          "label" : "10",
+          "sublabel" : "",
+          "x" : 16,
+          "y" : 84,
+          "state" : "normal"
+        }, {
+          "id" : "30",
+          "label" : "30",
+          "sublabel" : "",
+          "x" : 40,
+          "y" : 84,
+          "state" : "normal"
+        } ],
+        "edges" : [ {
+          "from" : "50",
+          "to" : "25",
+          "label" : "30 < 50",
+          "state" : "active",
+          "directed" : false
+        }, {
+          "from" : "50",
+          "to" : "75",
+          "label" : "",
+          "state" : "dim",
+          "directed" : false
+        }, {
+          "from" : "25",
+          "to" : "10",
+          "label" : "",
+          "state" : "normal",
+          "directed" : false
+        }, {
+          "from" : "25",
+          "to" : "30",
+          "label" : "",
+          "state" : "normal",
+          "directed" : false
+        } ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "At 25: 30 > 25 -> Go Right!",
+      "instruction" : "At node 25, compare again: 30 is larger than 25! Step down the right branch and you land straight on 30.",
+      "mentalCue" : "Larger always goes right.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Found 30!",
+      "visualFrame" : {
+        "kind" : "TREE",
+        "caption" : "30 > 25: take right branch -> landed on 30!",
+        "formula" : "30 > 25 -> Found 30!",
+        "nodes" : [ {
+          "id" : "50",
+          "label" : "50",
+          "sublabel" : "",
+          "x" : 50,
+          "y" : 18,
+          "state" : "match"
+        }, {
+          "id" : "25",
+          "label" : "25",
+          "sublabel" : "30 > 25",
+          "x" : 28,
+          "y" : 52,
+          "state" : "match"
+        }, {
+          "id" : "75",
+          "label" : "75",
+          "sublabel" : "",
+          "x" : 72,
+          "y" : 52,
+          "state" : "dim"
+        }, {
+          "id" : "10",
+          "label" : "10",
+          "sublabel" : "ignored",
+          "x" : 16,
+          "y" : 84,
+          "state" : "dim"
+        }, {
+          "id" : "30",
+          "label" : "30",
+          "sublabel" : "FOUND!",
+          "x" : 40,
+          "y" : 84,
+          "state" : "goal"
+        } ],
+        "edges" : [ {
+          "from" : "50",
+          "to" : "25",
+          "label" : "left",
+          "state" : "active",
+          "directed" : false
+        }, {
+          "from" : "50",
+          "to" : "75",
+          "label" : "",
+          "state" : "dim",
+          "directed" : false
+        }, {
+          "from" : "25",
+          "to" : "10",
+          "label" : "",
+          "state" : "dim",
+          "directed" : false
+        }, {
+          "from" : "25",
+          "to" : "30",
+          "label" : "right",
+          "state" : "active",
+          "directed" : false
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Follow One Root-to-Leaf Path",
+      "instruction" : "Every node acts like a signpost: go left if smaller, go right if larger. You only walk a single path straight down to the answer.",
+      "mentalCue" : "Signpost rule: smaller -> left, larger -> right.",
+      "durationSeconds" : 7,
+      "actionHighlight" : "Only visit H nodes",
+      "visualFrame" : {
+        "kind" : "TREE",
+        "caption" : "Single path 50 -> 25 -> 30 finds target in 3 comparisons",
+        "formula" : "Left < Node < Right",
+        "nodes" : [ {
+          "id" : "50",
+          "label" : "50",
+          "sublabel" : "1",
+          "x" : 50,
+          "y" : 18,
+          "state" : "start"
+        }, {
+          "id" : "25",
+          "label" : "25",
+          "sublabel" : "2",
+          "x" : 28,
+          "y" : 52,
+          "state" : "match"
+        }, {
+          "id" : "75",
+          "label" : "75",
+          "sublabel" : "",
+          "x" : 72,
+          "y" : 52,
+          "state" : "dim"
+        }, {
+          "id" : "10",
+          "label" : "10",
+          "sublabel" : "",
+          "x" : 16,
+          "y" : 84,
+          "state" : "dim"
+        }, {
+          "id" : "30",
+          "label" : "30",
+          "sublabel" : "3 (Done)",
+          "x" : 40,
+          "y" : 84,
+          "state" : "goal"
+        } ],
+        "edges" : [ {
+          "from" : "50",
+          "to" : "25",
+          "label" : "left",
+          "state" : "active",
+          "directed" : false
+        }, {
+          "from" : "50",
+          "to" : "75",
+          "label" : "",
+          "state" : "dim",
+          "directed" : false
+        }, {
+          "from" : "25",
+          "to" : "10",
+          "label" : "",
+          "state" : "dim",
+          "directed" : false
+        }, {
+          "from" : "25",
+          "to" : "30",
+          "label" : "right",
+          "state" : "active",
+          "directed" : false
+        } ]
+      }
+    } ],
+    "fullNarrationText" : "Picture a sorted tree rooted at 50. Picture the Binary Search Tree rooted at 50: everything smaller than 50 sits in the left branch, and everything larger sits in the right branch. You are looking for 30. Compare 30 with 50. Since 30 is smaller than 50, 30 CANNOT exist anywhere on the right side (75 and up). Step down the left edge to 25. At node 25, compare again: 30 is larger than 25! Step down the right branch and you land straight on 30. Every node acts like a signpost: go left if smaller, go right if larger. You only walk a single path straight down to the answer."
+  },
+  "realityProbe" : {
+    "question" : "When standing at node 25 searching for 30, which branch did you take and why?",
+    "options" : [ "Down the right branch, because 30 is greater than 25", "Down the left branch, because 30 is less than 50", "Back up to root 50", "Across to node 75" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "In a BST, any key larger than the current node lies in its right subtree."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "while (node != null && node.val != target) { node = (target < node.val) ? node.left : node.right; }",
+    "timeComplexity" : "O(log N)",
+    "spaceComplexity" : "O(1)",
+    "starterSnippet" : "public TreeNode searchBST(TreeNode root, int val) {\n    while (root != null && root.val != val) {\n        root = (val < root.val) ? root.left : root.right;\n    }\n    return root;\n}\n"
+  }
+}

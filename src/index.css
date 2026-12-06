@@ -1067,6 +1067,55 @@ html, body, #root {
   background: #FFFFFF; border: 1px solid #E3E1DE; border-radius: 10px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03); display: flex; flex-direction: column; gap: 14px;
 }
+.me-nav-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  background: #FFFFFF; border: 1px solid #E3E1DE; border-radius: 10px; padding: 10px 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+.me-nav-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 8px 15px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+  background: #FFFFFF; border: 1px solid #D6D3D1; color: #191919; cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
+}
+.me-nav-btn:hover:not(:disabled) { background: #F7F6F5; border-color: #A8A29E; }
+.me-nav-btn:active:not(:disabled) { transform: translateY(1px); }
+.me-nav-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.me-nav-btn--primary {
+  background: #18181B; border-color: #18181B; color: #FFFFFF; padding: 8px 18px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.me-nav-btn--primary:hover:not(:disabled) { background: #09090B; border-color: #09090B; }
+.me-nav-btn--probe {
+  background: #059669; border-color: #059669; color: #FFFFFF; padding: 9px 18px;
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25);
+}
+.me-nav-btn--probe:hover:not(:disabled) {
+  background: #047857; border-color: #047857; box-shadow: 0 4px 10px rgba(5, 150, 105, 0.3);
+}
+.me-nav-meta {
+  display: inline-flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; color: #57534E;
+}
+.me-nav-dots { display: inline-flex; align-items: center; gap: 5px; }
+.me-nav-dot {
+  width: 7px; height: 7px; padding: 0; border-radius: 999px; border: none;
+  background: #D6D3D1; cursor: pointer; transition: width 0.16s ease, background-color 0.16s ease;
+}
+.me-nav-dot:hover { background: #A8A29E; }
+.me-nav-dot.is-active { width: 18px; background: #18181B; }
+.me-kbd {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 19px; height: 19px;
+  padding: 0 4px; font-size: 10.5px; font-weight: 600; line-height: 1; color: #57534E;
+  background: #F5F5F4; border: 1px solid #D6D3D1; border-bottom-width: 2px; border-radius: 4px;
+  font-family: 'JetBrains Mono', monospace;
+}
+.me-skip-link {
+  align-self: center; display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 10px; border: none; background: transparent; color: #78716C;
+  font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 6px;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+.me-skip-link:hover { color: #059669; background: #ECFDF5; }
 
 /* Spatial Diagram Renderer */
 .sd-container {

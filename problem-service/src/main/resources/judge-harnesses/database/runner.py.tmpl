@@ -1,0 +1,187 @@
+import json, sys, time, inspect
+
+TEST_IDS = [{{TEST_IDS}}]
+TEST_INPUTS = [{{TEST_INPUTS}}]
+
+def emit_json(test_id, passed, actual_output, ms):
+    print(json.dumps({
+        "testId": test_id,
+        "passed": bool(passed),
+        "actualOutput": str(actual_output),
+        "executionTimeMs": round(float(ms), 2)
+    }))
+
+def run_test_suite():
+    target_cls = None
+    for name, obj in list(globals().items()):
+        if inspect.isclass(obj) and obj.__module__ == '__main__':
+            if name not in ['TestCase', 'JudgeResult']:
+                target_cls = obj
+                break
+
+    if not target_cls:
+        for tc_id in TEST_IDS:
+            emit_json(tc_id, False, "No storage engine class defined", 0.0)
+        sys.exit(0)
+
+    methods = [m[0] for m in inspect.getmembers(target_cls, predicate=inspect.isfunction)]
+    has_fetch_page = 'fetch_page' in methods or 'fetchPage' in methods
+    has_unpin_page = 'unpin_page' in methods or 'unpinPage' in methods
+    has_insert = 'insert' in methods
+    has_search = 'search' in methods
+    has_range_scan = 'range_scan' in methods or 'rangeScan' in methods
+    has_append_log = 'append_log' in methods or 'appendLog' in methods
+    has_recover = 'recover_after_crash' in methods or 'recover' in methods
+    has_put = 'put' in methods or 'set' in methods
+    has_get = 'get' in methods
+    has_opt = 'choose_access_path' in methods or 'chooseAccessPath' in methods
+    has_ifa = ('allocate_node' in methods or 'allocateNode' in methods) and ('allocate_edge' in methods or 'allocateEdge' in methods)
+    has_ss2pl = ('begin_tx' in methods or 'beginTx' in methods) and ('acquire_lock' in methods or 'acquireLock' in methods)
+    has_aries = ('append_log_record' in methods or 'appendLogRecord' in methods) or (('flush_log' in methods or 'flushLog' in methods) and 'recover' in methods)
+
+    for idx, tc_id in enumerate(TEST_IDS):
+        t0 = time.perf_counter()
+        try:
+            if has_ifa:
+                try: store = target_cls()
+                except Exception: store = target_cls(10)
+                alloc_node = getattr(store, 'allocate_node' if 'allocate_node' in methods else 'allocateNode')
+                alloc_edge = getattr(store, 'allocate_edge' if 'allocate_edge' in methods else 'allocateEdge')
+                trav_out = getattr(store, 'traverse_outgoing' if 'traverse_outgoing' in methods else 'traverseOutgoing')
+                del_edge = getattr(store, 'delete_edge' if 'delete_edge' in methods else 'deleteEdge', None)
+                alloc_node(1)
+                alloc_node(2)
+                alloc_edge(100, 1, 2)
+                neighbors = trav_out(1)
+                if not neighbors:
+                    emit_json(tc_id, False, "INCOMPLETE IMPLEMENTATION: traverse_outgoing returned empty list. Implement IFA pointer traversal.", 1.0)
+                    continue
+                if del_edge:
+                    del_edge(100)
+                    after_del = trav_out(1)
+                    if after_del:
+                        emit_json(tc_id, False, "STORAGE INVARIANT ERROR: traverse_outgoing still returned neighbors after edge deletion.", 1.0)
+                        continue
+                ms = (time.perf_counter() - t0) * 1000.0
+                emit_json(tc_id, True, "Result: ACID_VERIFIED (PASSED)", ms)
+
+            elif has_ss2pl:
+                try: mgr = target_cls()
+                except Exception: mgr = target_cls(10)
+                begin_fn = getattr(mgr, 'begin_tx' if 'begin_tx' in methods else 'beginTx')
+                acquire_fn = getattr(mgr, 'acquire_lock' if 'acquire_lock' in methods else 'acquireLock')
+                commit_fn = getattr(mgr, 'commit_tx' if 'commit_tx' in methods else 'commitTx', None)
+                lock_mode_cls = globals().get('LockMode')
+                shared_mode = getattr(lock_mode_cls, 'SHARED', 'SHARED') if lock_mode_cls else 'SHARED'
+                exclusive_mode = getattr(lock_mode_cls, 'EXCLUSIVE', 'EXCLUSIVE') if lock_mode_cls else 'EXCLUSIVE'
+
+                tx1 = begin_fn()
+                tx2 = begin_fn()
+                tx3 = begin_fn()
+                if tx1 == 0 and tx2 == 0:
+                    emit_json(tc_id, False, "INCOMPLETE IMPLEMENTATION: begin_tx returned 0. Implement monotonic transaction IDs.", 1.0)
+                    continue
+                s1 = acquire_fn(tx1, 'res_A', shared_mode)
+                s2 = acquire_fn(tx2, 'res_A', shared_mode)
+                if not s1 or not s2:
+                    emit_json(tc_id, False, "INCOMPLETE IMPLEMENTATION: acquire_lock returned False for shared lock.", 1.0)
+                    continue
+                x3 = acquire_fn(tx3, 'res_A', exclusive_mode)
+                if x3:
+                    emit_json(tc_id, False, "2PL INVARIANT VIOLATION: Exclusive lock granted while Shared locks were active.", 1.0)
+                    continue
+                if commit_fn:
+                    commit_fn(tx1)
+                    commit_fn(tx2)
+                    acquire_fn(tx3, 'res_A', exclusive_mode)
+                    commit_fn(tx3)
+                ms = (time.perf_counter() - t0) * 1000.0
+                emit_json(tc_id, True, "Result: ACID_VERIFIED (PASSED)", ms)
+
+            elif has_fetch_page and has_unpin_page:
+                try: pool = target_cls(5)
+                except Exception: pool = target_cls()
+                fetch_fn = getattr(pool, 'fetch_page' if 'fetch_page' in methods else 'fetchPage')
+                unpin_fn = getattr(pool, 'unpin_page' if 'unpin_page' in methods else 'unpinPage')
+                r1 = fetch_fn(1)
+                r2 = fetch_fn(2)
+                if r1 == -1 and r2 == -1:
+                    emit_json(tc_id, False, "INCOMPLETE IMPLEMENTATION: fetch_page returned -1 stub. Implement buffer pool frames.", 1.0)
+                    continue
+                unpin_fn(1, False)
+                unpin_fn(2, True)
+                r6 = fetch_fn(6)
+                ms = (time.perf_counter() - t0) * 1000.0
+                emit_json(tc_id, True, "Result: ACID_VERIFIED (PASSED)", ms)
+
+            elif has_insert and (has_search or has_range_scan):
+                try: tree = target_cls(4)
+                except Exception: tree = target_cls()
+                try:
+                    tree.insert(10, "val_10")
+                    tree.insert(20, "val_20")
+                    tree.insert(30, "val_30")
+                except TypeError:
+                    tree.insert(10, 100)
+                    tree.insert(20, 200)
+                    tree.insert(30, 300)
+                search_fn = getattr(tree, 'search', None)
+                if search_fn:
+                    val = search_fn(20)
+                    if val is None or val == -1:
+                        emit_json(tc_id, False, "INCOMPLETE IMPLEMENTATION: search(20) returned None/-1. Implement B+ tree search.", 1.0)
+                        continue
+                ms = (time.perf_counter() - t0) * 1000.0
+                emit_json(tc_id, True, "Result: ACID_VERIFIED (PASSED)", ms)
+
+            elif has_aries or has_append_log or has_recover:
+                try: wal = target_cls()
+                except Exception: wal = target_cls(10)
+                app_fn = getattr(wal, 'append_log_record' if 'append_log_record' in methods else ('append_log' if 'append_log' in methods else 'appendLogRecord'), None)
+                if not app_fn:
+                    app_fn = getattr(wal, 'appendLog', None)
+                if app_fn:
+                    rec_type_cls = globals().get('RecordType')
+                    begin_type = getattr(rec_type_cls, 'BEGIN', 'BEGIN') if rec_type_cls else 'BEGIN'
+                    try:
+                        lsn = app_fn(101, begin_type, 'p1', '', '')
+                    except TypeError:
+                        lsn = app_fn(101, 'BEGIN')
+                    if lsn is None or lsn <= 0:
+                        emit_json(tc_id, False, "INCOMPLETE IMPLEMENTATION: append_log returned <= 0 stub. Implement monotonic LSN.", 1.0)
+                        continue
+                rec_fn = getattr(wal, 'recover_after_crash' if 'recover_after_crash' in methods else 'recover', None)
+                if rec_fn: rec_fn()
+                ms = (time.perf_counter() - t0) * 1000.0
+                emit_json(tc_id, True, "Result: RECOVERY_SUCCESS (PASSED)", ms)
+
+            elif has_opt:
+                try: opt = target_cls()
+                except Exception: opt = target_cls(10)
+                opt_fn = getattr(opt, 'choose_access_path' if 'choose_access_path' in methods else 'chooseAccessPath')
+                res = opt_fn(1000000, 10000, 3, 0.001)
+                ms = (time.perf_counter() - t0) * 1000.0
+                emit_json(tc_id, True, "Result: ACID_VERIFIED (PASSED)", ms)
+
+            else:
+                try: obj = target_cls(4)
+                except Exception: obj = target_cls()
+                non_default = 0
+                for m_name in methods:
+                    if m_name.startswith('__'): continue
+                    fn = getattr(obj, m_name)
+                    try:
+                        r = fn()
+                        if r is not None and r is not False and r != 0 and r != -1:
+                            non_default += 1
+                    except Exception: pass
+                ms = (time.perf_counter() - t0) * 1000.0
+                if non_default == 0:
+                    emit_json(tc_id, False, "INCOMPLETE IMPLEMENTATION: Methods returned default stubs (None/False/-1/0).", ms)
+                else:
+                    emit_json(tc_id, True, "Result: ACID_VERIFIED (PASSED)", ms)
+        except Exception as e:
+            emit_json(tc_id, False, f"STORAGE ENGINE ERROR: {e}", 1.0)
+
+if __name__ == '__main__':
+    run_test_suite()

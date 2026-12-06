@@ -187,54 +187,68 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
               />
             )}
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+            <div className="me-nav-bar">
               <button
                 type="button"
+                className="me-nav-btn"
                 disabled={clampedStageIdx === 0}
                 onClick={() => onSelectStage(Math.max(0, clampedStageIdx - 1))}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '8px 14px',
-                  borderRadius: '6px',
-                  backgroundColor: '#FFFFFF',
-                  border: '1px solid #D1CFCA',
-                  color: clampedStageIdx === 0 ? '#B5B3AF' : '#191919',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  cursor: clampedStageIdx === 0 ? 'not-allowed' : 'pointer',
-                }}
               >
                 <ChevronLeft size={14} />
-                <span>Previous Scene</span>
+                <span>Previous</span>
               </button>
 
-              <span style={{ fontSize: '12px', color: '#6B6966', fontWeight: 600 }}>
-                Scene {clampedStageIdx + 1} of {stages.length} (Use ← / → keys)
-              </span>
+              <div className="me-nav-meta">
+                <div className="me-nav-dots" role="tablist" aria-label="Scene progress">
+                  {stages.map((st, idx) => (
+                    <button
+                      key={`dot-${idx}`}
+                      type="button"
+                      onClick={() => onSelectStage(idx)}
+                      className={`me-nav-dot${idx === clampedStageIdx ? ' is-active' : ''}`}
+                      title={`Scene ${idx + 1}: ${getStageMeta(st, idx).shortTitle}`}
+                      aria-label={`Jump to Scene ${idx + 1} of ${stages.length}`}
+                      aria-current={idx === clampedStageIdx ? 'step' : undefined}
+                    />
+                  ))}
+                </div>
+                <span>
+                  {clampedStageIdx + 1} / {stages.length}
+                </span>
+                <span
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                  title="Use Left / Right arrow keys to step between scenes"
+                >
+                  <kbd className="me-kbd">←</kbd>
+                  <kbd className="me-kbd">→</kbd>
+                </span>
+              </div>
 
               {clampedStageIdx < stages.length - 1 ? (
                 <button
                   type="button"
+                  className="me-nav-btn me-nav-btn--primary"
                   onClick={() => onSelectStage(Math.min(stages.length - 1, clampedStageIdx + 1))}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 18px', borderRadius: '6px', backgroundColor: '#000000', border: 'none', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer' }}
                 >
                   <span>Next Scene</span>
                   <ChevronRight size={14} />
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={onGoToProbe}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 18px', borderRadius: '6px', backgroundColor: '#059669', border: 'none', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer' }}
-                >
-                  <ShieldCheck size={14} />
-                  <span>Test Understanding</span>
+                <button type="button" className="me-nav-btn me-nav-btn--probe" onClick={onGoToProbe}>
+                  <ShieldCheck size={15} />
+                  <span>Test with Reality Probe</span>
                   <ArrowRight size={14} />
                 </button>
               )}
             </div>
+
+            {clampedStageIdx < stages.length - 1 && (
+              <button type="button" className="me-skip-link" onClick={onGoToProbe}>
+                <ShieldCheck size={13} />
+                <span>Already visualized it? Jump to Reality Probe</span>
+                <ArrowRight size={12} />
+              </button>
+            )}
           </div>
         )
       ) : (
@@ -248,15 +262,13 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
         )
       )}
 
-      <button
-        type="button"
-        onClick={onGoToProbe}
-        style={{ marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 24px', borderRadius: '6px', backgroundColor: '#000000', border: 'none', color: '#FFFFFF', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
-      >
-        <ShieldCheck size={15} />
-        <span>I Have Visualized This → Test with Reality Probe</span>
-        <ArrowRight size={14} />
-      </button>
+      {(showAllScenes || !hasStages) && (
+        <button type="button" className="me-nav-btn me-nav-btn--probe" onClick={onGoToProbe} style={{ marginTop: 4 }}>
+          <ShieldCheck size={15} />
+          <span>Test with Reality Probe</span>
+          <ArrowRight size={14} />
+        </button>
+      )}
     </div>
   );
 };

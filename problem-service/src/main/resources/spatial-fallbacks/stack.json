@@ -1,0 +1,147 @@
+{
+  "topic" : "Monotonic Stack Compression",
+  "archetype" : "STACK_VERTICAL",
+  "spatialPrime" : {
+    "visualAnchor" : "A vertical glass cylinder holding descending blocks [30, 20]. New blocks drop in from the top.",
+    "geometrySummary" : "Vertical monotonic stack where larger incoming blocks pop smaller ones.",
+    "targetOrConstraint" : "Keep blocks strictly descending from bottom to top.",
+    "components" : [ {
+      "name" : "Stack Cylinder",
+      "symbol" : "Top",
+      "initialPosition" : "Vertical container",
+      "color" : "#A855F7"
+    }, {
+      "name" : "Incoming Block",
+      "symbol" : "25",
+      "initialPosition" : "Entering from top",
+      "color" : "#F59E0B"
+    } ],
+    "initialElements" : [ "30", "20", "-> 25" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">Monotonic Stack</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Pop smaller top items until top &gt;= incoming</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture a vertical cylinder where blocks must shrink from bottom to top.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Vertical Cylinder Holding [30, 20]",
+      "instruction" : "Picture a narrow vertical cylinder on your desk. Block 30 sits on the bottom, and smaller block 20 sits on top of it — strictly decreasing upward.",
+      "mentalCue" : "Only the top block is ever visible or removable.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Bottom=30, Top=20",
+      "visualFrame" : {
+        "kind" : "STACK",
+        "caption" : "Stack holds [30, 20] from bottom to top",
+        "formula" : "Incoming block 25 waits at the top",
+        "items" : [ {
+          "label" : "30 (Bottom)",
+          "state" : "match"
+        }, {
+          "label" : "20",
+          "state" : "normal"
+        } ],
+        "incoming" : {
+          "label" : "25",
+          "state" : "active"
+        }
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Block 25 Enters -> 20 Is Smaller!",
+      "instruction" : "Drop block 25 in from the top. Before it can land, check the top block: 20 is smaller than 25! Keeping 20 underneath 25 would break descending order.",
+      "mentalCue" : "Incoming block removes every smaller block sitting in its way.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Compare 25 vs Top (20)",
+      "visualFrame" : {
+        "kind" : "STACK",
+        "caption" : "25 > 20 pops block 20 out of the cylinder",
+        "formula" : "20 < 25 -> Pop 20!",
+        "items" : [ {
+          "label" : "30",
+          "state" : "match"
+        } ],
+        "incoming" : {
+          "label" : "25",
+          "state" : "active"
+        },
+        "rejected" : [ {
+          "label" : "20",
+          "reason" : "Popped (20 < 25)"
+        } ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Block 25 Lands Cleanly on 30",
+      "instruction" : "With 20 gone, block 25 now faces block 30. Since 30 is larger than 25, 30 stays put and 25 rests right on top of it.",
+      "mentalCue" : "Stop popping the moment you meet a block bigger than or equal to the incoming block.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "30 > 25 -> Stop popping & Push",
+      "visualFrame" : {
+        "kind" : "STACK",
+        "caption" : "30 > 25 holds, so 25 settles onto 30",
+        "formula" : "Stack is now [30, 25]",
+        "items" : [ {
+          "label" : "30 (Bottom)",
+          "state" : "match"
+        }, {
+          "label" : "25",
+          "state" : "goal"
+        } ],
+        "rejected" : [ {
+          "label" : "20",
+          "reason" : "Popped"
+        } ]
+      }
+    }, {
+      "phase" : "THE_SNAP",
+      "title" : "Why It Runs in Linear Time",
+      "instruction" : "Even though there is a loop removing blocks, once block 20 pops out it NEVER re-enters. Every element enters at most once and leaves at most once!",
+      "mentalCue" : "Each item enters once and pops at most once -> fast single pass.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Each block pushed & popped once",
+      "visualFrame" : {
+        "kind" : "STACK",
+        "caption" : "Final clean descending stack [30, 25]",
+        "formula" : "Descending rule preserved!",
+        "items" : [ {
+          "label" : "30 (Bottom)",
+          "state" : "match"
+        }, {
+          "label" : "25",
+          "state" : "goal"
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "While Top < Incoming, Pop; Then Push",
+      "instruction" : "Whenever you want the next taller person or bigger number, keep a descending stack: pop anyone shorter than the newcomer, then push the newcomer on top.",
+      "mentalCue" : "Each newcomer resolves the waiting shorter items underneath it.",
+      "durationSeconds" : 7,
+      "actionHighlight" : "While top < x: pop(); push(x);",
+      "visualFrame" : {
+        "kind" : "STACK",
+        "caption" : "Monotonic descending stack invariant",
+        "formula" : "Pop smaller -> Push current",
+        "items" : [ {
+          "label" : "30 (Bottom)",
+          "state" : "match"
+        }, {
+          "label" : "25",
+          "state" : "goal"
+        } ]
+      }
+    } ],
+    "fullNarrationText" : "Picture a vertical cylinder holding [30, 20]. Picture a narrow vertical cylinder on your desk. Block 30 sits on the bottom, and smaller block 20 sits on top of it — strictly decreasing upward. Drop block 25 in from the top. Before it can land, check the top block: 20 is smaller than 25! Keeping 20 underneath 25 would break descending order. With 20 gone, block 25 now faces block 30. Since 30 is larger than 25, 30 stays put and 25 rests right on top of it. Even though there is a loop removing blocks, once block 20 pops out it NEVER re-enters. Every element enters at most once and leaves at most once! Whenever you want the next taller person or bigger number, keep a descending stack: pop anyone shorter than the newcomer, then push the newcomer on top."
+  },
+  "realityProbe" : {
+    "question" : "When block 25 dropped into the cylinder containing [30, 20], what happened to block 20?",
+    "options" : [ "Block 20 was popped/ejected because it was smaller than 25", "Block 20 remained on top of block 25", "Both blocks 20 and 30 were removed", "Block 25 was discarded" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "In a monotonic decreasing stack, an incoming larger item pops all smaller items until the top is >= incoming."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "while (!stack.isEmpty() && stack.peek() < x) { stack.pop(); } stack.push(x);",
+    "timeComplexity" : "O(N)",
+    "spaceComplexity" : "O(N)",
+    "starterSnippet" : "public int[] nextGreaterElement(int[] nums) {\n    Deque<Integer> stack = new ArrayDeque<>();\n    for (int x : nums) {\n        while (!stack.isEmpty() && stack.peek() < x) {\n            stack.pop();\n        }\n        stack.push(x);\n    }\n    return nums;\n}\n"
+  }
+}

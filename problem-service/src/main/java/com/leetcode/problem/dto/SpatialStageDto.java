@@ -2,6 +2,7 @@ package com.leetcode.problem.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.JsonNode;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class SpatialStageDto {
@@ -11,6 +12,7 @@ public class SpatialStageDto {
     private String mentalCue;
     private int durationSeconds;
     private String actionHighlight;
+    @Schema(implementation = SpatialVisualFrameSchema.class, description = "Polymorphic diagram frame keyed by kind")
     private JsonNode visualFrame;
 
     public SpatialStageDto() {}

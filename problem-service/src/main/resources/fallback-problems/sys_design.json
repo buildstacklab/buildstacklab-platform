@@ -1,0 +1,92 @@
+{
+  "notification-dispatcher" : {
+    "title" : "Real-Time Notification & Live Chat Dispatcher",
+    "slugPrefix" : "real-time-notification-chat",
+    "difficulty" : "MEDIUM",
+    "track" : "SYS_DESIGN",
+    "category" : "Real-Time & Messaging",
+    "description" : "Design a high-scale real-time push notification and messaging platform supporting millions of concurrent persistent WebSocket connections.\n",
+    "constraints" : [ ],
+    "invariants" : [ "Heartbeat keep-alive pings to detect half-open TCP connections", "Message ordering: Monotonically increasing sequence IDs per chat room" ],
+    "tags" : [ ],
+    "testHarnessCode" : "{\n  \"scale\": \"10M Concurrent WebSockets | < 100ms Delivery\",\n  \"defaultDau\": 30000000,\n  \"defaultReadsPerUser\": 40,\n  \"defaultWritesPerUser\": 8,\n  \"defaultPayloadKb\": 1.0,\n  \"retentionYears\": 2,\n  \"architectureNodes\": [\n    {\"name\": \"WebSocket Gateways\", \"role\": \"Manages 100k persistent socket connections per node\", \"tech\": \"Netty Cluster\", \"icon\": \"Server\"},\n    {\"name\": \"Session Registry\", \"role\": \"Tracks UserID -> Gateway Server Mapping\", \"tech\": \"Redis Cluster\", \"icon\": \"Zap\"},\n    {\"name\": \"Push Dispatcher\", \"role\": \"Dispatches APNs/FCM alerts when user socket is disconnected\", \"tech\": \"Go Push Service\", \"icon\": \"Globe\"}\n  ],\n  \"keyTradeoffs\": [\n    {\"dimension\": \"WebSockets vs SSE\", \"decision\": \"WebSockets for Chat; SSE for Notifications\", \"rationale\": \"Full-duplex framing lowest overhead.\"}\n  ],\n  \"interviewChecklist\": [\n    \"C10K and C1000K epoll handling\",\n    \"Heartbeat keep-alive\"\n  ]\n}\n",
+    "starterTemplates" : {
+      "Java" : "public class WebSocketSessionRouter {\n    public void registerSession(String userId, String serverNodeId) {}\n    public String getDestinationServer(String userId) { return \"\"; }\n}\n",
+      "C++" : "#include <string>\n\nclass WebSocketSessionRouter {\npublic:\n    void registerSession(const std::string& userId, const std::string& serverNodeId) {}\n    std::string getDestinationServer(const std::string& userId) { return \"\"; }\n};\n",
+      "Python3" : "class WebSocketSessionRouter:\n    def register_session(self, user_id: str, server_node_id: str): pass\n    def get_destination_server(self, user_id: str) -> str: return \"\"\n"
+    },
+    "testCases" : [ ]
+  },
+  "video-streaming" : {
+    "title" : "Global Video Streaming Platform (Netflix / YouTube CDN)",
+    "slugPrefix" : "global-video-streaming-cdn",
+    "difficulty" : "HARD",
+    "track" : "SYS_DESIGN",
+    "category" : "Media Streaming",
+    "description" : "Architect a video on-demand (VOD) streaming infrastructure handling massive bandwidth, video transcoding pipelines, and edge CDN delivery.\n",
+    "constraints" : [ ],
+    "invariants" : [ "Manifest file structure (.m3u8 index and variant playlists)", "Storage tiering: Hot CDN edge -> Warm S3 Standard -> Cold Glacier archive" ],
+    "tags" : [ ],
+    "testHarnessCode" : "{\n  \"scale\": \"1 Billion Hours Streamed / Day | Multi-CDN Edge\",\n  \"defaultDau\": 100000000,\n  \"defaultReadsPerUser\": 5,\n  \"defaultWritesPerUser\": 0.1,\n  \"defaultPayloadKb\": 250000,\n  \"retentionYears\": 10,\n  \"architectureNodes\": [\n    {\"name\": \"Multi-CDN Edge\", \"role\": \"Caches video chunks close to users\", \"tech\": \"Cloudflare / Fastly\", \"icon\": \"Globe\"},\n    {\"name\": \"Master Blob Storage\", \"role\": \"Durable origin storage for transcoded chunks\", \"tech\": \"AWS S3\", \"icon\": \"HardDrive\"},\n    {\"name\": \"Transcoding Queue\", \"role\": \"Splits raw videos and encodes chunks\", \"tech\": \"Kafka + FFmpeg Workers\", \"icon\": \"Layers\"}\n  ],\n  \"keyTradeoffs\": [\n    {\"dimension\": \"Single File vs Chunked HLS\", \"decision\": \"Chunked HLS (2-4s segments)\", \"rationale\": \"Enables seamless bitrate switching.\"}\n  ],\n  \"interviewChecklist\": [\n    \"Manifest file variant playlists\",\n    \"Storage tiering hot to cold\"\n  ]\n}\n",
+    "starterTemplates" : {
+      "Java" : "public class AdaptiveBitratePlanner {\n    public String selectOptimalVariant(int clientBandwidthKbps) { return \"\"; }\n}\n",
+      "C++" : "#include <string>\n\nclass AdaptiveBitratePlanner {\npublic:\n    std::string selectOptimalVariant(int bandwidthKbps) { return \"\"; }\n};\n",
+      "Python3" : "class AdaptiveBitratePlanner:\n    def select_optimal_variant(self, client_bandwidth_kbps: int) -> str: return \"\"\n"
+    },
+    "testCases" : [ ]
+  },
+  "url-shortener" : {
+    "title" : "Distributed URL Shortener (TinyURL & Base62 / Snowflake)",
+    "slugPrefix" : "distributed-url-shortener",
+    "difficulty" : "MEDIUM",
+    "track" : "SYS_DESIGN",
+    "category" : "Distributed Systems",
+    "description" : "Design a scalable URL shortening service capable of creating custom or short 7-character aliases and redirecting clients with sub-10ms latency.\n\n### Core Requirements:\n- Generates unique short URLs using Base62 encoding.\n- Redirection: HTTP 301 vs 302 redirect to original destination.\n- Scalability: 100M new URLs per day with 1 Billion daily redirections.\n",
+    "constraints" : [ ],
+    "invariants" : [ "Capacity math: 100M writes/day = ~1,160 writes/sec; 10:1 read ratio = ~11,600 reads/sec", "Base62 encoding capacity: 62^7 = ~3.5 Trillion unique URLs", "Cache memory sizing: 20% hot URLs cached in memory" ],
+    "tags" : [ ],
+    "testHarnessCode" : "{\n  \"scale\": \"100M URLs / Day | 10:1 Read Ratio\",\n  \"defaultDau\": 50000000,\n  \"defaultReadsPerUser\": 20,\n  \"defaultWritesPerUser\": 2,\n  \"defaultPayloadKb\": 1.5,\n  \"retentionYears\": 5,\n  \"architectureNodes\": [\n    {\"name\": \"DNS / Anycast LB\", \"role\": \"Distributes traffic across regional data centers\", \"tech\": \"AWS Route53 + NGINX\", \"icon\": \"Globe\"},\n    {\"name\": \"URL Shortener API\", \"role\": \"Encodes URLs and handles redirection lookups\", \"tech\": \"Go / Java Web Tier\", \"icon\": \"Server\"},\n    {\"name\": \"KGS / Snowflake ID\", \"role\": \"Guarantees collision-free 64-bit integer generation\", \"tech\": \"Twitter Snowflake\", \"icon\": \"Cpu\"},\n    {\"name\": \"Redis Cache Tier\", \"role\": \"Caches top 20% hottest URLs (80-20 Pareto Rule)\", \"tech\": \"Redis Cluster\", \"icon\": \"Zap\"},\n    {\"name\": \"Distributed DB\", \"role\": \"Partitioned primary storage indexed on short_key\", \"tech\": \"Cassandra / PostgreSQL\", \"icon\": \"Database\"}\n  ],\n  \"keyTradeoffs\": [\n    {\"dimension\": \"MD5 Hash Truncation vs Key Generation Service (KGS)\", \"decision\": \"Pre-generated Snowflake / KGS 64-bit ID + Base62\", \"rationale\": \"Snowflake ID guarantees mathematical uniqueness.\"},\n    {\"dimension\": \"HTTP 301 vs 302\", \"decision\": \"HTTP 302 Temporary Redirect\", \"rationale\": \"Enables analytics tracking on each click.\"}\n  ],\n  \"interviewChecklist\": [\n    \"Capacity math: 100M writes/day = ~1,160 writes/sec\",\n    \"Base62 encoding capacity: 62^7 = ~3.5 Trillion unique URLs\"\n  ]\n}\n",
+    "starterTemplates" : {
+      "Java" : "public class Base62Encoder {\n    public String encode(long numericId) {\n        return \"\";\n    }\n    public long decode(String shortUrl) {\n        return 0L;\n    }\n}\n",
+      "C++" : "#include <string>\n\nclass Base62Encoder {\npublic:\n    std::string encode(long long numericId) { return \"\"; }\n    long long decode(const std::string& shortUrl) { return 0LL; }\n};\n",
+      "Python3" : "class Base62Encoder:\n    def encode(self, numeric_id: int) -> str:\n        return \"\"\n    def decode(self, short_url: str) -> int:\n        return 0\n"
+    },
+    "testCases" : [ ]
+  },
+  "rate-limiter" : {
+    "title" : "Distributed Rate Limiter (Token Bucket / Redis Cluster)",
+    "slugPrefix" : "distributed-rate-limiter",
+    "difficulty" : "EASY",
+    "track" : "SYS_DESIGN",
+    "category" : "Distributed Systems",
+    "description" : "Design a global, fault-tolerant rate limiting service to protect downstream microservices from denial-of-service, abuse, and burst traffic.\n\n### Core Requirements:\n- Support per-user, per-IP, and per-API-key rate limits (e.g. 100 requests / second).\n- Ultra-low latency overhead: Rate evaluation must finish in < 3ms.\n- High availability: If the rate limiter encounters an error, fail-open to avoid service downtime.\n- Distributed synchronization: Prevent race conditions when concurrent requests hit different edge nodes.\n",
+    "constraints" : [ ],
+    "invariants" : [ "Define functional & non-functional requirements (throughput, latency, accuracy)", "Algorithm selection: Token Bucket vs Leaky Bucket vs Sliding Window Counter", "Data model in Redis: Key format, TTL, and Lua script atomicity", "Handling distributed clocks & Redis cluster partition synchronization" ],
+    "tags" : [ ],
+    "testHarnessCode" : "{\n  \"scale\": \"500,000 QPS @ < 5ms P99\",\n  \"defaultDau\": 20000000,\n  \"defaultReadsPerUser\": 50,\n  \"defaultWritesPerUser\": 5,\n  \"defaultPayloadKb\": 0.5,\n  \"retentionYears\": 1,\n  \"architectureNodes\": [\n    {\"name\": \"Edge CDN / LB\", \"role\": \"TLS termination & Geo-DNS routing\", \"tech\": \"Envoy / Cloudflare\", \"icon\": \"Globe\"},\n    {\"name\": \"API Gateway\", \"role\": \"JWT verification & rate limit interceptor\", \"tech\": \"Kong / Spring Cloud Gateway\", \"icon\": \"Server\"},\n    {\"name\": \"Redis Cluster\", \"role\": \"Sliding window counters with atomic Lua scripts\", \"tech\": \"Redis Cluster (In-Memory)\", \"icon\": \"Database\"},\n    {\"name\": \"Downstream Service\", \"role\": \"Business logic execution on allowed requests\", \"tech\": \"Microservices Fleet\", \"icon\": \"Cpu\"}\n  ],\n  \"keyTradeoffs\": [\n    {\"dimension\": \"Token Bucket vs Sliding Window Counter\", \"decision\": \"Sliding Window Counter in Redis Lua\", \"rationale\": \"Avoids token refill background overhead; guarantees boundary burst protection with minimal memory footprint.\"},\n    {\"dimension\": \"Fail-Open vs Fail-Closed\", \"decision\": \"Fail-Open (Availability over strict rate limiting)\", \"rationale\": \"In distributed failures, dropping legitimate customer requests is worse than temporarily allowing slight excess traffic.\"}\n  ],\n  \"interviewChecklist\": [\n    \"Define functional & non-functional requirements\",\n    \"Sliding Window Counter in Redis Lua\",\n    \"Fail-Open architecture\"\n  ]\n}\n",
+    "starterTemplates" : {
+      "Java" : "public class DistributedRateLimiter {\n    public boolean isAllowed(String clientId, int limit, long windowSeconds) {\n        // TODO: Implement sliding window check\n        return true;\n    }\n}\n",
+      "C++" : "#include <string>\n\nclass DistributedRateLimiter {\npublic:\n    bool isAllowed(const std::string& clientId, int limit, long windowSeconds) {\n        return true;\n    }\n};\n",
+      "Python3" : "class DistributedRateLimiter:\n    def is_allowed(self, client_id: str, limit: int, window_seconds: int) -> bool:\n        return True\n"
+    },
+    "testCases" : [ ]
+  },
+  "payment-webhook" : {
+    "title" : "Idempotent Payment Webhook Processing Engine",
+    "slugPrefix" : "idempotent-payment-webhook",
+    "difficulty" : "HARD",
+    "track" : "SYS_DESIGN",
+    "category" : "Financial & Idempotency",
+    "description" : "Build an enterprise-grade payment webhook ingestion pipeline ensuring exactly-once business execution and resilience against network timeouts.\n\n### Core Requirements:\n- Idempotency Guarantee: Multiple webhooks with the same Idempotency Key must never charge or refund twice.\n- Transactional Outbox: Reliably publish events to Kafka without two-phase commit bottlenecks.\n",
+    "constraints" : [ ],
+    "invariants" : [ "HMAC signature verification before payload processing", "Idempotency state machine: STARTED -> PROCESSING -> COMPLETED | FAILED" ],
+    "tags" : [ ],
+    "testHarnessCode" : "{\n  \"scale\": \"10,000 Tx/sec | Zero Double-Charging\",\n  \"defaultDau\": 5000000,\n  \"defaultReadsPerUser\": 10,\n  \"defaultWritesPerUser\": 2,\n  \"defaultPayloadKb\": 4.0,\n  \"retentionYears\": 7,\n  \"architectureNodes\": [\n    {\"name\": \"Webhook Ingress\", \"role\": \"Signature verification and deduplication\", \"tech\": \"Spring Boot / Envoy\", \"icon\": \"Server\"},\n    {\"name\": \"Idempotency Store\", \"role\": \"Atomically locks idempotency key\", \"tech\": \"Redis Lock\", \"icon\": \"Zap\"},\n    {\"name\": \"Ledger DB\", \"role\": \"ACID double-entry ledger with Outbox table\", \"tech\": \"PostgreSQL\", \"icon\": \"Database\"},\n    {\"name\": \"Payment Workers\", \"role\": \"Asynchronously process fulfillment\", \"tech\": \"Go Worker Fleet\", \"icon\": \"Cpu\"}\n  ],\n  \"keyTradeoffs\": [\n    {\"dimension\": \"2PC vs Transactional Outbox\", \"decision\": \"Transactional Outbox Pattern with CDC\", \"rationale\": \"Outbox pattern avoids blocking coordinator crashes.\"}\n  ],\n  \"interviewChecklist\": [\n    \"HMAC signature verification\",\n    \"Idempotency state machine\"\n  ]\n}\n",
+    "starterTemplates" : {
+      "Java" : "public class IdempotentWebhookProcessor {\n    public boolean processPaymentEvent(String eventId, String payload) {\n        return true;\n    }\n}\n",
+      "C++" : "#include <string>\n\nclass IdempotentWebhookProcessor {\npublic:\n    bool processPaymentEvent(const std::string& eventId, const std::string& payload) {\n        return true;\n    }\n};\n",
+      "Python3" : "class IdempotentWebhookProcessor:\n    def process_payment_event(self, event_id: str, payload: str) -> bool:\n        return True\n"
+    },
+    "testCases" : [ ]
+  }
+}
