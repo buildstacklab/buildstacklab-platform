@@ -16,11 +16,13 @@ import {
   Minimize2,
   PenTool,
   Columns,
+  Video,
 } from 'lucide-react';
 import api, { CourseDocumentDto } from '../../services/api';
 import { FloatingAiDefinitionCard, SelectedTextPosition } from './FloatingAiDefinitionCard';
 import { InteractivePdfViewer } from './InteractivePdfViewer';
 import { PdfWhiteboard } from './PdfWhiteboard';
+import { TeachingWhiteboard } from './TeachingWhiteboard';
 import { MindsEyeModal } from './MindsEyeModal';
 import { ResizableSplitPane } from '../Common/ResizableSplitPane';
 import { SegmentedTabs } from '../Common/SegmentedTabs';
@@ -43,7 +45,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   courseTitle,
   coursePlatform,
 }) => {
-  const [tabState, setTabState] = useState<{ docId?: string; tab: 'pdf' | 'whiteboard' | 'text' }>({
+  const [tabState, setTabState] = useState<{ docId?: string; tab: 'pdf' | 'whiteboard' | 'teach' | 'text' }>({
     docId: doc?.id,
     tab: 'pdf',
   });
@@ -74,7 +76,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
       ? 'text'
       : 'pdf';
   const setActiveTab = useCallback(
-    (tab: 'pdf' | 'whiteboard' | 'text') => setTabState({ docId: doc?.id, tab }),
+    (tab: 'pdf' | 'whiteboard' | 'teach' | 'text') => setTabState({ docId: doc?.id, tab }),
     [doc?.id]
   );
 
@@ -191,7 +193,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
       : `${(doc.fileSize / 1024).toFixed(1)} KB`
     : '';
 
-  const handleTabChange = (tab: 'pdf' | 'whiteboard' | 'text') => {
+  const handleTabChange = (tab: 'pdf' | 'whiteboard' | 'teach' | 'text') => {
     setActiveTab(tab);
     if (tab !== 'pdf') setIsSplitView(false);
   };
@@ -227,6 +229,12 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 label: 'Whiteboard',
                 icon: <PenTool size={13} />,
                 title: 'Dedicated infinite whiteboard for this PDF with Night Mode',
+              },
+              {
+                id: 'teach',
+                label: 'AI Lesson',
+                icon: <Video size={13} />,
+                title: 'Narrated AI Whiteboard Lesson + Voice Studio',
               },
               { id: 'text', label: 'Study Notes', icon: <FileCode size={13} /> },
             ]}
@@ -394,6 +402,16 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             {activeTab === 'whiteboard' && (
               <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
                 <PdfWhiteboard documentId={doc.id} documentTitle={doc.title} isSplitView={false} />
+              </div>
+            )}
+
+            {activeTab === 'teach' && (
+              <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+                <TeachingWhiteboard
+                  documentId={doc.id}
+                  documentTitle={doc.title}
+                  extractedText={doc.extractedText || ''}
+                />
               </div>
             )}
 
