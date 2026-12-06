@@ -197,4 +197,25 @@ class ExecutionSandboxSecurityTest {
             }
         }
     }
+
+    @Test
+    void nonPositiveMaxPidsDelegatesProcessCapToContainerCgroupsAndKeepsCompilerOutput() throws Exception {
+        ExecutionSandbox.SandboxPolicy cgroupPolicy = new ExecutionSandbox.SandboxPolicy(
+                ExecutionSandbox.Mode.AUTO, 10, 256, 10485760, 0, 128);
+        ExecutionSandbox cgroupSandbox = new ExecutionSandbox(cgroupPolicy, "/nonexistent/bwrap", "/usr/bin/prlimit");
+        List<String> cmd = cgroupSandbox.buildProcessBuilder(List.of("javac", "Main.java"), null, 10).command();
+        assertTrue(cmd.stream().noneMatch(arg -> arg.startsWith("--nproc=")),
+                "Expected --nproc to be omitted when maxPids <= 0 so cgroup pids_limit handles isolation: " + cmd);
+
+        JudgeProcessRunner stdoutDiagRunner = new JudgeProcessRunner(cgroupSandbox) {
+            @Override
+            public ProcessOutcome runProcess(List<String> c, java.io.File dir, int sec, byte[] stdin) {
+                return new ProcessOutcome(false, 1, "Error occurred during initialization of VM", "");
+            }
+        };
+        CodeExecutionJudge.JudgeResult res = new CodeExecutionJudge.JudgeResult();
+        assertFalse(stdoutDiagRunner.compileJava(null, "Solution.java", 5, 0, List.of(), res, false));
+        assertTrue(res.getCompileError().contains("initialization of VM"),
+                "Expected stdout VM diagnostics to surface when stderr is empty, got: " + res.getCompileError());
+    }
 }
