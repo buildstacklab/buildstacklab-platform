@@ -20,13 +20,21 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
+  Captions,
+  Database,
+  Radio,
 } from 'lucide-react';
-import api, { TeachingBoardLessonDto, TeachingBoardStepDto } from '../../services/api';
+import api, {
+  TeachingBoardLessonDto,
+  TeachingBoardStepDto,
+  VoiceWordTimingDto,
+} from '../../services/api';
 import {
-  BOARD_CONTENT_WIDTH,
-  STEP_BAND_HEIGHT,
+  STUDIO_SLIDE_HEIGHT,
+  STUDIO_SLIDE_WIDTH,
   TeachingStroke,
   TeachingTool,
+  computeActiveWordState,
   renderTeachingBoardCanvas,
 } from '../../utils/teachingWhiteboard';
 
@@ -36,12 +44,28 @@ interface TeachingWhiteboardProps {
   extractedText: string;
 }
 
+interface CachedAlignedClip {
+  url: string;
+  words: VoiceWordTimingDto[];
+  durationMs: number;
+  cached: boolean;
+}
+
 const NIGHT_PEN_COLORS = ['#F8FAFC', '#60A5FA', '#4ADE80', '#FBBF24', '#F87171'];
 const LIGHT_PEN_COLORS = ['#0F172A', '#2563EB', '#16A34A', '#D97706', '#DC2626'];
 
+function decodeBase64ToObjectUrl(base64: string, mimeType: string): string {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType || 'audio/mpeg' }));
+}
+
 /**
- * Isolated experimental AI Teaching Whiteboard + Voice player for PDF lessons.
- * Leaves the Problem Description whiteboard (ProblemWhiteboard / Common/Whiteboard) completely untouched.
+ * Isolated DeepLearning.AI Studio-mode Video Whiteboard & Aligned Voice Player for PDF lessons.
+ * Leaves ProblemWhiteboard / Common Whiteboard completely untouched.
  */
 export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
   documentId,
@@ -49,7 +73,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
   extractedText,
 }) => {
   const [topicFocus, setTopicFocus] = useState('');
-  const [targetMinutes, setTargetMinutes] = useState(6);
+  const [targetMinutes, setTargetMinutes] = useState(5);
   const [lesson, setLesson] = useState<TeachingBoardLessonDto | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -57,28 +81,37 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [stepProgress, setStepProgress] = useState(1);
+  const [currentAudioMs, setCurrentAudioMs] = useState<number | undefined>(undefined);
+  const [activeWordTimings, setActiveWordTimings] = useState<VoiceWordTimingDto[]>([]);
+  const [clipCached, setClipCached] = useState(false);
+
   const [speed, setSpeed] = useState(1);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
-  const [voiceEngineLabel, setVoiceEngineLabel] = useState<'ElevenLabs' | 'Browser Speech' | 'Silent'>('ElevenLabs');
+  const [hdVoiceEnabled, setHdVoiceEnabled] = useState(false);
+  const [subtitlesVisible, setSubtitlesVisible] = useState(true);
+  const [voiceEngineLabel, setVoiceEngineLabel] = useState<'Browser Speech' | 'ElevenLabs HD' | 'Silent'>('Browser Speech');
   const [isNightMode, setIsNightMode] = useState(true);
 
-  // Freehand overlay state so learners can annotate right over the AI teaching ink
   const [tool, setTool] = useState<TeachingTool>('pan');
   const [penColorIdx, setPenColorIdx] = useState(3);
   const [userStrokes, setUserStrokes] = useState<TeachingStroke[]>([]);
   const [activeStroke, setActiveStroke] = useState<TeachingStroke | null>(null);
   const [pan, setPan] = useState({ x: 24, y: 12 });
-  const [zoom, setZoom] = useState(0.88);
+  const [zoom, setZoom] = useState(0.84);
   const [isRecording, setIsRecording] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioUrlCacheRef = useRef<Map<number, string>>(new Map());
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const routedAudioElsRef = useRef<WeakSet<HTMLAudioElement>>(new WeakSet());
+  const alignedClipCacheRef = useRef<Map<number, CachedAlignedClip>>(new Map());
   const rafRef = useRef<number | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+  const recordAudioCtxRef = useRef<AudioContext | null>(null);
+  const recordAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
 
   const steps: TeachingBoardStepDto[] = useMemo(() => lesson?.steps ?? [], [lesson]);
   const activeStep = steps[activeStepIdx] || null;
@@ -92,6 +125,11 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
       audioRef.current.onerror = null;
       audioRef.current = null;
     }
+    if (utteranceRef.current) {
+      utteranceRef.current.onend = null;
+      utteranceRef.current.onerror = null;
+      utteranceRef.current = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -102,36 +140,44 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
   }, []);
 
   const clearCachedAudio = useCallback(() => {
-    audioUrlCacheRef.current.forEach((url) => URL.revokeObjectURL(url));
-    audioUrlCacheRef.current.clear();
+    alignedClipCacheRef.current.forEach((clip) => URL.revokeObjectURL(clip.url));
+    alignedClipCacheRef.current.clear();
+  }, []);
+
+  const closeRecordAudioContext = useCallback(() => {
+    recordAudioDestRef.current = null;
+    if (recordAudioCtxRef.current) {
+      void recordAudioCtxRef.current.close().catch(() => {});
+      recordAudioCtxRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
     return () => {
       stopAudioPlayback();
       clearCachedAudio();
+      closeRecordAudioContext();
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         recorderRef.current.stop();
       }
     };
-  }, [stopAudioPlayback, clearCachedAudio]);
+  }, [stopAudioPlayback, clearCachedAudio, closeRecordAudioContext]);
 
-  // Smoothly frame active step band inside canvas viewport
-  const focusStepCamera = useCallback(
-    (idx: number) => {
-      const wrap = containerRef.current;
-      const cw = wrap ? wrap.clientWidth : 900;
-      const fittedZoom = Math.min(1, Math.max(0.55, (cw - 48) / (BOARD_CONTENT_WIDTH + 40)));
-      setZoom(fittedZoom);
-      setPan({
-        x: Math.max(12, (cw - BOARD_CONTENT_WIDTH * fittedZoom) / 2),
-        y: 16 - idx * STEP_BAND_HEIGHT * fittedZoom,
-      });
-    },
-    []
-  );
+  /** Centers single 16:9 Studio slide cleanly inside the canvas container. */
+  const focusStepCamera = useCallback(() => {
+    const wrap = containerRef.current;
+    const cw = wrap ? wrap.clientWidth : 960;
+    const ch = wrap ? wrap.clientHeight : 600;
+    const fitW = (cw - 32) / STUDIO_SLIDE_WIDTH;
+    const fitH = (ch - 28) / STUDIO_SLIDE_HEIGHT;
+    const fittedZoom = Math.min(1.05, Math.max(0.42, Math.min(fitW, fitH)));
+    setZoom(fittedZoom);
+    setPan({
+      x: Math.max(8, (cw - STUDIO_SLIDE_WIDTH * fittedZoom) / 2),
+      y: Math.max(4, (ch - STUDIO_SLIDE_HEIGHT * fittedZoom) / 2 - 8),
+    });
+  }, []);
 
-  // Redraw canvas cleanly on any visual update
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -154,36 +200,55 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
       steps,
       activeStepIndex: activeStepIdx,
       stepProgress,
+      currentMs: currentAudioMs,
+      wordTimings: activeWordTimings,
+      studioFrame: true,
       userStrokes,
       activeUserStroke: activeStroke,
       pan,
       zoom,
       isNightMode,
     });
-  }, [steps, activeStepIdx, stepProgress, userStrokes, activeStroke, pan, zoom, isNightMode]);
+  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, userStrokes, activeStroke, pan, zoom, isNightMode]);
 
   useEffect(() => {
-    const onResize = () => focusStepCamera(activeStepIdx);
+    const onResize = () => focusStepCamera();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [activeStepIdx, focusStepCamera]);
+  }, [focusStepCamera]);
 
-  const fetchStepAudioUrl = useCallback(
-    async (idx: number, narration: string): Promise<string | null> => {
-      const existing = audioUrlCacheRef.current.get(idx);
-      if (existing) return existing;
-      const blob = await api.synthesizeTeachingVoice({ text: narration });
-      if (!blob || blob.size < 128) {
-        return null;
-      }
-      const url = URL.createObjectURL(blob);
-      audioUrlCacheRef.current.set(idx, url);
-      return url;
-    },
-    []
-  );
+  /** Fetches on-demand HD audio + word alignment ONLY for the active slide (zero speculative prefetch). */
+  const fetchStepAlignedClip = useCallback(async (idx: number, narration: string): Promise<CachedAlignedClip | null> => {
+    const memHit = alignedClipCacheRef.current.get(idx);
+    if (memHit) return { ...memHit, cached: true };
 
-  // Synced Playback Engine: Audio + Progressive Chalk Ink Animation + Next-Step Prefetch
+    const aligned = await api.synthesizeAlignedTeachingVoice({ text: narration });
+    if (aligned && aligned.audioBase64) {
+      const clip: CachedAlignedClip = {
+        url: decodeBase64ToObjectUrl(aligned.audioBase64, aligned.mimeType || 'audio/mpeg'),
+        words: aligned.words || [],
+        durationMs: aligned.durationMs || 35000,
+        cached: Boolean(aligned.cached),
+      };
+      alignedClipCacheRef.current.set(idx, clip);
+      return clip;
+    }
+
+    // Compatibility fallback if legacy /voice returns raw MP3 without JSON alignment
+    const blob = await api.synthesizeTeachingVoice({ text: narration });
+    if (blob && blob.size >= 128) {
+      const clip: CachedAlignedClip = {
+        url: URL.createObjectURL(blob),
+        words: [],
+        durationMs: 35000,
+        cached: false,
+      };
+      alignedClipCacheRef.current.set(idx, clip);
+      return clip;
+    }
+    return null;
+  }, []);
+
   useEffect(() => {
     if (!isPlaying || steps.length === 0) {
       stopAudioPlayback();
@@ -192,11 +257,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
 
     let cancelled = false;
     const current = steps[activeStepIdx];
-    if (!current) {
-      return;
-    }
-
-    focusStepCamera(activeStepIdx);
+    if (!current) return;
 
     const advanceToNext = () => {
       if (cancelled) return;
@@ -208,11 +269,13 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
       }
     };
 
-    const runSilentOrFallbackTimer = (durationMs: number, usingSpeech: boolean) => {
+    const runTimedAnimation = (durationMs: number, usingSpeech: boolean) => {
       const startTs = performance.now();
       const tick = (now: number) => {
         if (cancelled) return;
-        const p = Math.max(0.02, Math.min(1, (now - startTs) / durationMs));
+        const elapsed = now - startTs;
+        const p = Math.max(0.02, Math.min(1, elapsed / durationMs));
+        setCurrentAudioMs(elapsed);
         setStepProgress(p);
         if (p < 1) {
           rafRef.current = requestAnimationFrame(tick);
@@ -224,64 +287,83 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
     };
 
     const startStepPlayback = async () => {
+      focusStepCamera();
       setStepProgress(0.02);
-      const baseMs = Math.max(8000, (current.durationSec || 35) * 1000) / speed;
-
-      // Prefetch next step's voiceover in background when ElevenLabs is enabled
-      if (voiceEnabled && activeStepIdx + 1 < steps.length) {
-        const nextNarr = steps[activeStepIdx + 1]?.narration;
-        if (nextNarr) void fetchStepAudioUrl(activeStepIdx + 1, nextNarr);
-      }
+      setCurrentAudioMs(0);
+      setActiveWordTimings([]);
+      setClipCached(false);
+      const baseMs = Math.max(7500, (current.durationSec || 35) * 1000) / speed;
 
       if (!voiceEnabled || !current.narration) {
         setVoiceEngineLabel('Silent');
-        runSilentOrFallbackTimer(baseMs, false);
+        runTimedAnimation(baseMs, false);
         return;
       }
 
-      const audioUrl = await fetchStepAudioUrl(activeStepIdx, current.narration);
-      if (cancelled) return;
+      if (hdVoiceEnabled) {
+        const clip = await fetchStepAlignedClip(activeStepIdx, current.narration);
+        if (cancelled) return;
 
-      if (audioUrl) {
-        setVoiceEngineLabel('ElevenLabs');
-        const audio = new Audio(audioUrl);
-        audio.playbackRate = speed;
-        audioRef.current = audio;
+        if (clip) {
+          setVoiceEngineLabel('ElevenLabs HD');
+          setClipCached(clip.cached);
+          setActiveWordTimings(clip.words);
 
-        const tickAudio = () => {
-          if (cancelled) return;
-          const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (current.durationSec || 35);
-          const ratio = Math.min(1, audio.currentTime / Math.max(1, total * 0.92));
-          setStepProgress(Math.max(0.03, ratio));
-          if (!audio.paused && !audio.ended) {
-            rafRef.current = requestAnimationFrame(tickAudio);
+          const audio = new Audio(clip.url);
+          audio.playbackRate = speed;
+          audioRef.current = audio;
+
+          // Route audio through recording destination node when WebM recording is active
+          if (recordAudioCtxRef.current && recordAudioDestRef.current && !routedAudioElsRef.current.has(audio)) {
+            try {
+              if (recordAudioCtxRef.current.state === 'suspended') {
+                await recordAudioCtxRef.current.resume();
+              }
+              routedAudioElsRef.current.add(audio);
+              const src = recordAudioCtxRef.current.createMediaElementSource(audio);
+              src.connect(recordAudioDestRef.current);
+              src.connect(recordAudioCtxRef.current.destination);
+            } catch {
+              // Fallback safely if browser blocks Web Audio routing
+            }
           }
-        };
 
-        audio.onended = advanceToNext;
-        audio.onerror = () => advanceToNext();
-        try {
-          await audio.play();
-          rafRef.current = requestAnimationFrame(tickAudio);
-        } catch {
-          runSilentOrFallbackTimer(baseMs, false);
+          const tickAudio = () => {
+            if (cancelled) return;
+            const ms = audio.currentTime * 1000;
+            const totalMs = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration * 1000 : clip.durationMs;
+            setCurrentAudioMs(ms);
+            setStepProgress(Math.max(0.02, Math.min(1, ms / Math.max(1000, totalMs * 0.94))));
+            if (!audio.paused && !audio.ended) {
+              rafRef.current = requestAnimationFrame(tickAudio);
+            }
+          };
+
+          audio.onended = advanceToNext;
+          audio.onerror = () => advanceToNext();
+          try {
+            await audio.play();
+            rafRef.current = requestAnimationFrame(tickAudio);
+            return;
+          } catch {
+            // Fall through cleanly to free browser speech if autoplay blocked
+          }
         }
-        return;
       }
 
-      // Seamless Web Speech fallback when ElevenLabs key/quota is unavailable
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         setVoiceEngineLabel('Browser Speech');
         const utt = new SpeechSynthesisUtterance(current.narration);
         utt.rate = speed;
         utt.onend = advanceToNext;
         utt.onerror = advanceToNext;
+        utteranceRef.current = utt;
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(utt);
-        runSilentOrFallbackTimer(baseMs, true);
+        runTimedAnimation(baseMs, true);
       } else {
         setVoiceEngineLabel('Silent');
-        runSilentOrFallbackTimer(baseMs, false);
+        runTimedAnimation(baseMs, false);
       }
     };
 
@@ -291,7 +373,17 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
       cancelled = true;
       stopAudioPlayback();
     };
-  }, [isPlaying, activeStepIdx, steps, speed, voiceEnabled, fetchStepAudioUrl, focusStepCamera, stopAudioPlayback]);
+  }, [
+    isPlaying,
+    activeStepIdx,
+    steps,
+    speed,
+    voiceEnabled,
+    hdVoiceEnabled,
+    fetchStepAlignedClip,
+    focusStepCamera,
+    stopAudioPlayback,
+  ]);
 
   const handleGenerateLesson = async () => {
     const bodyText = extractedText?.trim() || `Explain key concepts from ${documentTitle}`;
@@ -310,14 +402,16 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
 
     setIsGenerating(false);
     if (!res || !res.steps || res.steps.length === 0) {
-      setErrorMsg('Could not generate teaching board lesson cleanly. Please try again.');
+      setErrorMsg('Could not generate studio lesson cleanly. Please try again.');
       return;
     }
 
     setLesson(res);
     setActiveStepIdx(0);
+    setStepProgress(0.02);
+    setActiveWordTimings([]);
     setUserStrokes([]);
-    focusStepCamera(0);
+    focusStepCamera();
     setIsPlaying(true);
   };
 
@@ -383,8 +477,32 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
     }
 
     recordedChunksRef.current = [];
-    const stream = canvas.captureStream(30);
-    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const videoStream = canvas.captureStream(30);
+    const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+
+    if (typeof AudioContext !== 'undefined') {
+      try {
+        const audioCtx = new AudioContext();
+        const dest = audioCtx.createMediaStreamDestination();
+        recordAudioCtxRef.current = audioCtx;
+        recordAudioDestRef.current = dest;
+        if (audioRef.current && !routedAudioElsRef.current.has(audioRef.current)) {
+          routedAudioElsRef.current.add(audioRef.current);
+          const src = audioCtx.createMediaElementSource(audioRef.current);
+          src.connect(dest);
+          src.connect(audioCtx.destination);
+        }
+        tracks.push(...dest.stream.getAudioTracks());
+      } catch {
+        // Proceed with video-only track if Web Audio initialization is restricted
+      }
+    }
+
+    const combinedStream = new MediaStream(tracks);
+    const preferredMime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+      ? 'video/webm;codecs=vp9,opus'
+      : 'video/webm';
+    const recorder = new MediaRecorder(combinedStream, { mimeType: preferredMime });
     recorder.ondataavailable = (ev) => {
       if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
     };
@@ -393,34 +511,58 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
       const url = URL.createObjectURL(videoBlob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${(documentTitle || 'lesson').replace(/[^a-zA-Z0-9_-]/g, '_')}_whiteboard.webm`;
+      a.download = `${(documentTitle || 'lesson').replace(/[^a-zA-Z0-9_-]/g, '_')}_studio.webm`;
       a.click();
       URL.revokeObjectURL(url);
+      closeRecordAudioContext();
     };
     recorder.start(500);
     recorderRef.current = recorder;
     setIsRecording(true);
   };
 
+  const selectStep = (idx: number) => {
+    stopAudioPlayback();
+    setActiveStepIdx(idx);
+    setStepProgress(1);
+    setCurrentAudioMs(undefined);
+    focusStepCamera();
+  };
+
+  const subtitleWindow = useMemo(() => {
+    if (!activeStep) return { words: [] as string[], activeOffset: -1, startIdx: 0 };
+    const snap = computeActiveWordState(activeStep, stepProgress, currentAudioMs, activeWordTimings);
+    if (snap.tokens.length === 0) return { words: [] as string[], activeOffset: -1, startIdx: 0 };
+    const idx = Math.max(0, snap.activeWordIndex);
+    const startIdx = Math.max(0, idx - 6);
+    const endIdx = Math.min(snap.tokens.length, idx + 10);
+    return {
+      words: snap.tokens.slice(startIdx, endIdx),
+      activeOffset: idx - startIdx,
+      startIdx,
+    };
+  }, [activeStep, stepProgress, currentAudioMs, activeWordTimings]);
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: '#0B1120', color: '#F8FAFC' }} data-document-id={documentId}>
-      {/* Top Studio Generator & Annotation Bar */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 14px', backgroundColor: '#111827', borderBottom: '1px solid #1F2937' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: '#060B16', color: '#F8FAFC' }} data-document-id={documentId}>
+      {/* Top Studio Controls Bar */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 14px', backgroundColor: '#0F172A', borderBottom: '1px solid #1E293B' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: '280px' }}>
           <input
             type="text"
             value={topicFocus}
             onChange={(e) => setTopicFocus(e.target.value)}
             placeholder="Topic / chapter focus (optional)..."
-            style={{ flex: 1, maxWidth: '280px', backgroundColor: '#1E293B', border: '1px solid #334155', borderRadius: '5px', padding: '5px 10px', fontSize: '12px', color: '#F8FAFC', outline: 'none' }}
+            style={{ flex: 1, maxWidth: '260px', backgroundColor: '#1E293B', border: '1px solid #334155', borderRadius: '6px', padding: '5px 10px', fontSize: '12px', color: '#F8FAFC', outline: 'none' }}
           />
           <select
             value={targetMinutes}
             onChange={(e) => setTargetMinutes(Number(e.target.value))}
             aria-label="Lesson duration"
-            style={{ backgroundColor: '#1E293B', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '12px', color: '#E2E8F0' }}
+            style={{ backgroundColor: '#1E293B', border: '1px solid #334155', borderRadius: '6px', padding: '5px 8px', fontSize: '12px', color: '#E2E8F0' }}
           >
             <option value={4}>4 min</option>
+            <option value={5}>5 min</option>
             <option value={6}>6 min</option>
             <option value={8}>8 min</option>
           </select>
@@ -428,15 +570,15 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
             type="button"
             onClick={() => void handleGenerateLesson()}
             disabled={isGenerating}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '5px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: isGenerating ? 'wait' : 'pointer', opacity: isGenerating ? 0.75 : 1 }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: isGenerating ? 'wait' : 'pointer', opacity: isGenerating ? 0.75 : 1 }}
           >
             {isGenerating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-            <span>{isGenerating ? 'Synthesizing...' : lesson ? 'Regenerate Lesson' : 'Generate AI Lesson'}</span>
+            <span>{isGenerating ? 'Directing Studio...' : lesson ? 'Regenerate Lesson' : 'Generate Studio Lesson'}</span>
           </button>
         </div>
 
-        {/* Drawing & Export Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+        {/* Drawing & Studio Tools */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
           {(
             [
               ['pan', Hand, 'Pan Canvas'],
@@ -470,8 +612,8 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
               onClick={() => setPenColorIdx(i)}
               title="Pen color"
               style={{
-                width: '16px',
-                height: '16px',
+                width: '15px',
+                height: '15px',
                 borderRadius: '50%',
                 backgroundColor: hex,
                 border: penColorIdx === i ? '2px solid #FFFFFF' : '1px solid #475569',
@@ -481,29 +623,32 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
             />
           ))}
 
-          <button type="button" onClick={() => setUserStrokes([])} title="Clear annotations" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', cursor: 'pointer', marginLeft: '4px' }}>
+          <button type="button" onClick={() => setUserStrokes([])} title="Clear annotations" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer', marginLeft: '4px' }}>
             <Trash2 size={13} />
           </button>
-          <button type="button" onClick={() => setZoom((z) => Math.min(2, z + 0.12))} title="Zoom In" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => setZoom((z) => Math.min(2, z + 0.1))} title="Zoom In" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             <ZoomIn size={13} />
           </button>
-          <button type="button" onClick={() => setZoom((z) => Math.max(0.4, z - 0.12))} title="Zoom Out" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => setZoom((z) => Math.max(0.4, z - 0.1))} title="Zoom Out" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             <ZoomOut size={13} />
           </button>
-          <button type="button" onClick={() => focusStepCamera(activeStepIdx)} title="Recenter Step" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', cursor: 'pointer' }}>
+          <button type="button" onClick={focusStepCamera} title="Recenter Studio Frame" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             <RotateCcw size={13} />
           </button>
-          <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Chalkboard Theme" style={{ backgroundColor: '#1E293B', color: '#FBBF24', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => setSubtitlesVisible((s) => !s)} title="Toggle Word-Synced Subtitles" style={{ backgroundColor: subtitlesVisible ? '#1E3A8A' : '#1E293B', color: subtitlesVisible ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+            <Captions size={13} />
+          </button>
+          <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Studio Theme" style={{ backgroundColor: '#1E293B', color: '#FBBF24', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             {isNightMode ? <Sun size={13} /> : <Moon size={13} />}
           </button>
           <button
             type="button"
             onClick={handleToggleRecording}
-            title={isRecording ? 'Stop & save WebM video' : 'Record whiteboard canvas to WebM'}
+            title={isRecording ? 'Stop & save WebM studio video (with narration audio)' : 'Record Studio Canvas + Narration Audio to WebM'}
             style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: isRecording ? '#DC2626' : '#1E293B', color: '#FFFFFF', border: '1px solid #334155', borderRadius: '5px', padding: '5px 9px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
           >
             {isRecording ? <Square size={12} /> : <Video size={13} />}
-            <span>{isRecording ? 'Stop' : 'Record'}</span>
+            <span>{isRecording ? 'Stop Rec' : 'Export WebM'}</span>
           </button>
         </div>
       </div>
@@ -514,45 +659,104 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
         </div>
       )}
 
-      {/* Workspace Split: Animated Whiteboard Canvas + Step Outline / Subtitles */}
+      {/* Main Studio Stage + Synced Scene Script */}
       <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
         <div ref={containerRef} style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
           {!lesson ? (
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', padding: '24px', textAlign: 'center', background: 'radial-gradient(circle at top, #1E293B 0%, #0B1120 75%)' }}>
-              <Sparkles size={36} color="#60A5FA" />
-              <div style={{ fontSize: '18px', fontWeight: 700, color: '#F8FAFC' }}>AI Chalkboard Video Studio (Prototype)</div>
-              <div style={{ fontSize: '13px', color: '#94A3B8', maxWidth: '480px', lineHeight: 1.55 }}>
-                Turns <strong>{documentTitle}</strong> into a narrated multi-step whiteboard lesson — drawing boxes, arrows, flow, and code live while speaking. Problem Description whiteboard stays completely unchanged.
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', padding: '24px', textAlign: 'center', background: 'radial-gradient(circle at top, #172554 0%, #060B16 72%)' }}>
+              <Sparkles size={38} color="#60A5FA" />
+              <div style={{ fontSize: '19px', fontWeight: 700, color: '#F8FAFC' }}>Intuition-First Studio Lesson</div>
+              <div style={{ fontSize: '13px', color: '#94A3B8', maxWidth: '510px', lineHeight: 1.55 }}>
+                Turns <strong>{documentTitle}</strong> into a DeepLearning.AI-style slide studio: worked trace arrays, code spotlights, animated pen gestures, and word-synced laser pointer. Uses free browser voice by default; opt into ElevenLabs HD anytime.
               </div>
               <button
                 type="button"
                 onClick={() => void handleGenerateLesson()}
                 disabled={isGenerating}
-                style={{ marginTop: '4px', display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '6px', padding: '10px 18px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+                style={{ marginTop: '6px', display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '7px', padding: '10px 20px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
               >
                 {isGenerating ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
-                <span>{isGenerating ? 'Preparing Chalkboard...' : 'Generate & Play Lesson'}</span>
+                <span>{isGenerating ? 'Crafting Intuition & Slides...' : 'Generate & Play Studio Lesson'}</span>
               </button>
             </div>
           ) : (
-            <canvas
-              ref={canvasRef}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              style={{ width: '100%', height: '100%', display: 'block', cursor: tool === 'pan' ? 'grab' : 'crosshair', touchAction: 'none' }}
-            />
+            <>
+              <canvas
+                ref={canvasRef}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                style={{ width: '100%', height: '100%', display: 'block', cursor: tool === 'pan' ? 'grab' : 'crosshair', touchAction: 'none' }}
+              />
+
+              {/* Floating Live Word-Synced Subtitle Pill */}
+              {subtitlesVisible && subtitleWindow.words.length > 0 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    bottom: '16px',
+                    transform: 'translateX(-50%)',
+                    maxWidth: '86%',
+                    padding: '8px 16px',
+                    borderRadius: '10px',
+                    backgroundColor: 'rgba(6, 11, 22, 0.86)',
+                    border: '1px solid rgba(96, 165, 250, 0.35)',
+                    backdropFilter: 'blur(6px)',
+                    textAlign: 'center',
+                    fontSize: '14px',
+                    lineHeight: 1.45,
+                    pointerEvents: 'none',
+                    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                  }}
+                >
+                  {subtitleWindow.words.map((word, wIdx) => {
+                    const isActiveWord = wIdx === subtitleWindow.activeOffset;
+                    const isCue = (activeStep?.cueWords || []).some(
+                      (c) => c.toLowerCase() === word.toLowerCase().replace(/[^a-z0-9]/g, '')
+                    );
+                    return (
+                      <span
+                        key={`${subtitleWindow.startIdx + wIdx}-${word}`}
+                        style={{
+                          marginRight: '5px',
+                          fontWeight: isActiveWord ? 700 : isCue ? 600 : 400,
+                          color: isActiveWord ? '#38BDF8' : isCue ? '#FBBF24' : '#E2E8F0',
+                          textDecoration: isActiveWord ? 'underline' : 'none',
+                        }}
+                      >
+                        {word}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
         </div>
 
-        {/* Right Side Outline & Voice Script */}
+        {/* Right Scene Script & Quota Telemetry Panel */}
         {lesson && (
-          <div style={{ width: '300px', backgroundColor: '#0F172A', borderLeft: '1px solid #1E293B', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <div style={{ padding: '10px 12px', borderBottom: '1px solid #1E293B', fontSize: '12px', fontWeight: 700, color: '#E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>{lesson.estimatedMinutes || 6} min • {lesson.sourceMode || 'AI'}</span>
-              <span style={{ fontSize: '11px', color: '#60A5FA', fontWeight: 600 }}>{voiceEngineLabel}</span>
+          <div style={{ width: '296px', backgroundColor: '#0B1222', borderLeft: '1px solid #1E293B', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ padding: '10px 12px', borderBottom: '1px solid #1E293B', fontSize: '11px', fontWeight: 700, color: '#E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+              <span>{lesson.estimatedMinutes || 5} min • {lesson.sourceMode || 'AI'}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {clipCached && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '99px', backgroundColor: 'rgba(22, 163, 74, 0.2)', color: '#4ADE80', fontSize: '10px' }}>
+                    <Database size={10} /> Cached
+                  </span>
+                )}
+                <span style={{ color: '#60A5FA' }}>{voiceEngineLabel}</span>
+              </div>
             </div>
+
+            {lesson.concreteExample && (
+              <div style={{ padding: '6px 12px', borderBottom: '1px solid #1E293B', fontSize: '11px', color: '#FDE68A', backgroundColor: 'rgba(245, 158, 11, 0.08)' }}>
+                Trace: <code style={{ fontFamily: 'monospace' }}>{lesson.concreteExample}</code>
+              </div>
+            )}
+
             <div style={{ flex: 1, overflowY: 'auto', padding: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {steps.map((s, idx) => {
                 const active = idx === activeStepIdx;
@@ -560,18 +764,13 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
                   <button
                     key={`${idx}-${s.heading}`}
                     type="button"
-                    onClick={() => {
-                      stopAudioPlayback();
-                      setActiveStepIdx(idx);
-                      setStepProgress(1);
-                      focusStepCamera(idx);
-                    }}
+                    onClick={() => selectStep(idx)}
                     style={{
                       textAlign: 'left',
                       padding: '9px 10px',
-                      borderRadius: '6px',
-                      backgroundColor: active ? 'rgba(37, 99, 235, 0.22)' : '#1E293B',
-                      border: active ? '1px solid #3B82F6' : '1px solid #334155',
+                      borderRadius: '7px',
+                      backgroundColor: active ? 'rgba(37, 99, 235, 0.2)' : '#111A2E',
+                      border: active ? '1px solid #3B82F6' : '1px solid #1E293B',
                       color: '#F8FAFC',
                       cursor: 'pointer',
                     }}
@@ -590,18 +789,14 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
         )}
       </div>
 
-      {/* Bottom Video Playback Controls */}
+      {/* Bottom Video Studio Transport Controls */}
       {lesson && activeStep && (
-        <div style={{ padding: '8px 14px', backgroundColor: '#111827', borderTop: '1px solid #1F2937', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+        <div style={{ padding: '8px 14px', backgroundColor: '#0F172A', borderTop: '1px solid #1E293B', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
               type="button"
               disabled={activeStepIdx === 0}
-              onClick={() => {
-                const prev = Math.max(0, activeStepIdx - 1);
-                setActiveStepIdx(prev);
-                focusStepCamera(prev);
-              }}
+              onClick={() => selectStep(Math.max(0, activeStepIdx - 1))}
               style={{ backgroundColor: '#1E293B', color: '#F8FAFC', border: '1px solid #334155', borderRadius: '5px', padding: '6px 8px', cursor: 'pointer', opacity: activeStepIdx === 0 ? 0.45 : 1 }}
             >
               <SkipBack size={14} />
@@ -617,11 +812,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
             <button
               type="button"
               disabled={activeStepIdx >= steps.length - 1}
-              onClick={() => {
-                const next = Math.min(steps.length - 1, activeStepIdx + 1);
-                setActiveStepIdx(next);
-                focusStepCamera(next);
-              }}
+              onClick={() => selectStep(Math.min(steps.length - 1, activeStepIdx + 1))}
               style={{ backgroundColor: '#1E293B', color: '#F8FAFC', border: '1px solid #334155', borderRadius: '5px', padding: '6px 8px', cursor: 'pointer', opacity: activeStepIdx >= steps.length - 1 ? 0.45 : 1 }}
             >
               <SkipForward size={14} />
@@ -630,7 +821,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
 
           <div style={{ flex: 1, minWidth: '180px' }}>
             <div style={{ fontSize: '11px', color: '#CBD5E1', marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              Step {activeStepIdx + 1}/{steps.length}: {activeStep.heading}
+              Scene {activeStepIdx + 1}/{steps.length}: {activeStep.heading}
             </div>
             <div style={{ height: '5px', backgroundColor: '#1E293B', borderRadius: '99px', overflow: 'hidden' }}>
               <div style={{ width: `${Math.round(stepProgress * 100)}%`, height: '100%', backgroundColor: '#3B82F6', transition: 'width 80ms linear' }} />
@@ -638,6 +829,27 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={() => setHdVoiceEnabled((h) => !h)}
+              title="Opt-in ElevenLabs HD studio narration + word timestamps (cached on disk). Browser voice stays free."
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                backgroundColor: hdVoiceEnabled ? 'rgba(37, 99, 235, 0.25)' : '#1E293B',
+                color: hdVoiceEnabled ? '#93C5FD' : '#94A3B8',
+                border: hdVoiceEnabled ? '1px solid #3B82F6' : '1px solid #334155',
+                borderRadius: '5px',
+                padding: '5px 10px',
+                fontSize: '11px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              <Radio size={12} />
+              <span>{hdVoiceEnabled ? 'HD Voice On' : 'HD Voice Off (Free)'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setVoiceEnabled((v) => !v)}
