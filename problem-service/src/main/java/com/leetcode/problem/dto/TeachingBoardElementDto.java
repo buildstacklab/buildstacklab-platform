@@ -205,18 +205,22 @@ public class TeachingBoardElementDto {
         this.targetId = targetId;
     }
 
+    @JsonProperty("xLabel")
     public String getXLabel() {
         return xLabel;
     }
 
+    @JsonProperty("xLabel")
     public void setXLabel(String xLabel) {
         this.xLabel = xLabel;
     }
 
+    @JsonProperty("yLabel")
     public String getYLabel() {
         return yLabel;
     }
 
+    @JsonProperty("yLabel")
     public void setYLabel(String yLabel) {
         this.yLabel = yLabel;
     }

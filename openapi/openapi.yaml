@@ -218,14 +218,14 @@ paths:
         schema:
           type: string
       responses:
-        "204":
-          description: No draft saved yet
         "200":
           description: Saved code draft found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CodeDraftDto"
+        "204":
+          description: No draft saved yet
     put:
       tags:
       - problem-controller
@@ -357,14 +357,14 @@ paths:
         schema:
           type: string
       responses:
-        "204":
-          description: No document whiteboard saved yet
         "200":
           description: Saved document whiteboard found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemWhiteboardDto"
+        "204":
+          description: No document whiteboard saved yet
     put:
       tags:
       - course-controller
@@ -413,6 +413,9 @@ paths:
               $ref: "#/components/schemas/TeachingVoiceRequest"
         required: true
       responses:
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
         "200":
           description: Synthesized MP3 audio narration clip
           content:
@@ -420,9 +423,6 @@ paths:
               schema:
                 type: string
                 format: binary
-        "204":
-          description: Voice provider unconfigured or unavailable; client should use
-            browser speech synthesis
   /api/teaching-board/voice-aligned:
     post:
       tags:
@@ -435,6 +435,9 @@ paths:
               $ref: "#/components/schemas/TeachingVoiceRequest"
         required: true
       responses:
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
         "200":
           description: Synthesized MP3 audio clip (base64) with word-level alignment
             timestamps
@@ -442,9 +445,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeachingVoiceAlignedDto"
-        "204":
-          description: Voice provider unconfigured or unavailable; client should use
-            browser speech synthesis
   /api/teaching-board/lesson:
     post:
       tags:
@@ -1729,10 +1729,10 @@ components:
       properties:
         type:
           type: string
-          description: "Primitive kind: heading | bullet | box | arrow | code | highlight\
-            \ | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline\
-            \ | callout"
-          example: worked_array
+          description: "Primitive kind: heading | handwrite | plot | network_graph\
+            \ | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle |\
+            \ pen_underline | callout | box | arrow | code | highlight | bullet"
+          example: handwrite
         text:
           type: string
           description: "Primary label, sentence, or code snippet"
@@ -1778,8 +1778,8 @@ components:
             element
         gesture:
           type: string
-          description: "Studio tablet animation gesture: reveal | circle | underline\
-            \ | spotlight | trace"
+          description: "Studio tablet animation gesture: reveal | write | sketch |\
+            \ circle | underline | spotlight | trace"
         activeIndices:
           type: array
           description: Active 0-based indices for worked_array cells or code_spotlight
@@ -1789,6 +1789,30 @@ components:
             description: Active 0-based indices for worked_array cells or code_spotlight
               lines
             format: int32
+        id:
+          type: string
+          description: "Semantic element identifier for relational snapping (e.g.\
+            \ relu_plot, eq_cost)"
+        targetId:
+          type: string
+          description: "Target element id to snap circles, underlines, braces, or\
+            \ arrows onto measured bounds"
+        curve:
+          type: string
+          description: "Mathematical curve shape for plot elements: linear | relu\
+            \ | sigmoid | quadratic | logarithmic"
+        layers:
+          type: array
+          description: Comma-separated node labels per layer for network_graph elements
+          items:
+            type: string
+            description: Comma-separated node labels per layer for network_graph elements
+        xLabel:
+          type: string
+          description: Horizontal axis label for plot elements
+        yLabel:
+          type: string
+          description: Vertical axis label for plot elements
       description: Single progressive drawing primitive rendered onto the teaching
         whiteboard canvas
     TeachingBoardLessonDto:
@@ -1830,6 +1854,10 @@ components:
         takeaway:
           type: string
         workedExample:
+          type: string
+        keepPrevious:
+          type: boolean
+        sceneGroup:
           type: string
         cueWords:
           type: array

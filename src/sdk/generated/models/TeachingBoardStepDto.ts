@@ -65,6 +65,18 @@ export interface TeachingBoardStepDto {
     workedExample?: string;
     /**
      * 
+     * @type {boolean}
+     * @memberof TeachingBoardStepDto
+     */
+    keepPrevious?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeachingBoardStepDto
+     */
+    sceneGroup?: string;
+    /**
+     * 
      * @type {Array<string>}
      * @memberof TeachingBoardStepDto
      */
@@ -100,6 +112,8 @@ export function TeachingBoardStepDtoFromJSONTyped(json: any, ignoreDiscriminator
         'durationSec': json['durationSec'] == null ? undefined : json['durationSec'],
         'takeaway': json['takeaway'] == null ? undefined : json['takeaway'],
         'workedExample': json['workedExample'] == null ? undefined : json['workedExample'],
+        'keepPrevious': json['keepPrevious'] == null ? undefined : json['keepPrevious'],
+        'sceneGroup': json['sceneGroup'] == null ? undefined : json['sceneGroup'],
         'cueWords': json['cueWords'] == null ? undefined : json['cueWords'],
         'elements': json['elements'] == null ? undefined : ((json['elements'] as Array<any>).map(TeachingBoardElementDtoFromJSON)),
     };
@@ -122,6 +136,8 @@ export function TeachingBoardStepDtoToJSONTyped(value?: TeachingBoardStepDto | n
         'durationSec': value['durationSec'],
         'takeaway': value['takeaway'],
         'workedExample': value['workedExample'],
+        'keepPrevious': value['keepPrevious'],
+        'sceneGroup': value['sceneGroup'],
         'cueWords': value['cueWords'],
         'elements': value['elements'] == null ? undefined : ((value['elements'] as Array<any>).map(TeachingBoardElementDtoToJSON)),
     };

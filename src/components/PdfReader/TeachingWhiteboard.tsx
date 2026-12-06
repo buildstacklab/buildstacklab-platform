@@ -23,6 +23,7 @@ import {
   Captions,
   Database,
   Radio,
+  PanelRight,
 } from 'lucide-react';
 import api, {
   TeachingBoardLessonDto,
@@ -89,11 +90,12 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [hdVoiceEnabled, setHdVoiceEnabled] = useState(false);
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
+  const [outlineOpen, setOutlineOpen] = useState(true);
   const [voiceEngineLabel, setVoiceEngineLabel] = useState<'Browser Speech' | 'ElevenLabs HD' | 'Silent'>('Browser Speech');
-  const [isNightMode, setIsNightMode] = useState(true);
+  const [isNightMode, setIsNightMode] = useState(false);
 
   const [tool, setTool] = useState<TeachingTool>('pan');
-  const [penColorIdx, setPenColorIdx] = useState(3);
+  const [penColorIdx, setPenColorIdx] = useState(1);
   const [userStrokes, setUserStrokes] = useState<TeachingStroke[]>([]);
   const [activeStroke, setActiveStroke] = useState<TeachingStroke | null>(null);
   const [pan, setPan] = useState({ x: 24, y: 12 });
@@ -216,6 +218,11 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [focusStepCamera]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(focusStepCamera, 30);
+    return () => window.clearTimeout(timer);
+  }, [outlineOpen, focusStepCamera]);
 
   /** Fetches on-demand HD audio + word alignment ONLY for the active slide (zero speculative prefetch). */
   const fetchStepAlignedClip = useCallback(async (idx: number, narration: string): Promise<CachedAlignedClip | null> => {
@@ -638,7 +645,10 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
           <button type="button" onClick={() => setSubtitlesVisible((s) => !s)} title="Toggle Word-Synced Subtitles" style={{ backgroundColor: subtitlesVisible ? '#1E3A8A' : '#1E293B', color: subtitlesVisible ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             <Captions size={13} />
           </button>
-          <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Studio Theme" style={{ backgroundColor: '#1E293B', color: '#FBBF24', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => setOutlineOpen((o) => !o)} title="Toggle Lesson Script Drawer" style={{ backgroundColor: outlineOpen ? '#1E3A8A' : '#1E293B', color: outlineOpen ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+            <PanelRight size={13} />
+          </button>
+          <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Paper Ink / Chalkboard" style={{ backgroundColor: '#1E293B', color: '#FBBF24', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             {isNightMode ? <Sun size={13} /> : <Moon size={13} />}
           </button>
           <button
@@ -663,11 +673,11 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
       <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
         <div ref={containerRef} style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
           {!lesson ? (
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', padding: '24px', textAlign: 'center', background: 'radial-gradient(circle at top, #172554 0%, #060B16 72%)' }}>
-              <Sparkles size={38} color="#60A5FA" />
-              <div style={{ fontSize: '19px', fontWeight: 700, color: '#F8FAFC' }}>Intuition-First Studio Lesson</div>
-              <div style={{ fontSize: '13px', color: '#94A3B8', maxWidth: '510px', lineHeight: 1.55 }}>
-                Turns <strong>{documentTitle}</strong> into a DeepLearning.AI-style slide studio: worked trace arrays, code spotlights, animated pen gestures, and word-synced laser pointer. Uses free browser voice by default; opt into ElevenLabs HD anytime.
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', padding: '24px', textAlign: 'center', background: isNightMode ? 'radial-gradient(circle at top, #172554 0%, #060B16 72%)' : 'radial-gradient(circle at top, #FFFFFF 0%, #EEF2F6 80%)' }}>
+              <Sparkles size={38} color={isNightMode ? '#60A5FA' : '#2563EB'} />
+              <div style={{ fontSize: '19px', fontWeight: 700, color: isNightMode ? '#F8FAFC' : '#0F172A' }}>Intuition-First Tablet Whiteboard</div>
+              <div style={{ fontSize: '13px', color: isNightMode ? '#94A3B8' : '#475569', maxWidth: '520px', lineHeight: 1.55 }}>
+                Turns <strong>{documentTitle}</strong> into an interactive Andrew Ng-style lesson: single-stroke human writing, live plots, node networks, and word-synced ink gestures on open paper. Free browser speech by default; opt into ElevenLabs HD anytime.
               </div>
               <button
                 type="button"
@@ -676,7 +686,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
                 style={{ marginTop: '6px', display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '7px', padding: '10px 20px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
               >
                 {isGenerating ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
-                <span>{isGenerating ? 'Crafting Intuition & Slides...' : 'Generate & Play Studio Lesson'}</span>
+                <span>{isGenerating ? 'Directing Ink & Script...' : 'Generate & Play Lesson'}</span>
               </button>
             </div>
           ) : (
@@ -696,19 +706,19 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
                   style={{
                     position: 'absolute',
                     left: '50%',
-                    bottom: '16px',
+                    bottom: '14px',
                     transform: 'translateX(-50%)',
-                    maxWidth: '86%',
-                    padding: '8px 16px',
+                    maxWidth: '84%',
+                    padding: '7px 15px',
                     borderRadius: '10px',
-                    backgroundColor: 'rgba(6, 11, 22, 0.86)',
-                    border: '1px solid rgba(96, 165, 250, 0.35)',
+                    backgroundColor: isNightMode ? 'rgba(6, 11, 22, 0.86)' : 'rgba(255, 255, 255, 0.94)',
+                    border: isNightMode ? '1px solid rgba(96, 165, 250, 0.35)' : '1px solid rgba(148, 163, 184, 0.45)',
                     backdropFilter: 'blur(6px)',
                     textAlign: 'center',
                     fontSize: '14px',
                     lineHeight: 1.45,
                     pointerEvents: 'none',
-                    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                    boxShadow: isNightMode ? '0 8px 24px rgba(0, 0, 0, 0.45)' : '0 6px 20px rgba(15, 23, 42, 0.12)',
                   }}
                 >
                   {subtitleWindow.words.map((word, wIdx) => {
@@ -722,7 +732,11 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
                         style={{
                           marginRight: '5px',
                           fontWeight: isActiveWord ? 700 : isCue ? 600 : 400,
-                          color: isActiveWord ? '#38BDF8' : isCue ? '#FBBF24' : '#E2E8F0',
+                          color: isActiveWord
+                            ? (isNightMode ? '#38BDF8' : '#1D4ED8')
+                            : isCue
+                              ? (isNightMode ? '#FBBF24' : '#B45309')
+                              : (isNightMode ? '#E2E8F0' : '#1E293B'),
                           textDecoration: isActiveWord ? 'underline' : 'none',
                         }}
                       >
@@ -737,7 +751,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
         </div>
 
         {/* Right Scene Script & Quota Telemetry Panel */}
-        {lesson && (
+        {lesson && outlineOpen && (
           <div style={{ width: '296px', backgroundColor: '#0B1222', borderLeft: '1px solid #1E293B', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ padding: '10px 12px', borderBottom: '1px solid #1E293B', fontSize: '11px', fontWeight: 700, color: '#E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
               <span>{lesson.estimatedMinutes || 5} min • {lesson.sourceMode || 'AI'}</span>

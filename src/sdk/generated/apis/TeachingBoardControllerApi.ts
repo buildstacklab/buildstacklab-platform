@@ -178,10 +178,10 @@ export class TeachingBoardControllerApi extends runtime.BaseAPI implements Teach
     async synthesizeAlignedTeachingVoice(requestParameters: SynthesizeAlignedTeachingVoiceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingVoiceAlignedDto | null | undefined > {
         const response = await this.synthesizeAlignedTeachingVoiceRaw(requestParameters, initOverrides);
         switch (response.raw.status) {
-            case 200:
-                return await response.value();
             case 204:
                 return null;
+            case 200:
+                return await response.value();
             default:
                 return await response.value();
         }
@@ -227,10 +227,10 @@ export class TeachingBoardControllerApi extends runtime.BaseAPI implements Teach
     async synthesizeTeachingVoice(requestParameters: SynthesizeTeachingVoiceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Blob | null | undefined > {
         const response = await this.synthesizeTeachingVoiceRaw(requestParameters, initOverrides);
         switch (response.raw.status) {
-            case 200:
-                return await response.value();
             case 204:
                 return null;
+            case 200:
+                return await response.value();
             default:
                 return await response.value();
         }

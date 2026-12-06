@@ -812,10 +812,10 @@ export class CourseControllerApi extends runtime.BaseAPI implements CourseContro
     async getDocumentWhiteboard(requestParameters: GetDocumentWhiteboardRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProblemWhiteboardDto | null | undefined > {
         const response = await this.getDocumentWhiteboardRaw(requestParameters, initOverrides);
         switch (response.raw.status) {
-            case 204:
-                return null;
             case 200:
                 return await response.value();
+            case 204:
+                return null;
             default:
                 return await response.value();
         }

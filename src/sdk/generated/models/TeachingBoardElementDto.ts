@@ -20,7 +20,7 @@ import { mapValues } from '../runtime';
  */
 export interface TeachingBoardElementDto {
     /**
-     * Primitive kind: heading | bullet | box | arrow | code | highlight | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout
+     * Primitive kind: heading | handwrite | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout | box | arrow | code | highlight | bullet
      * @type {string}
      * @memberof TeachingBoardElementDto
      */
@@ -86,7 +86,7 @@ export interface TeachingBoardElementDto {
      */
     triggerWord?: string;
     /**
-     * Studio tablet animation gesture: reveal | circle | underline | spotlight | trace
+     * Studio tablet animation gesture: reveal | write | sketch | circle | underline | spotlight | trace
      * @type {string}
      * @memberof TeachingBoardElementDto
      */
@@ -97,6 +97,42 @@ export interface TeachingBoardElementDto {
      * @memberof TeachingBoardElementDto
      */
     activeIndices?: Array<number>;
+    /**
+     * Semantic element identifier for relational snapping (e.g. relu_plot, eq_cost)
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    id?: string;
+    /**
+     * Target element id to snap circles, underlines, braces, or arrows onto measured bounds
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    targetId?: string;
+    /**
+     * Mathematical curve shape for plot elements: linear | relu | sigmoid | quadratic | logarithmic
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    curve?: string;
+    /**
+     * Comma-separated node labels per layer for network_graph elements
+     * @type {Array<string>}
+     * @memberof TeachingBoardElementDto
+     */
+    layers?: Array<string>;
+    /**
+     * Horizontal axis label for plot elements
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    xLabel?: string;
+    /**
+     * Vertical axis label for plot elements
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    yLabel?: string;
 }
 
 /**
@@ -129,6 +165,12 @@ export function TeachingBoardElementDtoFromJSONTyped(json: any, ignoreDiscrimina
         'triggerWord': json['triggerWord'] == null ? undefined : json['triggerWord'],
         'gesture': json['gesture'] == null ? undefined : json['gesture'],
         'activeIndices': json['activeIndices'] == null ? undefined : json['activeIndices'],
+        'id': json['id'] == null ? undefined : json['id'],
+        'targetId': json['targetId'] == null ? undefined : json['targetId'],
+        'curve': json['curve'] == null ? undefined : json['curve'],
+        'layers': json['layers'] == null ? undefined : json['layers'],
+        'xLabel': json['xLabel'] == null ? undefined : json['xLabel'],
+        'yLabel': json['yLabel'] == null ? undefined : json['yLabel'],
     };
 }
 
@@ -156,6 +198,12 @@ export function TeachingBoardElementDtoToJSONTyped(value?: TeachingBoardElementD
         'triggerWord': value['triggerWord'],
         'gesture': value['gesture'],
         'activeIndices': value['activeIndices'],
+        'id': value['id'],
+        'targetId': value['targetId'],
+        'curve': value['curve'],
+        'layers': value['layers'],
+        'xLabel': value['xLabel'],
+        'yLabel': value['yLabel'],
     };
 }
 
