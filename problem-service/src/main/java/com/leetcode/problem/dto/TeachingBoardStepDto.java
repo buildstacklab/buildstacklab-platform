@@ -14,6 +14,8 @@ public class TeachingBoardStepDto {
     private int durationSec;
     private String takeaway;
     private String workedExample;
+    private boolean keepPrevious;
+    private String sceneGroup;
     private List<String> cueWords = new ArrayList<>();
     private List<TeachingBoardElementDto> elements = new ArrayList<>();
 
@@ -90,5 +92,21 @@ public class TeachingBoardStepDto {
 
     public void setCueWords(List<String> cueWords) {
         this.cueWords = cueWords != null ? cueWords : new ArrayList<>();
+    }
+
+    public boolean isKeepPrevious() {
+        return keepPrevious;
+    }
+
+    public void setKeepPrevious(boolean keepPrevious) {
+        this.keepPrevious = keepPrevious;
+    }
+
+    public String getSceneGroup() {
+        return sceneGroup;
+    }
+
+    public void setSceneGroup(String sceneGroup) {
+        this.sceneGroup = sceneGroup;
     }
 }

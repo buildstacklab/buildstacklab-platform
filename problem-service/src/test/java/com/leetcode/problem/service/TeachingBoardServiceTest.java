@@ -150,6 +150,91 @@ class TeachingBoardServiceTest {
     }
 
     @Test
+    void supportsSemanticPlotNetworkHandwritingAndTargetIdSnappingValidation() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("primary-model"));
+
+        String pass1Json = """
+                {
+                  "title": "Neural Network Intuition",
+                  "topic": "ReLU Housing Price Model",
+                  "summary": "Stack simple ReLU units to predict home prices.",
+                  "concreteExample": "Size -> Price",
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "heading": "Why ReLU Bends at Zero",
+                      "visualKind": "plot",
+                      "xLabel": "Size",
+                      "yLabel": "Price",
+                      "curve": "relu",
+                      "handwrittenNote": "Price never drops below zero",
+                      "narration": "Notice home size against price. A straight line goes negative, so the ReLU curve bends flat at zero.",
+                      "cueWords": ["negative", "bends", "zero"],
+                      "keepPrevious": false
+                    },
+                    {
+                      "stepNumber": 2,
+                      "heading": "Stacking Multi-Feature Neurons",
+                      "visualKind": "network",
+                      "networkLayers": ["Size,Bedrooms,Zip", "h1,h2", "Price"],
+                      "narration": "Keep that unit in mind as multiple inputs feed stacked neurons to predict price.",
+                      "cueWords": ["inputs", "stacked"],
+                      "keepPrevious": true
+                    }
+                  ]
+                }
+                """;
+        String pass2Json = """
+                {
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "keepPrevious": false,
+                      "elements": [
+                        { "id": "h1", "type": "heading", "text": "ReLU Neuron", "x": 48, "y": 26, "color": "slate", "triggerWord": "", "gesture": "reveal" },
+                        { "id": "relu_plot", "type": "plot", "xLabel": "Size", "yLabel": "Price", "curve": "relu", "x": 56, "y": 100, "width": 440, "height": 260, "color": "blue", "triggerWord": "bends", "gesture": "sketch" },
+                        { "id": "note1", "type": "handwrite", "text": "max(0, w*x + b)", "x": 540, "y": 140, "width": 320, "height": 64, "color": "blue", "triggerWord": "zero", "gesture": "write" },
+                        { "type": "pen_circle", "targetId": "note1", "text": "", "x": 540, "y": 140, "width": 160, "height": 48, "color": "red", "triggerWord": "zero", "gesture": "circle" },
+                        { "type": "pen_underline", "targetId": "missing_id", "text": "", "x": 100, "y": 200, "width": 120, "height": 12, "color": "amber", "triggerWord": "negative", "gesture": "underline" }
+                      ]
+                    },
+                    {
+                      "stepNumber": 2,
+                      "keepPrevious": true,
+                      "elements": [
+                        { "id": "h2", "type": "heading", "text": "Layered Network", "x": 48, "y": 26, "color": "blue", "triggerWord": "", "gesture": "reveal" },
+                        { "id": "net", "type": "network_graph", "layers": ["Size,Bedrooms,Zip", "h1,h2", "Price"], "x": 420, "y": 110, "width": 520, "height": 260, "color": "blue", "triggerWord": "stacked", "gesture": "sketch" }
+                      ]
+                    }
+                  ]
+                }
+                """;
+
+        when(mockGroq.complete(anyString(), any(), any()))
+                .thenReturn(pass1Json)
+                .thenReturn(pass2Json);
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "Neural Networks", "Neural network housing price intuition with ReLU.", "Neural Networks", 5));
+
+        TeachingBoardStepDto s1 = lesson.getSteps().get(0);
+        assertEquals("plot", s1.getElements().get(1).getType());
+        assertEquals("Size", s1.getElements().get(1).getXLabel());
+        assertEquals("relu", s1.getElements().get(1).getCurve());
+        assertEquals("handwrite", s1.getElements().get(2).getType());
+        assertEquals("note1", s1.getElements().get(3).getTargetId());
+        assertEquals("", s1.getElements().get(4).getTargetId(), "Unknown targetId must sanitize cleanly to empty string");
+
+        TeachingBoardStepDto s2 = lesson.getSteps().get(1);
+        assertTrue(s2.isKeepPrevious());
+        assertEquals("network_graph", s2.getElements().get(1).getType());
+        assertEquals(3, s2.getElements().get(1).getLayers().size());
+    }
+
+    @Test
     void separatesOverlappingContentBoxesWhilePreservingInkOverlays() {
         GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
         when(mockGroq.isConfigured()).thenReturn(false);

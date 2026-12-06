@@ -1,5 +1,6 @@
 package com.leetcode.problem.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.ArrayList;
@@ -8,7 +9,7 @@ import java.util.List;
 @Schema(description = "Single progressive drawing primitive rendered onto the teaching whiteboard canvas")
 public class TeachingBoardElementDto {
 
-    @Schema(description = "Primitive kind: heading | bullet | box | arrow | code | highlight | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout", example = "worked_array")
+    @Schema(description = "Primitive kind: heading | handwrite | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout | box | arrow | code | highlight | bullet", example = "handwrite")
     private String type;
 
     @Schema(description = "Primary label, sentence, or code snippet")
@@ -41,11 +42,31 @@ public class TeachingBoardElementDto {
     @Schema(description = "Exact word in the step narration that activates/points to this element")
     private String triggerWord;
 
-    @Schema(description = "Studio tablet animation gesture: reveal | circle | underline | spotlight | trace")
+    @Schema(description = "Studio tablet animation gesture: reveal | write | sketch | circle | underline | spotlight | trace")
     private String gesture;
 
     @Schema(description = "Active 0-based indices for worked_array cells or code_spotlight lines")
     private List<Integer> activeIndices = new ArrayList<>();
+
+    @Schema(description = "Semantic element identifier for relational snapping (e.g. relu_plot, eq_cost)")
+    private String id;
+
+    @Schema(description = "Target element id to snap circles, underlines, braces, or arrows onto measured bounds")
+    private String targetId;
+
+    @JsonProperty("xLabel")
+    @Schema(description = "Horizontal axis label for plot elements")
+    private String xLabel;
+
+    @JsonProperty("yLabel")
+    @Schema(description = "Vertical axis label for plot elements")
+    private String yLabel;
+
+    @Schema(description = "Mathematical curve shape for plot elements: linear | relu | sigmoid | quadratic | logarithmic")
+    private String curve;
+
+    @Schema(description = "Comma-separated node labels per layer for network_graph elements")
+    private List<String> layers = new ArrayList<>();
 
     public TeachingBoardElementDto() {}
 
@@ -166,5 +187,53 @@ public class TeachingBoardElementDto {
 
     public void setActiveIndices(List<Integer> activeIndices) {
         this.activeIndices = activeIndices != null ? activeIndices : new ArrayList<>();
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public void setId(String id) {
+        this.id = id;
+    }
+
+    public String getTargetId() {
+        return targetId;
+    }
+
+    public void setTargetId(String targetId) {
+        this.targetId = targetId;
+    }
+
+    public String getXLabel() {
+        return xLabel;
+    }
+
+    public void setXLabel(String xLabel) {
+        this.xLabel = xLabel;
+    }
+
+    public String getYLabel() {
+        return yLabel;
+    }
+
+    public void setYLabel(String yLabel) {
+        this.yLabel = yLabel;
+    }
+
+    public String getCurve() {
+        return curve;
+    }
+
+    public void setCurve(String curve) {
+        this.curve = curve;
+    }
+
+    public List<String> getLayers() {
+        return layers;
+    }
+
+    public void setLayers(List<String> layers) {
+        this.layers = layers != null ? layers : new ArrayList<>();
     }
 }

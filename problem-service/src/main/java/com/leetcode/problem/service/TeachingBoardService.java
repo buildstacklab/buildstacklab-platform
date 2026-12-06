@@ -44,11 +44,17 @@ public class TeachingBoardService {
 
     private static final Set<String> ALLOWED_TYPES = Set.of(
             "heading", "bullet", "box", "arrow", "code", "highlight",
-            "worked_array", "code_spotlight", "pdf_excerpt", "pen_circle", "pen_underline", "callout"
+            "worked_array", "code_spotlight", "pdf_excerpt", "pen_circle", "pen_underline", "callout",
+            "handwrite", "plot", "network_graph", "brace"
     );
     private static final Set<String> ALLOWED_COLORS = Set.of("slate", "blue", "green", "amber", "red", "violet");
-    private static final Set<String> ALLOWED_GESTURES = Set.of("reveal", "circle", "underline", "spotlight", "trace");
-    private static final Set<String> OVERLAY_TYPES = Set.of("pen_circle", "pen_underline");
+    private static final Set<String> ALLOWED_GESTURES = Set.of(
+            "reveal", "write", "sketch", "circle", "underline", "spotlight", "trace"
+    );
+    private static final Set<String> ALLOWED_CURVES = Set.of(
+            "linear", "relu", "sigmoid", "quadratic", "logarithmic"
+    );
+    private static final Set<String> OVERLAY_TYPES = Set.of("pen_circle", "pen_underline", "brace");
 
     private final GroqChatClient groqChatClient;
     private final ObjectMapper objectMapper;
@@ -169,11 +175,11 @@ public class TeachingBoardService {
 
     private TeachingBoardLessonDto assembleStudioLesson(
             PedagogyPlan plan, VisualDirectorPlan visuals, String fallbackTitle, String fallbackTopic, int targetMinutes) {
-        Map<Integer, List<TeachingBoardElementDto>> visualByStep = new LinkedHashMap<>();
+        Map<Integer, VisualStepPlan> visualByStep = new LinkedHashMap<>();
         if (visuals != null && visuals.steps != null) {
             for (VisualStepPlan v : visuals.steps) {
                 if (v != null && v.elements != null && !v.elements.isEmpty()) {
-                    visualByStep.put(v.stepNumber, v.elements);
+                    visualByStep.put(v.stepNumber, v);
                 }
             }
         }
@@ -184,18 +190,19 @@ public class TeachingBoardService {
             if (p == null || p.narration == null || p.narration.isBlank()) continue;
             index++;
             int stepNo = p.stepNumber > 0 ? p.stepNumber : index;
-            List<TeachingBoardElementDto> elements = visualByStep.get(stepNo);
-            if ((elements == null || elements.isEmpty()) && visuals != null && visuals.steps != null && index - 1 < visuals.steps.size()) {
-                elements = visuals.steps.get(index - 1).elements;
+            VisualStepPlan vPlan = visualByStep.get(stepNo);
+            if (vPlan == null && visuals != null && visuals.steps != null && index - 1 < visuals.steps.size()) {
+                vPlan = visuals.steps.get(index - 1);
             }
-            if (elements == null || elements.isEmpty()) {
-                elements = synthesizeStudioElementsFromPlan(p, plan.concreteExample);
-            }
+            List<TeachingBoardElementDto> elements = (vPlan != null && vPlan.elements != null && !vPlan.elements.isEmpty())
+                    ? vPlan.elements
+                    : synthesizeStudioElementsFromPlan(p, plan.concreteExample);
 
             TeachingBoardStepDto dto = new TeachingBoardStepDto(stepNo, p.heading, p.narration, 0, elements);
             dto.setTakeaway(nonBlankOr(p.takeaway, abbreviate(p.workedState, 90)));
             dto.setWorkedExample(nonBlankOr(p.workedState, plan.concreteExample));
             dto.setCueWords(p.cueWords != null ? p.cueWords : new ArrayList<>());
+            dto.setKeepPrevious(p.keepPrevious || (vPlan != null && vPlan.keepPrevious));
             steps.add(dto);
         }
 
@@ -220,36 +227,64 @@ public class TeachingBoardService {
         String cue3 = cues.size() > 2 ? cues.get(2) : cue2;
 
         elements.add(studioEl("heading", nonBlankOr(planStep.heading, "Core Insight"),
-                48, 28, 0, 0, "amber", "", "reveal", List.of(), List.of()));
+                48, 26, 0, 0, "slate", "", "reveal", List.of(), List.of()));
 
-        if (planStep.traceItems != null && !planStep.traceItems.isEmpty()) {
-            elements.add(studioEl("worked_array",
+        String primaryTargetId = "main_anchor";
+        if ("network".equalsIgnoreCase(planStep.visualKind)
+                || (planStep.networkLayers != null && !planStep.networkLayers.isEmpty())) {
+            TeachingBoardElementDto net = studioEl("network_graph", nonBlankOr(planStep.workedState, "Signal Flow"),
+                    56, 102, 460, 260, "blue", cue1, "sketch", List.of(),
+                    planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
+            net.setId(primaryTargetId);
+            net.setLayers(planStep.networkLayers != null && !planStep.networkLayers.isEmpty()
+                    ? planStep.networkLayers
+                    : List.of("x1,x2,x3", "h1,h2", "y"));
+            elements.add(net);
+        } else if ("plot".equalsIgnoreCase(planStep.visualKind)
+                || (planStep.curve != null && !planStep.curve.isBlank())) {
+            TeachingBoardElementDto plot = studioEl("plot", nonBlankOr(planStep.workedState, "Function Fit"),
+                    56, 102, 450, 265, "blue", cue1, "sketch", List.of(), List.of());
+            plot.setId(primaryTargetId);
+            plot.setXLabel(nonBlankOr(planStep.xLabel, "Input x"));
+            plot.setYLabel(nonBlankOr(planStep.yLabel, "Output y"));
+            plot.setCurve(nonBlankOr(planStep.curve, "relu"));
+            elements.add(plot);
+        } else if (planStep.traceItems != null && !planStep.traceItems.isEmpty()) {
+            TeachingBoardElementDto arr = studioEl("worked_array",
                     nonBlankOr(concreteExample, "Worked Trace"),
-                    48, 96, 475, 148, "blue", cue1, "trace",
+                    56, 102, 465, 148, "blue", cue1, "trace",
                     planStep.traceItems,
-                    planStep.activeIndices != null ? planStep.activeIndices : List.of(0)));
-            elements.add(studioEl("pen_circle", "", 118, 146, 86, 68, "red", cue2, "circle", List.of(), List.of()));
-        } else {
-            elements.add(studioEl("box", "Worked State",
-                    48, 96, 475, 148, "blue", cue1, "reveal",
-                    List.of(abbreviate(nonBlankOr(planStep.workedState, concreteExample), 64)), List.of()));
+                    planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
+            arr.setId(primaryTargetId);
+            elements.add(arr);
         }
 
-        if (planStep.pdfExcerpt != null && !planStep.pdfExcerpt.isBlank()) {
-            elements.add(studioEl("pdf_excerpt", "Document Anchor",
-                    564, 96, 496, 148, "slate", cue2, "reveal",
-                    List.of(abbreviate(planStep.pdfExcerpt, 92)), List.of()));
+        String noteText = nonBlankOr(planStep.handwrittenNote,
+                nonBlankOr(planStep.pdfExcerpt, nonBlankOr(planStep.workedState, concreteExample)));
+        if (!noteText.isBlank()) {
+            TeachingBoardElementDto hw = studioEl("handwrite", abbreviate(noteText, 92),
+                    560, 128, 460, 88, "blue", cue2, "write", List.of(), List.of());
+            hw.setId("note_anchor");
+            elements.add(hw);
+
+            TeachingBoardElementDto circle = studioEl("pen_circle", "", 560, 128, 220, 54, "red", cue2, "circle", List.of(), List.of());
+            circle.setTargetId("note_anchor");
+            elements.add(circle);
         }
 
         if (planStep.codeSnippet != null && !planStep.codeSnippet.isBlank()) {
             elements.add(studioEl("code_spotlight", planStep.codeSnippet,
-                    48, 286, 1012, 182, "violet", cue3, "spotlight",
+                    56, 386, 980, 140, "violet", cue3, "spotlight",
                     List.of(),
                     planStep.activeIndices != null && !planStep.activeIndices.isEmpty() ? planStep.activeIndices : List.of(0)));
         } else if (planStep.takeaway != null && !planStep.takeaway.isBlank()) {
-            elements.add(studioEl("callout", abbreviate(planStep.takeaway, 100),
-                    48, 300, 1012, 74, "green", cue3, "reveal", List.of(), List.of()));
-            elements.add(studioEl("pen_underline", "", 54, 366, 360, 12, "amber", cue3, "underline", List.of(), List.of()));
+            TeachingBoardElementDto ul = studioEl("handwrite", abbreviate(planStep.takeaway, 88),
+                    560, 260, 460, 74, "green", cue3, "write", List.of(), List.of());
+            ul.setId("takeaway_note");
+            elements.add(ul);
+            TeachingBoardElementDto mark = studioEl("pen_underline", "", 560, 310, 320, 12, "amber", cue3, "underline", List.of(), List.of());
+            mark.setTargetId("takeaway_note");
+            elements.add(mark);
         }
         return elements;
     }
@@ -288,6 +323,13 @@ public class TeachingBoardService {
         if (step.getElements() == null) {
             step.setElements(new ArrayList<>());
         }
+        Set<String> declaredIds = new java.util.HashSet<>();
+        for (TeachingBoardElementDto raw : step.getElements()) {
+            if (raw != null && raw.getId() != null && !raw.getId().isBlank()) {
+                declaredIds.add(raw.getId().trim());
+            }
+        }
+
         List<TeachingBoardElementDto> valid = new ArrayList<>();
         List<double[]> occupiedBoxes = new ArrayList<>();
         double fallbackY = 92;
@@ -313,6 +355,23 @@ public class TeachingBoardService {
             }
             el.setGesture(g);
 
+            if (el.getId() != null) {
+                el.setId(el.getId().trim());
+            }
+            if (el.getTargetId() != null && !el.getTargetId().isBlank()) {
+                String tid = el.getTargetId().trim();
+                el.setTargetId(declaredIds.contains(tid) && !tid.equals(el.getId()) ? tid : "");
+            } else {
+                el.setTargetId("");
+            }
+
+            if ("plot".equals(t)) {
+                String cv = el.getCurve() == null ? "relu" : el.getCurve().trim().toLowerCase(Locale.ROOT);
+                el.setCurve(ALLOWED_CURVES.contains(cv) ? cv : "linear");
+                el.setXLabel(nonBlankOr(el.getXLabel(), "Input x"));
+                el.setYLabel(nonBlankOr(el.getYLabel(), "Output y"));
+            }
+
             el.setX(clamp(el.getX() > 0 ? el.getX() : 48, 36, 980));
             el.setY(clamp(el.getY() > 0 ? el.getY() : fallbackY, 22, 465));
 
@@ -323,11 +382,26 @@ public class TeachingBoardService {
                 el.setX2(clamp(el.getX2() > 0 ? el.getX2() : el.getX() + 100, 60, 1060));
                 el.setY2(clamp(el.getY2() > 0 ? el.getY2() : el.getY(), 24, 480));
             } else if (OVERLAY_TYPES.contains(t)) {
-                el.setWidth(clamp(el.getWidth() > 0 ? el.getWidth() : ("pen_underline".equals(t) ? 220 : 120), 48, 600));
-                el.setHeight("pen_underline".equals(t) ? 14 : clamp(el.getHeight() > 0 ? el.getHeight() : 72, 36, 220));
+                el.setWidth(clamp(el.getWidth() > 0 ? el.getWidth() : ("pen_underline".equals(t) ? 220 : 120), 28, 600));
+                el.setHeight("pen_underline".equals(t) ? 14 : clamp(el.getHeight() > 0 ? el.getHeight() : 72, 32, 260));
+            } else if ("handwrite".equals(t)) {
+                double w = clamp(el.getWidth() > 0 ? el.getWidth() : 380, 140, 880);
+                double h = clamp(el.getHeight() > 0 ? el.getHeight() : 64, 44, 140);
+                if (el.getX() + w > 1072) {
+                    w = Math.max(140, 1072 - el.getX());
+                }
+                double y = resolveVerticalOverlap(el.getX(), el.getY(), w, h, occupiedBoxes);
+                el.setY(y);
+                el.setWidth(w);
+                el.setHeight(h);
+                occupiedBoxes.add(new double[]{el.getX(), y, w, h});
             } else if (!"bullet".equals(t)) {
-                double w = clamp(el.getWidth() > 0 ? el.getWidth() : 380, 180, 1020);
-                double h = clamp(el.getHeight() > 0 ? el.getHeight() : 140, 56, 210);
+                boolean isDiagram = "plot".equals(t) || "network_graph".equals(t);
+                double defaultW = isDiagram ? 450 : 380;
+                double defaultH = isDiagram ? 255 : 140;
+                double maxH = isDiagram ? 320 : 210;
+                double w = clamp(el.getWidth() > 0 ? el.getWidth() : defaultW, 180, 1020);
+                double h = clamp(el.getHeight() > 0 ? el.getHeight() : defaultH, 56, maxH);
                 if (el.getX() + w > 1072) {
                     w = Math.max(180, 1072 - el.getX());
                 }
@@ -351,7 +425,7 @@ public class TeachingBoardService {
 
         if (valid.isEmpty()) {
             valid.add(studioEl("heading", step.getHeading(), 48, 28, 0, 0, "amber", "", "reveal", List.of(), List.of()));
-            valid.add(studioEl("callout", abbreviate(step.getNarration(), 96), 48, 120, 960, 96, "blue", "", "reveal", List.of(), List.of()));
+            valid.add(studioEl("handwrite", abbreviate(step.getNarration(), 96), 48, 120, 680, 96, "blue", "", "write", List.of(), List.of()));
         }
         step.setElements(valid);
     }
@@ -376,51 +450,78 @@ public class TeachingBoardService {
 
     TeachingBoardLessonDto buildDeterministicFallbackLesson(String title, String topic, int targetMinutes, String content) {
         List<String> snippets = extractReadableChunks(content);
-        String c1 = !snippets.isEmpty() ? snippets.get(0) : "Define clear state boundaries and invariants before coding";
-        String c2 = snippets.size() > 1 ? snippets.get(1) : "Separate naive full scans from single-pass lookup transitions";
         String c3 = snippets.size() > 2 ? snippets.get(2) : "Check empty, duplicate, and worst-case boundary paths";
 
         List<String> traceCells = extractSampleArrayTokens(content);
         String exampleLabel = "Example trace [" + String.join(", ", traceCells) + "]";
+        String lowerContent = (title + " " + topic + " " + content).toLowerCase(Locale.ROOT);
+        boolean isMathOrMl = lowerContent.contains("neural") || lowerContent.contains("regression")
+                || lowerContent.contains("relu") || lowerContent.contains("gradient")
+                || lowerContent.contains("model") || lowerContent.contains("sigmoid");
+
+        TeachingBoardElementDto s1PlotOrArray;
+        if (isMathOrMl) {
+            s1PlotOrArray = studioEl("plot", "Model Response", 56, 100, 440, 260, "blue", "sample", "sketch", List.of(), List.of());
+            s1PlotOrArray.setId("s1_main");
+            s1PlotOrArray.setXLabel("Input x");
+            s1PlotOrArray.setYLabel("Output y");
+            s1PlotOrArray.setCurve(lowerContent.contains("sigmoid") ? "sigmoid" : "relu");
+        } else {
+            s1PlotOrArray = studioEl("worked_array", exampleLabel, 56, 100, 460, 150, "blue", "sample", "trace", traceCells, List.of(0, 1));
+            s1PlotOrArray.setId("s1_main");
+        }
+
+        TeachingBoardElementDto s1Note = studioEl("handwrite",
+                isMathOrMl ? "max(0, w*x + b) bends cleanly at zero" : "Repeated scan -> O(n^2) work per step",
+                548, 130, 440, 82, "red", "bottleneck", "write", List.of(), List.of());
+        s1Note.setId("s1_note");
+        TeachingBoardElementDto s1Circle = studioEl("pen_circle", "", 548, 130, 220, 56, "red", "bottleneck", "circle", List.of(), List.of());
+        s1Circle.setTargetId("s1_note");
 
         TeachingBoardStepDto s1 = new TeachingBoardStepDto(
                 1,
                 "1. Why the Naive Approach Hits a Wall",
                 "Hold on before writing any code. Look at our concrete sample: " + String.join(", ", traceCells)
-                        + ". A naive brute force approach re-reads earlier values over and over, creating a quadratic bottleneck when inputs grow.",
+                        + ". A naive approach wastes repeated work or diverges, creating a real bottleneck as inputs grow.",
                 38,
                 List.of(
-                        studioEl("heading", "Why Naive Scanning Slows Down", 48, 28, 0, 0, "amber", "", "reveal", List.of(), List.of()),
-                        studioEl("worked_array", exampleLabel, 48, 96, 476, 150, "blue", "sample", "trace", traceCells, List.of(0, 1)),
-                        studioEl("pen_circle", "", 118, 148, 92, 72, "red", "bottleneck", "circle", List.of(), List.of()),
-                        studioEl("pdf_excerpt", "Source Anchor (" + abbreviate(title, 26) + ")", 564, 96, 496, 150, "slate", "naive", "reveal",
-                                List.of(abbreviate(c1, 88)), List.of()),
-                        studioEl("callout", "Key question: What repeated work can we eliminate in a single pass?",
-                                48, 294, 1012, 82, "amber", "grow", "reveal", List.of(), List.of())
+                        studioEl("heading", "Core Intuition & Bottleneck", 48, 26, 0, 0, "slate", "", "reveal", List.of(), List.of()),
+                        s1PlotOrArray,
+                        s1Note,
+                        s1Circle
                 )
         );
-        s1.setTakeaway("Notice repeated work first — that bottleneck points directly to the optimal data structure.");
+        s1.setTakeaway("Spot the bottleneck on a tiny concrete input first.");
         s1.setWorkedExample(exampleLabel);
         s1.setCueWords(List.of("sample", "bottleneck", "grow"));
+
+        TeachingBoardElementDto s2Right = isMathOrMl
+                ? studioEl("network_graph", "Stacked Neurons", 530, 100, 480, 250, "blue", "remember", "sketch", List.of(), List.of(0, 1))
+                : studioEl("handwrite", "Cache seen state -> O(1) lookup per step", 548, 140, 450, 80, "blue", "remember", "write", List.of(), List.of());
+        if (isMathOrMl) {
+            s2Right.setLayers(List.of("x1,x2,x3", "h1,h2", "y"));
+        }
+        s2Right.setId("s2_right");
+        TeachingBoardElementDto s2Underline = studioEl("pen_underline", "", 548, 198, 280, 12, "amber", "constant", "underline", List.of(), List.of());
+        s2Underline.setTargetId("s2_right");
 
         TeachingBoardStepDto s2 = new TeachingBoardStepDto(
                 2,
                 "2. The Breakthrough State Transition",
-                "Now flip the question upside down. Instead of scanning forward every time, remember what you have already seen. Watch our trace jump straight to the matching state in constant lookup time.",
+                "Now keep that left picture in mind as we extend it on the right. Instead of scanning blindly, remember intermediate features for constant lookup.",
                 42,
                 List.of(
-                        studioEl("heading", "Single-Pass State Memory", 48, 28, 0, 0, "blue", "", "reveal", List.of(), List.of()),
-                        studioEl("worked_array", "Active Window / State", 48, 96, 450, 150, "blue", "trace", "trace", traceCells, List.of(1)),
-                        studioEl("arrow", "O(1) Lookup", 514, 170, 584, 170, "green", "lookup", "reveal", List.of(), List.of()),
-                        studioEl("box", "Remembered Context", 598, 96, 462, 150, "green", "remember", "reveal",
-                                List.of(abbreviate(c2, 54), "No redundant inner loop"), List.of()),
-                        studioEl("pen_underline", "", 616, 224, 290, 12, "amber", "constant", "underline", List.of(), List.of()),
-                        studioEl("callout", abbreviate(c2, 96), 48, 294, 1012, 82, "violet", "constant", "reveal", List.of(), List.of())
+                        studioEl("heading", "Building the Solution Step-by-Step", 48, 26, 0, 0, "blue", "", "reveal", List.of(), List.of()),
+                        studioEl("worked_array", "Active Window / Features", 56, 104, 420, 148, "blue", "picture", "trace", traceCells, List.of(1)),
+                        studioEl("arrow", "transforms", 486, 178, 524, 178, "green", "remember", "reveal", List.of(), List.of()),
+                        s2Right,
+                        s2Underline
                 )
         );
-        s2.setTakeaway("Trade a tiny slice of memory to skip every redundant inner scan.");
+        s2.setTakeaway("Reuse earlier computation rather than recomputing from scratch.");
         s2.setWorkedExample(exampleLabel);
-        s2.setCueWords(List.of("remember", "trace", "constant"));
+        s2.setKeepPrevious(true);
+        s2.setCueWords(List.of("picture", "remember", "constant"));
 
         TeachingBoardStepDto s3 = new TeachingBoardStepDto(
                 3,
@@ -560,6 +661,8 @@ public class TeachingBoardService {
             case "pen_underline" -> "underline";
             case "code_spotlight" -> "spotlight";
             case "worked_array" -> "trace";
+            case "handwrite" -> "write";
+            case "plot", "network_graph", "brace" -> "sketch";
             default -> "reveal";
         };
     }
@@ -619,14 +722,21 @@ public class TeachingBoardService {
     static class PedagogyStepPlan {
         public int stepNumber;
         public String heading;
+        public String visualKind;
         public String workedState;
+        public String xLabel;
+        public String yLabel;
+        public String curve;
+        public List<String> networkLayers = new ArrayList<>();
         public List<String> traceItems = new ArrayList<>();
         public List<Integer> activeIndices = new ArrayList<>();
         public String codeSnippet;
         public String pdfExcerpt;
+        public String handwrittenNote;
         public String narration;
         public String takeaway;
         public List<String> cueWords = new ArrayList<>();
+        public boolean keepPrevious;
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -637,6 +747,7 @@ public class TeachingBoardService {
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class VisualStepPlan {
         public int stepNumber;
+        public boolean keepPrevious;
         public List<TeachingBoardElementDto> elements = new ArrayList<>();
     }
 }
