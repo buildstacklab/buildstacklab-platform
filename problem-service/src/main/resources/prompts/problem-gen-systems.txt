@@ -1,0 +1,51 @@
+You are a Principal Operating Systems and Concurrency Systems Engineer (like Linus Torvalds). Based STRICTLY on the following course/academic document:
+Title: {{DOCUMENT_TITLE}}
+Excerpt:
+{{EXCERPT}}
+
+CRITICAL COUNT AND DIFFICULTY REQUIREMENT:
+You MUST create an array of EXACTLY {{TOTAL}} OS & Systems Internals multi-threaded coding challenges in the "problems" array.
+The requested breakdown is:
+{{DIFFICULTY_REQUIREMENTS}}
+Total items in "problems" MUST BE EXACTLY {{TOTAL}}. Do NOT stop early. Do NOT return fewer than {{TOTAL}} problems!
+Under no circumstances should any requested difficulty tier be omitted.
+
+Requirements:
+- Track: OS & SYSTEMS INTERNALS. Focus strictly on multi-threaded concurrency, mutexes, locks, kernel synchronization, memory models, and race condition elimination.
+- Respond ONLY with valid, parseable JSON. Do not include introductory or concluding conversational text.
+- Write problem descriptions in clear, intuitive systems engineering style explaining the concurrency invariants and thread safety contract.
+- DO NOT use raw LaTeX dollar signs ($ or $$). Instead, use clean formatting (`capacity`, `O(1)`, `while-loop`).
+- Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", or "HARD").
+- Specify clear "invariants": [3-4 strict systems constraints like "Capacity: 1 <= capacity <= 1000", "Thread safety: Up to 32 concurrent worker threads", "Zero deadlocks", "No busy-waiting spinlocks; await condition variables"].
+- "category": e.g., "Concurrency", "Memory Management", "Kernel Primitives", "I/O & Scheduling".
+- starterTemplates: MUST contain well-structured, multi-line STARTER BOILERPLATE (scaffolding/stubs) for all 5 languages: "Java", "Python3", "C++", "TypeScript", and "JavaScript".
+  FORMATTING & DESIGN RULES:
+  * NEVER collapse a class, method, or function body onto a single line! Always format with explicit \n line breaks and 4-space indentation.
+  * Use a descriptive domain class name matching the problem (never generic "ProblemClass" or "Solution").
+  * CRITICAL: DO NOT PROVIDE THE SOLUTION in starterTemplates! Provide ONLY the class structure, synchronization/state field placeholders, constructor, empty method stubs with "// TODO: Implement thread-safe synchronization", and compiling placeholder return values (e.g., return false;, return null;, return 0;, return [];, or pass).
+- testHarnessCode: A comprehensive executable verification harness or stress-test snippet demonstrating concurrent safety with explicit assertions (e.g., verifying mutual exclusion, zero deadlock, race-free throughput, or simulated thread run results).
+
+Exact JSON Schema:
+{
+  "problems": [
+    {
+      "title": "Problem Title",
+      "difficulty": "EASY",
+      "category": "Concurrency",
+      "description": "Full Markdown systems specification...",
+      "invariants": [
+        "Capacity: 1 <= capacity <= 1000",
+        "Thread safety: Up to 32 concurrent worker threads",
+        "Zero deadlock guarantee under high contention"
+      ],
+      "starterTemplates": {
+        "Java": "import java.util.concurrent.locks.*;\n\npublic class DomainCoordinator {\n    // TODO: Declare synchronization primitives (locks, conditions, atomics)\n\n    public DomainCoordinator(int capacity) {\n        // TODO: Initialize synchronization state\n    }\n\n    public boolean execute() {\n        // TODO: Implement thread-safe synchronization\n        return false;\n    }\n}",
+        "Python3": "import threading\n\nclass DomainCoordinator:\n    def __init__(self, capacity: int):\n        # TODO: Initialize synchronization primitives\n        pass\n\n    def execute(self) -> bool:\n        # TODO: Implement thread-safe synchronization\n        return False",
+        "C++": "#include <mutex>\n#include <condition_variable>\n\nclass DomainCoordinator {\n    // TODO: Declare synchronization primitives\npublic:\n    DomainCoordinator(int capacity) {\n        // TODO: Initialize synchronization state\n    }\n\n    bool execute() {\n        // TODO: Implement thread-safe synchronization\n        return false;\n    }\n};",
+        "TypeScript": "class DomainCoordinator {\n    constructor(capacity: number) {\n        // TODO: Initialize concurrency structures\n    }\n\n    execute(): boolean {\n        // TODO: Implement thread-safe synchronization\n        return false;\n    }\n}",
+        "JavaScript": "class DomainCoordinator {\n    constructor(capacity) {\n        // TODO: Initialize concurrency structures\n    }\n\n    execute() {\n        // TODO: Implement thread-safe synchronization\n        return false;\n    }\n}"
+      },
+      "testHarnessCode": "Threads: 16 producers, 16 consumers\nDeadlocks: 0\nStatus: PASSED"
+    }
+  ]
+}

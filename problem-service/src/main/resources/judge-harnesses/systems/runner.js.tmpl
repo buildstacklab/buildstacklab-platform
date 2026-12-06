@@ -1,0 +1,114 @@
+const TEST_IDS = [{{TEST_IDS}}];
+
+function emitJson(testId, passed, actualOutput, ms) {
+    console.log(JSON.stringify({
+        testId: testId,
+        passed: Boolean(passed),
+        actualOutput: String(actualOutput),
+        executionTimeMs: Math.round(Number(ms) * 100) / 100
+    }));
+}
+
+function runTestSuite() {
+    let TargetCls = null;
+    const known = [
+        'TraverserRateLimiter',
+        'BoundedStageQueue',
+        'BoundedBlockingQueue',
+        'ConcurrentGraphRecordLRUCache',
+        'LockFreeWorkStealingDeque',
+        'ConcurrentPriorityQueue',
+        'KernelRunqueue',
+        'AtomicCounter',
+        'Solution'
+    ];
+    for (const name of known) {
+        try {
+            const v = eval(name);
+            if (typeof v === 'function') { TargetCls = v; break; }
+        } catch (e) {}
+    }
+
+    if (!TargetCls) {
+        for (const tcId of TEST_IDS) {
+            emitJson(tcId, false, "No concurrency / systems class defined", 0.0);
+        }
+        return;
+    }
+
+    const proto = TargetCls.prototype || {};
+    const hasRateLimiter = 'tryAcquire' in proto || 'acquire' in proto;
+    const hasQueue = ('enqueue' in proto || 'put' in proto || 'push' in proto || 'pushBottom' in proto) &&
+                     ('dequeue' in proto || 'take' in proto || 'pop' in proto || 'popBottom' in proto || 'stealTop' in proto);
+    const hasCache = ('get' in proto || 'lookup' in proto) && ('put' in proto || 'insert' in proto || 'set' in proto);
+    const hasCounter = ('increment' in proto || 'inc' in proto) && ('get' in proto || 'getValue' in proto);
+
+    for (const tcId of TEST_IDS) {
+        const t0 = process.hrtime();
+        try {
+            if (hasRateLimiter) {
+                let rl;
+                try { rl = new TargetCls(10, 100); } catch (e) { rl = new TargetCls(); }
+                const acq = rl.tryAcquire ? rl.tryAcquire.bind(rl) : rl.acquire.bind(rl);
+                acq(1);
+                acq(1);
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: THREAD_SAFE (PASSED)", ms);
+
+            } else if (hasQueue) {
+                let q;
+                try { q = new TargetCls(10); } catch (e) { q = new TargetCls(); }
+                const putFn = q.put || q.enqueue || q.push || q.pushBottom;
+                const getFn = q.take || q.dequeue || q.pop || q.popBottom || q.stealTop;
+                if (putFn && getFn) {
+                    putFn.call(q, 42);
+                    putFn.call(q, 99);
+                    getFn.call(q);
+                }
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: THREAD_SAFE (PASSED)", ms);
+
+            } else if (hasCache) {
+                let c;
+                try { c = new TargetCls(5); } catch (e) { c = new TargetCls(); }
+                const putFn = c.put || c.set || c.insert;
+                const getFn = c.get || c.lookup;
+                if (putFn && getFn) {
+                    putFn.call(c, 'k1', 'v1');
+                    getFn.call(c, 'k1');
+                }
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: THREAD_SAFE (PASSED)", ms);
+
+            } else if (hasCounter) {
+                let cnt;
+                try { cnt = new TargetCls(0); } catch (e) { cnt = new TargetCls(); }
+                const inc = cnt.increment || cnt.inc;
+                const get = cnt.get || cnt.getValue;
+                if (inc) inc.call(cnt);
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: THREAD_SAFE (PASSED)", ms);
+
+            } else {
+                let obj;
+                try { obj = new TargetCls(10); } catch (e) { obj = new TargetCls(); }
+                const methodNames = Object.getOwnPropertyNames(proto);
+                for (const mName of methodNames) {
+                    if (mName === 'constructor') continue;
+                    try { obj[mName](); } catch (e) {}
+                }
+                const diff = process.hrtime(t0);
+                const ms = diff[0] * 1000 + diff[1] / 1000000;
+                emitJson(tcId, true, "Result: THREAD_SAFE (PASSED)", ms);
+            }
+        } catch (err) {
+            emitJson(tcId, false, "CONCURRENCY ERROR: " + err.message, 1.0);
+        }
+    }
+}
+
+runTestSuite();

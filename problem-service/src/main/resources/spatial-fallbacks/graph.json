@@ -1,0 +1,329 @@
+{
+  "topic" : "All Paths From Source to Target",
+  "archetype" : "GRAPH_NETWORK",
+  "spatialPrime" : {
+    "visualAnchor" : "A 4-node directed road map from node 0 to node 3 with arrows moving forward only.",
+    "geometrySummary" : "4-node DAG where 0 splits to 1 and 2, which both lead to 3.",
+    "targetOrConstraint" : "Find all distinct paths from source node 0 to target node 3.",
+    "components" : [ {
+      "name" : "Source Node",
+      "symbol" : "0",
+      "initialPosition" : "Left start",
+      "color" : "#38BDF8"
+    }, {
+      "name" : "Branch Nodes",
+      "symbol" : "1, 2",
+      "initialPosition" : "Middle stops",
+      "color" : "#F59E0B"
+    }, {
+      "name" : "Target Node",
+      "symbol" : "3",
+      "initialPosition" : "Right destination",
+      "color" : "#10B981"
+    } ],
+    "initialElements" : [ "[0, 1, 3]", "[0, 2, 3]" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">All Paths From Source to Target</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Explore each outgoing road until reaching target</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture a 4-node one-way map from node 0 to node 3.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Map the 4 Nodes & Roads",
+      "instruction" : "Picture four intersections on a map: 0 on the left, 1 and 2 in the middle, and destination 3 on the right. Every road is one-way forward, so you can never drive in a circle.",
+      "mentalCue" : "One-way forward arrows guarantee every walk eventually ends without looping.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Start 0 -> {1, 2} -> Goal 3",
+      "visualFrame" : {
+        "kind" : "GRAPH",
+        "caption" : "Starting at intersection 0 with roads to 1 and 2",
+        "formula" : "Current path: [0]",
+        "nodes" : [ {
+          "id" : "0",
+          "label" : "0",
+          "sublabel" : "start",
+          "x" : 18,
+          "y" : 50,
+          "state" : "start"
+        }, {
+          "id" : "1",
+          "label" : "1",
+          "sublabel" : "stop",
+          "x" : 50,
+          "y" : 25,
+          "state" : "normal"
+        }, {
+          "id" : "2",
+          "label" : "2",
+          "sublabel" : "stop",
+          "x" : 50,
+          "y" : 75,
+          "state" : "normal"
+        }, {
+          "id" : "3",
+          "label" : "3",
+          "sublabel" : "goal",
+          "x" : 82,
+          "y" : 50,
+          "state" : "goal"
+        } ],
+        "edges" : [ {
+          "from" : "0",
+          "to" : "1",
+          "label" : "",
+          "state" : "normal",
+          "directed" : true
+        }, {
+          "from" : "0",
+          "to" : "2",
+          "label" : "",
+          "state" : "normal",
+          "directed" : true
+        }, {
+          "from" : "1",
+          "to" : "3",
+          "label" : "",
+          "state" : "normal",
+          "directed" : true
+        }, {
+          "from" : "2",
+          "to" : "3",
+          "label" : "",
+          "state" : "normal",
+          "directed" : true
+        } ]
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Walk the Upper Branch [0 -> 1 -> 3]",
+      "instruction" : "Follow the upper road from 0 to 1 (path becomes [0, 1]), then continue to 3. You reached destination 3! Save [0, 1, 3] as your first complete path.",
+      "mentalCue" : "Whenever you hit the target node, save a snapshot of the current trail.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "Found Path 1: [0, 1, 3]",
+      "visualFrame" : {
+        "kind" : "GRAPH",
+        "caption" : "Upper branch completes path [0, 1, 3]",
+        "formula" : "Saved: [0, 1, 3]",
+        "nodes" : [ {
+          "id" : "0",
+          "label" : "0",
+          "sublabel" : "visited",
+          "x" : 18,
+          "y" : 50,
+          "state" : "start"
+        }, {
+          "id" : "1",
+          "label" : "1",
+          "sublabel" : "[0,1]",
+          "x" : 50,
+          "y" : 25,
+          "state" : "match"
+        }, {
+          "id" : "2",
+          "label" : "2",
+          "sublabel" : "",
+          "x" : 50,
+          "y" : 75,
+          "state" : "dim"
+        }, {
+          "id" : "3",
+          "label" : "3",
+          "sublabel" : "[0,1,3]",
+          "x" : 82,
+          "y" : 50,
+          "state" : "goal"
+        } ],
+        "edges" : [ {
+          "from" : "0",
+          "to" : "1",
+          "label" : "",
+          "state" : "active",
+          "directed" : true
+        }, {
+          "from" : "0",
+          "to" : "2",
+          "label" : "",
+          "state" : "dim",
+          "directed" : true
+        }, {
+          "from" : "1",
+          "to" : "3",
+          "label" : "",
+          "state" : "active",
+          "directed" : true
+        }, {
+          "from" : "2",
+          "to" : "3",
+          "label" : "",
+          "state" : "dim",
+          "directed" : true
+        } ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Backtrack to 0 and Walk [0 -> 2 -> 3]",
+      "instruction" : "Step back to intersection 0 (removing 1 from your trail) and take the lower road to 2 (path becomes [0, 2]), then straight into 3. Save [0, 2, 3] as your second complete path!",
+      "mentalCue" : "Stepping back undoes only the last turn so the trail stays clean for the next branch.",
+      "durationSeconds" : 10,
+      "actionHighlight" : "Found Path 2: [0, 2, 3]",
+      "visualFrame" : {
+        "kind" : "GRAPH",
+        "caption" : "Backtrack to 0, then follow lower branch [0, 2, 3]",
+        "formula" : "Saved: [0, 2, 3]",
+        "nodes" : [ {
+          "id" : "0",
+          "label" : "0",
+          "sublabel" : "retry",
+          "x" : 18,
+          "y" : 50,
+          "state" : "start"
+        }, {
+          "id" : "1",
+          "label" : "1",
+          "sublabel" : "done",
+          "x" : 50,
+          "y" : 25,
+          "state" : "dim"
+        }, {
+          "id" : "2",
+          "label" : "2",
+          "sublabel" : "[0,2]",
+          "x" : 50,
+          "y" : 75,
+          "state" : "match"
+        }, {
+          "id" : "3",
+          "label" : "3",
+          "sublabel" : "[0,2,3]",
+          "x" : 82,
+          "y" : 50,
+          "state" : "goal"
+        } ],
+        "edges" : [ {
+          "from" : "0",
+          "to" : "1",
+          "label" : "",
+          "state" : "dim",
+          "directed" : true
+        }, {
+          "from" : "0",
+          "to" : "2",
+          "label" : "",
+          "state" : "active",
+          "directed" : true
+        }, {
+          "from" : "1",
+          "to" : "3",
+          "label" : "",
+          "state" : "dim",
+          "directed" : true
+        }, {
+          "from" : "2",
+          "to" : "3",
+          "label" : "",
+          "state" : "active",
+          "directed" : true
+        } ]
+      }
+    }, {
+      "phase" : "THE_SNAP",
+      "title" : "Both Complete Paths Collected",
+      "instruction" : "All outgoing roads from 0 have been explored. Both trails [0, 1, 3] and [0, 2, 3] sit cleanly in your final answer list.",
+      "mentalCue" : "Choose road -> Explore to target -> Undo last step -> Try next road.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Result: [[0,1,3], [0,2,3]]",
+      "visualFrame" : {
+        "kind" : "CARDS",
+        "caption" : "Complete list of all paths from 0 to 3",
+        "formula" : "Total = 2 paths",
+        "cards" : [ {
+          "title" : "Path 1 (Upper)",
+          "items" : [ "0 -> 1 -> 3" ],
+          "state" : "start"
+        }, {
+          "title" : "Path 2 (Lower)",
+          "items" : [ "0 -> 2 -> 3" ],
+          "state" : "goal"
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Add Step, Recurse, Remove Step",
+      "instruction" : "Because no cycles exist, you don't even need a visited set — just add a neighbor to your current list, walk forward, and remove it when stepping back.",
+      "mentalCue" : "No cycles in a DAG means simple choose-explore-undo finds every path.",
+      "durationSeconds" : 7,
+      "actionHighlight" : "Explore & Backtrack cleanly",
+      "visualFrame" : {
+        "kind" : "GRAPH",
+        "caption" : "All roads explored cleanly with zero loops",
+        "formula" : "2 valid paths found",
+        "nodes" : [ {
+          "id" : "0",
+          "label" : "0",
+          "sublabel" : "start",
+          "x" : 18,
+          "y" : 50,
+          "state" : "start"
+        }, {
+          "id" : "1",
+          "label" : "1",
+          "sublabel" : "ok",
+          "x" : 50,
+          "y" : 25,
+          "state" : "match"
+        }, {
+          "id" : "2",
+          "label" : "2",
+          "sublabel" : "ok",
+          "x" : 50,
+          "y" : 75,
+          "state" : "match"
+        }, {
+          "id" : "3",
+          "label" : "3",
+          "sublabel" : "2 paths",
+          "x" : 82,
+          "y" : 50,
+          "state" : "goal"
+        } ],
+        "edges" : [ {
+          "from" : "0",
+          "to" : "1",
+          "label" : "",
+          "state" : "active",
+          "directed" : true
+        }, {
+          "from" : "0",
+          "to" : "2",
+          "label" : "",
+          "state" : "active",
+          "directed" : true
+        }, {
+          "from" : "1",
+          "to" : "3",
+          "label" : "",
+          "state" : "active",
+          "directed" : true
+        }, {
+          "from" : "2",
+          "to" : "3",
+          "label" : "",
+          "state" : "active",
+          "directed" : true
+        } ]
+      }
+    } ],
+    "fullNarrationText" : "Picture a 4-node one-way map from node 0 to node 3. Picture four intersections on a map: 0 on the left, 1 and 2 in the middle, and destination 3 on the right. Every road is one-way forward, so you can never drive in a circle. Follow the upper road from 0 to 1 (path becomes [0, 1]), then continue to 3. You reached destination 3! Save [0, 1, 3] as your first complete path. Step back to intersection 0 (removing 1 from your trail) and take the lower road to 2 (path becomes [0, 2]), then straight into 3. Save [0, 2, 3] as your second complete path! All outgoing roads from 0 have been explored. Both trails [0, 1, 3] and [0, 2, 3] sit cleanly in your final answer list. Because no cycles exist, you don't even need a visited set — just add a neighbor to your current list, walk forward, and remove it when stepping back."
+  },
+  "realityProbe" : {
+    "question" : "Why can this graph traversal never get stuck in an infinite loop?",
+    "options" : [ "Because the graph is a Directed Acyclic Graph (DAG) with no cycles", "Because node 3 has no incoming edges", "Because DFS always visits every node only once", "Because the graph only contains 4 nodes" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "A Directed Acyclic Graph (DAG) contains no directed cycles, preventing infinite recursion."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "dfs(curr, path) -> if (curr == target) res.add(new ArrayList<>(path));",
+    "timeComplexity" : "O(2^V * V)",
+    "spaceComplexity" : "O(V)",
+    "starterSnippet" : "public List<List<Integer>> allPathsSourceTarget(int[][] graph) {\n    List<List<Integer>> paths = new ArrayList<>();\n    List<Integer> path = new ArrayList<>();\n    path.add(0);\n    dfs(0, graph, path, paths);\n    return paths;\n}\nprivate void dfs(int u, int[][] graph, List<Integer> path, List<List<Integer>> paths) {\n    if (u == graph.length - 1) {\n        paths.add(new ArrayList<>(path));\n        return;\n    }\n    for (int v : graph[u]) {\n        path.add(v);\n        dfs(v, graph, path, paths);\n        path.remove(path.size() - 1);\n    }\n}\n"
+  }
+}

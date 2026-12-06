@@ -1,0 +1,243 @@
+{
+  "topic" : "Elastic Sliding Window",
+  "archetype" : "ARRAY_TRACK",
+  "spatialPrime" : {
+    "visualAnchor" : "A row of numbers [1, 3, 2, 5, 1, 1, 2] with an adjustable frame [L .. R] sliding across them.",
+    "geometrySummary" : "Expandable frame [L..R] growing right to reach sum >= 7, then shrinking left.",
+    "targetOrConstraint" : "Find the shortest contiguous window whose sum is >= 7.",
+    "components" : [ {
+      "name" : "Left Edge",
+      "symbol" : "L",
+      "initialPosition" : "Shrinks invalidating slack",
+      "color" : "#EF4444"
+    }, {
+      "name" : "Right Edge",
+      "symbol" : "R",
+      "initialPosition" : "Expands to reach sum >= 7",
+      "color" : "#10B981"
+    } ],
+    "initialElements" : [ "1", "3", "2", "5", "1", "1", "2" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">Elastic Sliding Window</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Expand R to satisfy condition; shrink L to minimize length</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture an adjustable window frame expanding right and shrinking left.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Stretch Right Edge R Until Sum >= 7",
+      "instruction" : "Place a frame around [1, 3, 2, 5, 1, 1, 2] starting at the left. Stretch the right edge R across 1, 3, 2, and 5 until the total inside hits 11 (which is >= 7!).",
+      "mentalCue" : "Keep stretching right until the window finally meets the target.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Window [1, 3, 2, 5] -> sum = 11",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "Right edge expands across [1, 3, 2, 5] -> sum = 11 >= 7",
+        "formula" : "Window len = 4, sum = 11",
+        "cells" : [ {
+          "label" : "0",
+          "value" : "1",
+          "state" : "active"
+        }, {
+          "label" : "1",
+          "value" : "3",
+          "state" : "active"
+        }, {
+          "label" : "2",
+          "value" : "2",
+          "state" : "active"
+        }, {
+          "label" : "3",
+          "value" : "5",
+          "state" : "active"
+        }, {
+          "label" : "4",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "5",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "6",
+          "value" : "2",
+          "state" : "normal"
+        } ],
+        "pointers" : [ {
+          "index" : 0,
+          "name" : "L",
+          "color" : "#EF4444"
+        }, {
+          "index" : 3,
+          "name" : "R",
+          "color" : "#10B981"
+        } ],
+        "windowRange" : [ 0, 3 ]
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Now Shrink Left Edge L to Trim Extra",
+      "instruction" : "Sum 11 has slack! Pull the left edge L right by one slot to drop the 1. The window [3, 2, 5] has sum 10 (still >= 7) and length 3!",
+      "mentalCue" : "Once valid, pull L inward to see if a shorter window still passes.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Drop 1 -> [3, 2, 5] sum = 10",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "Drop leftmost 1: [3, 2, 5] has sum 10 >= 7 (length 3)",
+        "formula" : "Best len = 3",
+        "cells" : [ {
+          "label" : "0",
+          "value" : "1",
+          "state" : "dim"
+        }, {
+          "label" : "1",
+          "value" : "3",
+          "state" : "match"
+        }, {
+          "label" : "2",
+          "value" : "2",
+          "state" : "match"
+        }, {
+          "label" : "3",
+          "value" : "5",
+          "state" : "match"
+        }, {
+          "label" : "4",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "5",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "6",
+          "value" : "2",
+          "state" : "normal"
+        } ],
+        "pointers" : [ {
+          "index" : 1,
+          "name" : "L",
+          "color" : "#EF4444"
+        }, {
+          "index" : 3,
+          "name" : "R",
+          "color" : "#10B981"
+        } ],
+        "windowRange" : [ 1, 3 ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Shrink L Again -> [2, 5] Hits Exact Sum 7!",
+      "instruction" : "Pull L past 3! Now the window is just [2, 5] with sum 7 (>= 7) and length 2. Pulling L again leaves [5] (sum 5 < 7), so L stops.",
+      "mentalCue" : "Stop shrinking the moment the window drops below the target.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "Length shrinks to 2!",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "Drop 3 -> [2, 5] gives sum = 7 with length 2!",
+        "formula" : "New best length = 2",
+        "cells" : [ {
+          "label" : "0",
+          "value" : "1",
+          "state" : "dim"
+        }, {
+          "label" : "1",
+          "value" : "3",
+          "state" : "dim"
+        }, {
+          "label" : "2",
+          "value" : "2",
+          "state" : "goal"
+        }, {
+          "label" : "3",
+          "value" : "5",
+          "state" : "goal"
+        }, {
+          "label" : "4",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "5",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "6",
+          "value" : "2",
+          "state" : "normal"
+        } ],
+        "pointers" : [ {
+          "index" : 2,
+          "name" : "L",
+          "color" : "#EF4444"
+        }, {
+          "index" : 3,
+          "name" : "R",
+          "color" : "#10B981"
+        } ],
+        "windowRange" : [ 2, 3 ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Expand R to Explore, Shrink L to Tighten",
+      "instruction" : "Neither edge ever moves backward. R walks once from left to right; L walks once behind it — checking every minimal window in one fast pass.",
+      "mentalCue" : "R expands to qualify; L shrinks to optimize.",
+      "durationSeconds" : 7,
+      "actionHighlight" : "Both edges only move right -> O(N)",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "Shortest valid subarray found: [2, 5] (length 2)",
+        "formula" : "Minimum length = 2",
+        "cells" : [ {
+          "label" : "0",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "1",
+          "value" : "3",
+          "state" : "normal"
+        }, {
+          "label" : "2",
+          "value" : "2",
+          "state" : "goal"
+        }, {
+          "label" : "3",
+          "value" : "5",
+          "state" : "goal"
+        }, {
+          "label" : "4",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "5",
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "label" : "6",
+          "value" : "2",
+          "state" : "normal"
+        } ],
+        "pointers" : [ {
+          "index" : 2,
+          "name" : "L",
+          "color" : "#10B981"
+        }, {
+          "index" : 3,
+          "name" : "R",
+          "color" : "#10B981"
+        } ],
+        "windowRange" : [ 2, 3 ]
+      }
+    } ],
+    "fullNarrationText" : "Picture an adjustable frame on [1, 3, 2, 5, 1, 1, 2]. Place a frame around [1, 3, 2, 5, 1, 1, 2] starting at the left. Stretch the right edge R across 1, 3, 2, and 5 until the total inside hits 11 (which is >= 7!). Sum 11 has slack! Pull the left edge L right by one slot to drop the 1. The window [3, 2, 5] has sum 10 (still >= 7) and length 3! Pull L past 3! Now the window is just [2, 5] with sum 7 (>= 7) and length 2. Pulling L again leaves [5] (sum 5 < 7), so L stops. Neither edge ever moves backward. R walks once from left to right; L walks once behind it — checking every minimal window in one fast pass."
+  },
+  "realityProbe" : {
+    "question" : "When the sliding window satisfies sum >= 7, why do we advance the left edge L instead of resetting?",
+    "options" : [ "To shrink away extra elements on the left and find the shortest valid window ending at R without recounting", "Because R must move backwards", "To reset the running sum to zero", "To double the window size" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "Both L and R only move forward, keeping the total work linear O(N)."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "for (int r = 0; r < n; r++) { sum += nums[r]; while (sum >= target) { minLen = Math.min(minLen, r - l + 1); sum -= nums[l++]; } }",
+    "timeComplexity" : "O(N)",
+    "spaceComplexity" : "O(1)",
+    "starterSnippet" : "public int minSubArrayLen(int target, int[] nums) {\n    int left = 0, sum = 0, minLen = Integer.MAX_VALUE;\n    for (int right = 0; right < nums.length; right++) {\n        sum += nums[right];\n        while (sum >= target) {\n            minLen = Math.min(minLen, right - left + 1);\n            sum -= nums[left++];\n        }\n    }\n    return minLen == Integer.MAX_VALUE ? 0 : minLen;\n}\n"
+  }
+}

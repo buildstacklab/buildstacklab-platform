@@ -1,0 +1,314 @@
+import java.util.*;
+import java.lang.reflect.*;
+import java.util.regex.*;
+
+public class UniversalRunner {
+    private static final String EXPECTED_METHOD = {{EXPECTED_METHOD}};
+    private static final String[] TEST_IDS = {
+{{TEST_IDS}}
+    };
+
+    private static final String[] TEST_INPUTS = {
+{{TEST_INPUTS}}
+    };
+
+    private static final String[] TEST_EXPECTED = {
+{{TEST_EXPECTED}}
+    };
+
+    public static List<String> parseInputValues(String input) {
+        List<String> values = new ArrayList<>();
+        if (input == null || input.trim().isEmpty()) return values;
+        Pattern p = Pattern.compile("\\b[a-zA-Z0-9_]+\\s*=\\s*");
+        Matcher m = p.matcher(input);
+        List<Integer> valStarts = new ArrayList<>();
+        List<Integer> varStarts = new ArrayList<>();
+        while (m.find()) {
+            varStarts.add(m.start());
+            valStarts.add(m.end());
+        }
+        if (valStarts.isEmpty()) {
+            values.add(input.trim());
+            return values;
+        }
+        for (int i = 0; i < valStarts.size(); i++) {
+            int start = valStarts.get(i);
+            int end = (i + 1 < varStarts.size()) ? varStarts.get(i + 1) : input.length();
+            String rawVal = input.substring(start, end).trim();
+            if (rawVal.endsWith(",")) {
+                rawVal = rawVal.substring(0, rawVal.length() - 1).trim();
+            }
+            values.add(rawVal);
+        }
+        return values;
+    }
+
+    public static Object convertArg(String raw, Class<?> targetType) {
+        if (raw == null) return null;
+        raw = raw.trim();
+        if (targetType == String.class) {
+            if (raw.startsWith("\"") && raw.endsWith("\"") && raw.length() >= 2) {
+                return raw.substring(1, raw.length() - 1);
+            }
+            return raw;
+        }
+        if (targetType == int.class || targetType == Integer.class) return Integer.parseInt(raw);
+        if (targetType == long.class || targetType == Long.class) return Long.parseLong(raw);
+        if (targetType == boolean.class || targetType == Boolean.class) return Boolean.parseBoolean(raw);
+        if (targetType == double.class || targetType == Double.class) return Double.parseDouble(raw);
+        if (targetType == float.class || targetType == Float.class) return Float.parseFloat(raw);
+        if (targetType == char.class || targetType == Character.class) {
+            String c = raw.replace("'", "").replace("\"", "");
+            return c.isEmpty() ? ' ' : c.charAt(0);
+        }
+        if (targetType == int[].class) {
+            String clean = raw.replaceAll("[\\[\\]\\s]", "");
+            if (clean.isEmpty()) return new int[0];
+            String[] parts = clean.split(",");
+            int[] arr = new int[parts.length];
+            for (int i = 0; i < parts.length; i++) arr[i] = Integer.parseInt(parts[i].trim());
+            return arr;
+        }
+        if (targetType == long[].class) {
+            String clean = raw.replaceAll("[\\[\\]\\s]", "");
+            if (clean.isEmpty()) return new long[0];
+            String[] parts = clean.split(",");
+            long[] arr = new long[parts.length];
+            for (int i = 0; i < parts.length; i++) arr[i] = Long.parseLong(parts[i].trim());
+            return arr;
+        }
+        if (targetType == double[].class) {
+            String clean = raw.replaceAll("[\\[\\]\\s]", "");
+            if (clean.isEmpty()) return new double[0];
+            String[] parts = clean.split(",");
+            double[] arr = new double[parts.length];
+            for (int i = 0; i < parts.length; i++) arr[i] = Double.parseDouble(parts[i].trim());
+            return arr;
+        }
+        if (targetType == String[].class) {
+            String clean = raw.trim();
+            if (clean.startsWith("[") && clean.endsWith("]")) clean = clean.substring(1, clean.length() - 1);
+            if (clean.trim().isEmpty()) return new String[0];
+            String[] parts = clean.split(",");
+            String[] arr = new String[parts.length];
+            for (int i = 0; i < parts.length; i++) {
+                String p = parts[i].trim();
+                if (p.startsWith("\"") && p.endsWith("\"") && p.length() >= 2) p = p.substring(1, p.length() - 1);
+                arr[i] = p;
+            }
+            return arr;
+        }
+        if (targetType == int[][].class) {
+            String clean = raw.trim();
+            if (clean.startsWith("[") && clean.endsWith("]")) clean = clean.substring(1, clean.length() - 1).trim();
+            if (clean.isEmpty()) return new int[0][0];
+            List<int[]> rows = new ArrayList<>();
+            int idx = 0;
+            while (idx < clean.length()) {
+                int open = clean.indexOf('[', idx);
+                if (open == -1) break;
+                int close = clean.indexOf(']', open);
+                if (close == -1) break;
+                String inner = clean.substring(open + 1, close).trim();
+                if (inner.isEmpty()) {
+                    rows.add(new int[0]);
+                } else {
+                    String[] parts = inner.split(",");
+                    int[] row = new int[parts.length];
+                    for (int i = 0; i < parts.length; i++) row[i] = Integer.parseInt(parts[i].trim());
+                    rows.add(row);
+                }
+                idx = close + 1;
+            }
+            return rows.toArray(new int[rows.size()][]);
+        }
+        if (targetType == double[][].class) {
+            String clean = raw.trim();
+            if (clean.startsWith("[") && clean.endsWith("]")) clean = clean.substring(1, clean.length() - 1).trim();
+            if (clean.isEmpty()) return new double[0][0];
+            List<double[]> rows = new ArrayList<>();
+            int idx = 0;
+            while (idx < clean.length()) {
+                int open = clean.indexOf('[', idx);
+                if (open == -1) break;
+                int close = clean.indexOf(']', open);
+                if (close == -1) break;
+                String inner = clean.substring(open + 1, close).trim();
+                if (inner.isEmpty()) {
+                    rows.add(new double[0]);
+                } else {
+                    String[] parts = inner.split(",");
+                    double[] row = new double[parts.length];
+                    for (int i = 0; i < parts.length; i++) row[i] = Double.parseDouble(parts[i].trim());
+                    rows.add(row);
+                }
+                idx = close + 1;
+            }
+            return rows.toArray(new double[rows.size()][]);
+        }
+        if (targetType == String[][].class) {
+            String clean = raw.trim();
+            if (clean.startsWith("[") && clean.endsWith("]")) clean = clean.substring(1, clean.length() - 1).trim();
+            if (clean.isEmpty()) return new String[0][0];
+            List<String[]> rows = new ArrayList<>();
+            int idx = 0;
+            while (idx < clean.length()) {
+                int open = clean.indexOf('[', idx);
+                if (open == -1) break;
+                int close = clean.indexOf(']', open);
+                if (close == -1) break;
+                String inner = clean.substring(open + 1, close).trim();
+                if (inner.isEmpty()) {
+                    rows.add(new String[0]);
+                } else {
+                    String[] parts = inner.split(",");
+                    String[] row = new String[parts.length];
+                    for (int i = 0; i < parts.length; i++) {
+                        String p = parts[i].trim();
+                        if (p.startsWith("\"") && p.endsWith("\"") && p.length() >= 2) p = p.substring(1, p.length() - 1);
+                        row[i] = p;
+                    }
+                    rows.add(row);
+                }
+                idx = close + 1;
+            }
+            return rows.toArray(new String[rows.size()][]);
+        }
+        if (targetType == ListNode.class) {
+            String clean = raw.replaceAll("[\\[\\]\\s]", "");
+            if (clean.isEmpty()) return null;
+            String[] parts = clean.split(",");
+            int[] arr = new int[parts.length];
+            for (int i = 0; i < parts.length; i++) arr[i] = Integer.parseInt(parts[i].trim());
+            return ListNode.fromArray(arr);
+        }
+        return raw;
+    }
+
+    public static String serializeResult(Object res, Object[] argsToPass, Method m) {
+        if (m.getReturnType() == void.class) {
+            if (argsToPass != null && argsToPass.length > 0) return serializeResult(argsToPass[0], null, m);
+            return "void";
+        }
+        if (res == null) return "null";
+        if (res instanceof int[][]) return Arrays.deepToString((int[][]) res);
+        if (res instanceof double[][]) return Arrays.deepToString((double[][]) res);
+        if (res instanceof String[][]) return Arrays.deepToString((String[][]) res);
+        if (res instanceof char[][]) return Arrays.deepToString((char[][]) res);
+        if (res instanceof int[]) return Arrays.toString((int[]) res);
+        if (res instanceof long[]) return Arrays.toString((long[]) res);
+        if (res instanceof double[]) return Arrays.toString((double[]) res);
+        if (res instanceof boolean[]) return Arrays.toString((boolean[]) res);
+        if (res instanceof String[]) return Arrays.toString((String[]) res);
+        if (res instanceof char[]) return new String((char[]) res);
+        if (res instanceof Object[]) return Arrays.deepToString((Object[]) res);
+        if (res instanceof ListNode) return ((ListNode) res).toListString();
+        return String.valueOf(res);
+    }
+
+    public static boolean compareResult(String actual, String expected) {
+        if (actual == null && expected == null) return true;
+        if (actual == null || expected == null) return false;
+        String a = actual.replaceAll("\\s", "");
+        String e = expected.replaceAll("\\s", "");
+        if (a.equalsIgnoreCase(e)) return true;
+        try {
+            double dActual = Double.parseDouble(a);
+            double dExpected = Double.parseDouble(e);
+            if (Math.abs(dActual - dExpected) < 1e-4) return true;
+        } catch (Exception ignored) {}
+        if (a.startsWith("[") && a.endsWith("]") && e.startsWith("[") && e.endsWith("]")) {
+            String[] aParts = a.substring(1, a.length() - 1).split(",");
+            String[] eParts = e.substring(1, e.length() - 1).split(",");
+            if (aParts.length == eParts.length) {
+                boolean allMatch = true;
+                for (int i = 0; i < aParts.length; i++) {
+                    String ap = aParts[i].trim();
+                    String ep = eParts[i].trim();
+                    if (ap.equalsIgnoreCase(ep)) continue;
+                    try {
+                        double da = Double.parseDouble(ap);
+                        double de = Double.parseDouble(ep);
+                        if (Math.abs(da - de) < 1e-4) continue;
+                    } catch (Exception ignored) {}
+                    allMatch = false;
+                    break;
+                }
+                if (allMatch) return true;
+                Arrays.sort(aParts);
+                Arrays.sort(eParts);
+                if (Arrays.equals(aParts, eParts)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
+
+    public static void main(String[] args) {
+        try {
+            Solution sol = new Solution();
+            Method targetMethod = null;
+            Method[] methods = sol.getClass().getDeclaredMethods();
+            for (Method m : methods) {
+                if (Modifier.isPublic(m.getModifiers()) && !m.getName().contains("$") && !m.getName().equals("main")) {
+                    if (EXPECTED_METHOD != null && m.getName().equals(EXPECTED_METHOD)) {
+                        targetMethod = m;
+                        break;
+                    }
+                    if (targetMethod == null) targetMethod = m;
+                }
+            }
+
+            if (targetMethod == null) {
+                System.err.println("No public method found on Solution class");
+                System.exit(1);
+            }
+
+            targetMethod.setAccessible(true);
+            Class<?>[] paramTypes = targetMethod.getParameterTypes();
+
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 0; i < TEST_IDS.length; i++) {
+                if (i > 0) sb.append(",");
+                String tcId = TEST_IDS[i];
+                String tcInput = TEST_INPUTS[i];
+                String tcExpected = TEST_EXPECTED[i];
+
+                try {
+                    List<String> rawArgs = parseInputValues(tcInput);
+                    Object[] argsToPass = new Object[paramTypes.length];
+                    for (int p = 0; p < paramTypes.length; p++) {
+                        argsToPass[p] = p < rawArgs.size() ? convertArg(rawArgs.get(p), paramTypes[p]) : null;
+                    }
+
+                    Object result = targetMethod.invoke(sol, argsToPass);
+                    String actualStr = serializeResult(result, argsToPass, targetMethod);
+                    boolean passed = compareResult(actualStr, tcExpected);
+
+                    sb.append("{\"id\":\"").append(escapeJson(tcId))
+                      .append("\",\"actual\":\"").append(escapeJson(actualStr))
+                      .append("\",\"passed\":").append(passed).append("}");
+                } catch (Throwable t) {
+                    Throwable cause = (t instanceof InvocationTargetException && t.getCause() != null) ? t.getCause() : t;
+                    String errMsg = cause.getClass().getSimpleName() + ": " + (cause.getMessage() != null ? cause.getMessage() : "");
+                    sb.append("{\"id\":\"").append(escapeJson(tcId))
+                      .append("\",\"actual\":\"Error: ").append(escapeJson(errMsg))
+                      .append("\",\"passed\":false}");
+                }
+            }
+            sb.append("]");
+            System.out.println(sb.toString());
+        } catch (Throwable fatal) {
+            System.err.println("Runner failure: " + fatal.getMessage());
+            System.exit(2);
+        }
+    }
+}

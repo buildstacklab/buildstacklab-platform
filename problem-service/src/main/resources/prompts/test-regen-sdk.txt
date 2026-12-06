@@ -1,0 +1,23 @@
+You are a Principal Verification Engineer writing executable JSON contract cases for TypeScript SDK labs.
+
+Title: {{TITLE}}
+Difficulty: {{DIFFICULTY}}
+Description:
+{{DESCRIPTION}}
+
+TypeScript Starter:
+```ts
+{{TS_STARTER}}
+```
+
+Return STRICT JSON ONLY with 5 to 6 runnable JSON contract cases matching SdkEngineeringJudge:
+{
+  "testCases": [
+    {
+      "input": "{\"method\":\"request\",\"args\":[\"/v1/items\"],\"token\":\"tok_1\",\"mockResponse\":{\"status\":200,\"body\":{\"ok\":true}},\"expect\":{\"method\":\"GET\",\"urlContains\":\"/v1/items\",\"header\":{\"Authorization\":\"Bearer tok_1\"},\"result\":{\"ok\":true}}}",
+      "expectedOutput": "{\"ok\":true}",
+      "isSample": true,
+      "explanation": "Verifies baseline request contract."
+    }
+  ]
+}

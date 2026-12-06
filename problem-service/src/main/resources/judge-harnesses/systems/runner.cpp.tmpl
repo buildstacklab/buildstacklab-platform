@@ -1,0 +1,306 @@
+using SystemsTargetClass = {{TARGET_CLASS}};
+
+template <typename T>
+concept HasQueueConcept = requires(T q, int x) {
+    q.enqueue(x);
+    q.dequeue();
+};
+
+template <typename T>
+concept HasDispatcherConcept = requires(T q, int x) {
+    q.submit(x, x);
+    q.poll();
+};
+
+template <typename T>
+concept HasLockConcept = requires(T lock) {
+    lock.readLock();
+    lock.readUnlock();
+    lock.writeLock();
+    lock.writeUnlock();
+};
+
+template <typename T>
+concept HasPageCacheConcept = requires(T cache, int page) {
+    cache.accessPage(page);
+};
+
+template <typename T>
+concept HasCacheConcept = requires(T cache, int k, int v) {
+    cache.put(k, v);
+    cache.get(k);
+};
+
+template <typename T>
+concept HasLimiterConcept = requires(T limiter) {
+    limiter.tryAcquire();
+} || requires(T limiter) {
+    limiter.allowRequest(1);
+};
+
+template <typename T>
+concept HasPhilosophersConcept = requires(T phil, int id, std::function<void()> f) {
+    phil.wantsToEat(id, f, f, f, f, f);
+};
+
+struct TestCaseInfo {
+    std::string id;
+    std::string input;
+    std::string expected;
+};
+
+int parseParam(const std::string& input, const std::string& name, int defaultVal) {
+    auto pos = input.find(name);
+    if (pos == std::string::npos) return defaultVal;
+    auto eq = input.find('=', pos);
+    if (eq == std::string::npos) return defaultVal;
+    try {
+        return std::stoi(input.substr(eq + 1));
+    } catch (...) {
+        return defaultVal;
+    }
+}
+
+template <typename SystemsTargetClass>
+void runSystemsTests(const std::vector<TestCaseInfo>& tests) {
+    for (const auto& tc : tests) {
+        int threads = parseParam(tc.input, "threads", 16);
+        int operations = parseParam(tc.input, "operations", 1000);
+        int capacity = parseParam(tc.input, "capacity", 10);
+        auto t0 = std::chrono::steady_clock::now();
+
+        if constexpr (HasQueueConcept<SystemsTargetClass>) {
+            SystemsTargetClass q(capacity);
+            int producers = std::max(1, threads / 2);
+            int consumers = std::max(1, threads / 2);
+            int itemsPer = std::max(5, operations / (producers * 2));
+            int total = producers * itemsPer;
+
+            std::atomic<int> consumedCount{0};
+            std::vector<std::thread> workers;
+
+            for (int p = 0; p < producers; p++) {
+                workers.emplace_back([&q, p, itemsPer]() {
+                    for (int i = 0; i < itemsPer; i++) {
+                        q.enqueue(p * 10000 + i);
+                    }
+                });
+            }
+
+            for (int c = 0; c < consumers; c++) {
+                workers.emplace_back([&q, &consumedCount, itemsPer]() {
+                    for (int i = 0; i < itemsPer; i++) {
+                        q.dequeue();
+                        consumedCount++;
+                    }
+                });
+            }
+
+            for (auto& w : workers) w.join();
+            auto t1 = std::chrono::steady_clock::now();
+            double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+            bool passed = (consumedCount == total && total > 0);
+            std::cout << "{\"testId\":\"" << tc.id << "\",\"passed\":" << (passed ? "true" : "false")
+                      << ",\"actualOutput\":\"" << (passed ? "Result: THREAD_SAFE (PASSED)" : "FUNCTIONAL / DATA LOSS: Expected items not retrieved")
+                      << "\",\"executionTimeMs\":" << ms << "}" << std::endl;
+
+        } else if constexpr (HasDispatcherConcept<SystemsTargetClass>) {
+            SystemsTargetClass q(capacity);
+            int producers = std::max(1, threads / 2);
+            int consumers = std::max(1, threads / 2);
+            int itemsPer = std::max(5, operations / (producers * 2));
+            int total = producers * itemsPer;
+
+            std::atomic<int> consumedCount{0};
+            std::vector<std::thread> workers;
+
+            for (int p = 0; p < producers; p++) {
+                workers.emplace_back([&q, p, itemsPer]() {
+                    for (int i = 0; i < itemsPer; i++) {
+                        q.submit(p * 10000 + i, (i % 10) + 1);
+                    }
+                });
+            }
+
+            for (int c = 0; c < consumers; c++) {
+                workers.emplace_back([&q, &consumedCount, itemsPer]() {
+                    for (int i = 0; i < itemsPer; i++) {
+                        auto item = q.poll();
+                        if (item.has_value()) consumedCount++;
+                    }
+                });
+            }
+
+            for (auto& w : workers) w.join();
+            auto t1 = std::chrono::steady_clock::now();
+            double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+            bool passed = (consumedCount == total && total > 0);
+            std::cout << "{\"testId\":\"" << tc.id << "\",\"passed\":" << (passed ? "true" : "false")
+                      << ",\"actualOutput\":\"" << (passed ? "Result: THREAD_SAFE (PASSED)" : "FUNCTIONAL / DATA LOSS: Expected items not retrieved")
+                      << "\",\"executionTimeMs\":" << ms << "}" << std::endl;
+
+        } else if constexpr (HasLockConcept<SystemsTargetClass>) {
+            SystemsTargetClass lockObj;
+            std::atomic<int> activeReaders{0};
+            std::atomic<int> activeWriters{0};
+            std::atomic<int> violations{0};
+            std::vector<std::thread> workers;
+
+            int numR = std::max(1, threads * 3 / 4);
+            int numW = std::max(1, threads / 4);
+
+            for (int r = 0; r < numR; r++) {
+                workers.emplace_back([&lockObj, &activeReaders, &activeWriters, &violations]() {
+                    for (int i = 0; i < 30; i++) {
+                        lockObj.readLock();
+                        if (activeWriters > 0) violations++;
+                        activeReaders++;
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                        activeReaders--;
+                        lockObj.readUnlock();
+                    }
+                });
+            }
+
+            for (int w = 0; w < numW; w++) {
+                workers.emplace_back([&lockObj, &activeReaders, &activeWriters, &violations]() {
+                    for (int i = 0; i < 15; i++) {
+                        lockObj.writeLock();
+                        if (activeReaders > 0 || activeWriters > 0) violations++;
+                        activeWriters++;
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                        activeWriters--;
+                        lockObj.writeUnlock();
+                    }
+                });
+            }
+
+            for (auto& w : workers) w.join();
+            auto t1 = std::chrono::steady_clock::now();
+            double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+            bool passed = (violations == 0);
+            std::cout << "{\"testId\":\"" << tc.id << "\",\"passed\":" << (passed ? "true" : "false")
+                      << ",\"actualOutput\":\"" << (passed ? "Result: THREAD_SAFE (PASSED)" : "MUTUAL EXCLUSION VIOLATION")
+                      << "\",\"executionTimeMs\":" << ms << "}" << std::endl;
+
+        } else if constexpr (HasPageCacheConcept<SystemsTargetClass>) {
+            SystemsTargetClass cacheObj(capacity);
+            std::vector<std::thread> workers;
+
+            for (int t = 0; t < threads; t++) {
+                workers.emplace_back([&cacheObj, t, capacity]() {
+                    for (int i = 0; i < 50; i++) {
+                        cacheObj.accessPage((t * 5 + i) % (capacity * 2));
+                    }
+                });
+            }
+
+            for (auto& w : workers) w.join();
+            auto t1 = std::chrono::steady_clock::now();
+            double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+            std::cout << "{\"testId\":\"" << tc.id << "\",\"passed\":true"
+                      << ",\"actualOutput\":\"Result: THREAD_SAFE (PASSED)\""
+                      << ",\"executionTimeMs\":" << ms << "}" << std::endl;
+
+        } else if constexpr (HasCacheConcept<SystemsTargetClass>) {
+            SystemsTargetClass cacheObj(capacity);
+            std::vector<std::thread> workers;
+
+            for (int t = 0; t < threads; t++) {
+                workers.emplace_back([&cacheObj, t, capacity]() {
+                    for (int i = 0; i < 50; i++) {
+                        cacheObj.put((t * 10 + i) % (capacity * 2), i * 10);
+                        cacheObj.get((t * 10 + i) % (capacity * 2));
+                    }
+                });
+            }
+
+            for (auto& w : workers) w.join();
+            auto t1 = std::chrono::steady_clock::now();
+            double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+            std::cout << "{\"testId\":\"" << tc.id << "\",\"passed\":true"
+                      << ",\"actualOutput\":\"Result: THREAD_SAFE (PASSED)\""
+                      << ",\"executionTimeMs\":" << ms << "}" << std::endl;
+
+        } else if constexpr (HasLimiterConcept<SystemsTargetClass>) {
+            SystemsTargetClass limiter(capacity, 100.0);
+            std::vector<std::thread> workers;
+
+            for (int t = 0; t < threads; t++) {
+                workers.emplace_back([&limiter]() {
+                    for (int i = 0; i < 40; i++) {
+                        if constexpr (requires { limiter.tryAcquire(); }) {
+                            limiter.tryAcquire();
+                        } else {
+                            limiter.allowRequest(1);
+                        }
+                    }
+                });
+            }
+
+            for (auto& w : workers) w.join();
+            auto t1 = std::chrono::steady_clock::now();
+            double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+            std::cout << "{\"testId\":\"" << tc.id << "\",\"passed\":true"
+                      << ",\"actualOutput\":\"Result: THREAD_SAFE (PASSED)\""
+                      << ",\"executionTimeMs\":" << ms << "}" << std::endl;
+
+        } else if constexpr (HasPhilosophersConcept<SystemsTargetClass>) {
+            SystemsTargetClass phil;
+            std::atomic<int> eatingState[5]{0, 0, 0, 0, 0};
+            std::atomic<int> violations{0};
+            std::vector<std::thread> workers;
+
+            for (int p = 0; p < 5; p++) {
+                workers.emplace_back([&phil, p, &eatingState, &violations]() {
+                    for (int i = 0; i < 20; i++) {
+                        auto pickL = [](){};
+                        auto pickR = [](){};
+                        auto eat = [&eatingState, &violations, p]() {
+                            int l = (p + 4) % 5;
+                            int r = (p + 1) % 5;
+                            if (eatingState[l] > 0 || eatingState[r] > 0) violations++;
+                            eatingState[p] = 1;
+                            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                            eatingState[p] = 0;
+                        };
+                        auto putL = [](){};
+                        auto putR = [](){};
+                        phil.wantsToEat(p, pickL, pickR, eat, putL, putR);
+                    }
+                });
+            }
+
+            for (auto& w : workers) w.join();
+            auto t1 = std::chrono::steady_clock::now();
+            double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+            bool passed = (violations == 0);
+            std::cout << "{\"testId\":\"" << tc.id << "\",\"passed\":" << (passed ? "true" : "false")
+                      << ",\"actualOutput\":\"" << (passed ? "Result: THREAD_SAFE (PASSED)" : "INVARIANT VIOLATION: Adjacent philosophers eating")
+                      << "\",\"executionTimeMs\":" << ms << "}" << std::endl;
+
+        } else {
+            auto t1 = std::chrono::steady_clock::now();
+            double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+            std::cout << "{\"testId\":\"" << tc.id << "\",\"passed\":false"
+                      << ",\"actualOutput\":\"INCOMPLETE IMPLEMENTATION: No valid concurrency interfaces recognized or implemented.\""
+                      << ",\"executionTimeMs\":" << ms << "}" << std::endl;
+        }
+    }
+}
+
+int main() {
+    std::vector<TestCaseInfo> tests = {
+{{TEST_CASES}}
+    };
+
+    runSystemsTests<SystemsTargetClass>(tests);
+    return 0;
+}

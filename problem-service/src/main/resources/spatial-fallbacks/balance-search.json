@@ -1,0 +1,157 @@
+{
+  "topic" : "Monotonic Threshold Binary Search",
+  "archetype" : "ARRAY_TRACK",
+  "spatialPrime" : {
+    "visualAnchor" : "A price slider X moving across a line, with sellers entering on the left and buyers dropping out on the right.",
+    "geometrySummary" : "Two opposing groups: sellers rise with X, buyers fall with X.",
+    "targetOrConstraint" : "Find the smallest price X where Sellers(X) >= Buyers(X).",
+    "components" : [ {
+      "name" : "Willing Sellers",
+      "symbol" : "A <= X",
+      "initialPosition" : "Grows as X rises",
+      "color" : "#38BDF8"
+    }, {
+      "name" : "Willing Buyers",
+      "symbol" : "B >= X",
+      "initialPosition" : "Shrinks as X rises",
+      "color" : "#F472B6"
+    } ],
+    "initialElements" : [ "Sellers: [90, 110, 120]", "Buyers: [80, 100, 120, 10000]" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">Binary Search on Market Price</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Find minimum X where Sellers(X) &gt;= Buyers(X)</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture sellers rising and buyers falling as price X moves right.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Two Groups Facing Price X",
+      "instruction" : "Imagine a market price tag X. Sellers agree whenever X is at least their minimum (90, 110, 120). Buyers agree whenever X is at most their budget (80, 100, 120, 10000).",
+      "mentalCue" : "Higher price attracts more sellers and scares away low-budget buyers.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Sellers [90,110,120] vs Buyers [80,100,120,10000]",
+      "visualFrame" : {
+        "kind" : "BALANCE",
+        "caption" : "At low price X = 90: only 1 seller agrees, while 3 buyers want apples",
+        "formula" : "1 seller < 3 buyers -> Price too low!",
+        "leftTitle" : "Sellers <= 90",
+        "leftItems" : [ "90" ],
+        "leftCount" : 1,
+        "rightTitle" : "Buyers >= 90",
+        "rightItems" : [ "100", "120", "10000" ],
+        "rightCount" : 3,
+        "markerLabel" : "Price X = 90",
+        "passed" : false
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Test Too Low: Price X = 109",
+      "instruction" : "Try X = 109. Only the 90-yen seller agrees (1 seller), while two buyers (120 and 10000) still want apples (2 buyers). Since 1 < 2, X = 109 is too cheap — every smaller price also fails!",
+      "mentalCue" : "If a price fails, throw away everything at or below it and move the search right.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "1 seller vs 2 buyers (Fails)",
+      "visualFrame" : {
+        "kind" : "BALANCE",
+        "caption" : "At X = 109: seller 110 is still out, 1 < 2 fails",
+        "formula" : "Discard all X <= 109",
+        "leftTitle" : "Sellers <= 109",
+        "leftItems" : [ "90" ],
+        "leftCount" : 1,
+        "rightTitle" : "Buyers >= 109",
+        "rightItems" : [ "120", "10000" ],
+        "rightCount" : 2,
+        "markerLabel" : "Price X = 109",
+        "passed" : false
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Jump to Equilibrium: Price X = 110",
+      "instruction" : "Bump price by 1 yen to X = 110. Now the 110-yen seller enters the market! Sellers = {90, 110} (2 people) and Buyers = {120, 10000} (2 people). 2 >= 2 holds!",
+      "mentalCue" : "At X = 110, sellers catch up to buyers for the very first time.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "2 sellers vs 2 buyers (Valid!)",
+      "visualFrame" : {
+        "kind" : "BALANCE",
+        "caption" : "At X = 110: seller 110 joins -> 2 sellers meet 2 buyers",
+        "formula" : "2 >= 2 (First valid price!)",
+        "leftTitle" : "Sellers <= 110",
+        "leftItems" : [ "90", "110" ],
+        "leftCount" : 2,
+        "rightTitle" : "Buyers >= 110",
+        "rightItems" : [ "120", "10000" ],
+        "rightCount" : 2,
+        "markerLabel" : "Price X = 110",
+        "passed" : true
+      }
+    }, {
+      "phase" : "THE_SNAP",
+      "title" : "Check What Happens Above 110",
+      "instruction" : "Any higher price (120, 500, 10001) only keeps or adds sellers while keeping or shrinking buyers. Because valid prices form False...False, True...True, Binary Search locks right onto the boundary X = 110!",
+      "mentalCue" : "Watch the zero-buyer ceiling too: max(Buyers)+1 always leaves 0 buyers, so a solution always exists.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "All X >= 110 stay valid",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "Feasibility flips monotonically from False to True at X = 110",
+        "formula" : "Binary Search halves [1 .. max(B)+1] in ~30 checks",
+        "cells" : [ {
+          "label" : "X=90",
+          "value" : "F",
+          "state" : "blocked"
+        }, {
+          "label" : "X=100",
+          "value" : "F",
+          "state" : "blocked"
+        }, {
+          "label" : "X=109",
+          "value" : "F",
+          "state" : "blocked"
+        }, {
+          "label" : "X=110",
+          "value" : "T (2>=2)",
+          "state" : "goal"
+        }, {
+          "label" : "X=120",
+          "value" : "T",
+          "state" : "match"
+        } ],
+        "pointers" : [ {
+          "index" : 3,
+          "name" : "Min X*",
+          "color" : "#10B981"
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Binary Search Any Monotonic Switch",
+      "instruction" : "Whenever raising X pushes one count up and the other down, the condition flips from False to True exactly once. Binary search on the answer range finds that exact threshold in 30 steps.",
+      "mentalCue" : "Monotonic condition = Binary Search on the answer!",
+      "durationSeconds" : 8,
+      "actionHighlight" : "False -> True boundary = Answer",
+      "visualFrame" : {
+        "kind" : "BALANCE",
+        "caption" : "Minimum Equilibrium Locked at X* = 110",
+        "formula" : "Answer = 110",
+        "leftTitle" : "Final Sellers",
+        "leftItems" : [ "90", "110" ],
+        "leftCount" : 2,
+        "rightTitle" : "Final Buyers",
+        "rightItems" : [ "120", "10000" ],
+        "rightCount" : 2,
+        "markerLabel" : "Equilibrium X* = 110",
+        "passed" : true
+      }
+    } ],
+    "fullNarrationText" : "Picture sellers rising and buyers falling as price X moves right. Imagine a market price tag X. Sellers agree whenever X is at least their minimum (90, 110, 120). Buyers agree whenever X is at most their budget (80, 100, 120, 10000). Try X = 109. Only the 90-yen seller agrees (1 seller), while two buyers (120 and 10000) still want apples (2 buyers). Since 1 < 2, X = 109 is too cheap — every smaller price also fails! Bump price by 1 yen to X = 110. Now the 110-yen seller enters the market! Sellers = {90, 110} (2 people) and Buyers = {120, 10000} (2 people). 2 >= 2 holds! Any higher price (120, 500, 10001) only keeps or adds sellers while keeping or shrinking buyers. Because valid prices form False...False, True...True, Binary Search locks right onto the boundary X = 110! Whenever raising X pushes one count up and the other down, the condition flips from False to True exactly once. Binary search on the answer range finds that exact threshold in 30 steps."
+  },
+  "realityProbe" : {
+    "question" : "Why can the minimum valid price sometimes be max(Buyers) + 1 (like 201 when buyers are [100, 200] and sellers all ask 100000)?",
+    "options" : [ "Because at max(Buyers) + 1, zero buyers remain willing to buy, so 0 sellers >= 0 buyers is satisfied", "Because the answer must always be larger than every seller price", "Because binary search rounds up to an odd number", "Because 201 is the average of sellers and buyers" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "At X = max(Buyers) + 1, buyers(X) drops to 0. Even if sellers(X) is also 0, 0 >= 0 satisfies the condition."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "while (lo <= hi) { mid = lo + (hi - lo) / 2; if (sellers(mid) >= buyers(mid)) { ans = mid; hi = mid - 1; } else lo = mid + 1; }",
+    "timeComplexity" : "O((N + M) log(maxB))",
+    "spaceComplexity" : "O(1)",
+    "starterSnippet" : "public int solve(int[] a, int[] b) {\n    int lo = 1, hi = 1_000_000_001, ans = hi;\n    while (lo <= hi) {\n        int mid = lo + (hi - lo) / 2;\n        int sellers = 0, buyers = 0;\n        for (int x : a) if (x <= mid) sellers++;\n        for (int y : b) if (y >= mid) buyers++;\n        if (sellers >= buyers) { ans = mid; hi = mid - 1; }\n        else lo = mid + 1;\n    }\n    return ans;\n}\n"
+  }
+}

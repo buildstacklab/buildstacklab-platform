@@ -1,0 +1,175 @@
+{
+  "counter" : {
+    "title" : "Lock-Free Bounded Atomic Counter",
+    "slugPrefix" : "lock-free-bounded-atomic-counter",
+    "difficulty" : "EASY",
+    "track" : "SYSTEMS",
+    "category" : "Concurrency",
+    "description" : "Implement a thread-safe, lock-free **Bounded Atomic Counter** supporting concurrent increments and decrements within the range `[0, maxLimit]`.\n\n### Required Operations:\n- `increment()`: Atomically increments the counter if `current < maxLimit`. Returns `true` if incremented, `false` if at capacity.\n- `decrement()`: Atomically decrements the counter if `current > 0`. Returns `true` if decremented, `false` if zero.\n- `get()`: Returns current counter value atomically.\n\n### Invariants & Requirements:\n- Must use atomic Compare-And-Swap (CAS) primitives (e.g. `AtomicInteger.compareAndSet`).\n- Heavy mutex locks (`synchronized`, `ReentrantLock`) are strictly prohibited.\n- Zero lost updates or counter drift under 32 concurrent worker threads.",
+    "constraints" : [ ],
+    "invariants" : [ "Range: 0 <= counter <= maxLimit (1 <= maxLimit <= 1,000,000)", "Thread safety: Up to 32 concurrent worker threads", "Lock-free execution: Only atomic CAS loops permitted", "Zero data races or memory inconsistency" ],
+    "tags" : [ "Concurrency", "Atomic", "Lock-Free", "CAS" ],
+    "testHarnessCode" : "Threads: 32 workers\nTotal operations: 100,000\nLost updates: 0\nCAS contention retries: 4,120\nResult: LOCK_FREE_SAFE (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.concurrent.atomic.AtomicInteger;\n\npublic class BoundedAtomicCounter {\n    private final AtomicInteger value = new AtomicInteger(0);\n    private final int maxLimit;\n\n    public BoundedAtomicCounter(int maxLimit) {\n        this.maxLimit = maxLimit;\n    }\n\n    public boolean increment() {\n        while (true) {\n            int current = value.get();\n            if (current >= maxLimit) return false;\n            if (value.compareAndSet(current, current + 1)) return true;\n        }\n    }\n\n    public boolean decrement() {\n        while (true) {\n            int current = value.get();\n            if (current <= 0) return false;\n            if (value.compareAndSet(current, current - 1)) return true;\n        }\n    }\n\n    public int get() {\n        return value.get();\n    }\n}",
+      "C++" : "#include <atomic>\n\nclass BoundedAtomicCounter {\nprivate:\n    std::atomic<int> value{0};\n    int maxLimit;\n\npublic:\n    BoundedAtomicCounter(int limit) : maxLimit(limit) {}\n\n    bool increment() {\n        int curr = value.load();\n        while (curr < maxLimit && !value.compare_exchange_weak(curr, curr + 1)) {}\n        return curr < maxLimit;\n    }\n\n    bool decrement() {\n        int curr = value.load();\n        while (curr > 0 && !value.compare_exchange_weak(curr, curr - 1)) {}\n        return curr > 0;\n    }\n\n    int get() const {\n        return value.load();\n    }\n};",
+      "Python3" : "import threading\n\nclass BoundedAtomicCounter:\n    def __init__(self, max_limit: int):\n        self.max_limit = max_limit\n        self.value = 0\n        self.lock = threading.Lock()\n\n    def increment(self) -> bool:\n        with self.lock:\n            if self.value < self.max_limit:\n                self.value += 1\n                return True\n            return False\n\n    def decrement(self) -> bool:\n        with self.lock:\n            if self.value > 0:\n                self.value -= 1\n                return True\n            return False\n\n    def get(self) -> int:\n        with self.lock:\n            return self.value"
+    },
+    "testCases" : [ {
+      "input" : "threads = 16, limit = 1000",
+      "expectedOutput" : "Result: THREAD_SAFE (PASSED)",
+      "sample" : true,
+      "explanation" : "Concurrent increment and decrement stress test."
+    } ]
+  },
+  "token-bucket" : {
+    "title" : "High-Throughput Token Bucket Rate Limiter",
+    "slugPrefix" : "token-bucket-rate-limiter",
+    "difficulty" : "EASY",
+    "track" : "SYSTEMS",
+    "category" : "Kernel Primitives",
+    "description" : "Implement a thread-safe **Token Bucket Rate Limiter** used by network firewalls, API gateways, and kernel network traffic shapers.\n\nThe bucket has capacity `maxTokens` and replenishes at `refillRate` tokens per second.\n\n### Method Contract:\n- `allowRequest(tokens)`: Returns `true` if sufficient tokens exist in bucket and atomically consumes them; returns `false` if insufficient (HTTP 429 Too Many Requests).\n\n### Invariants:\n- Lazy replenishment based on timestamp delta (`System.currentTimeMillis()`) instead of background timer threads.\n- Clock resolution with millisecond precision and zero drift.",
+    "constraints" : [ ],
+    "invariants" : [ "Precision: Millisecond-level clock resolution", "Thread safety: Atomic token replenishment under burst traffic", "Bounded tokens: 0 <= currentTokens <= capacity" ],
+    "tags" : [ "Rate Limiter", "Concurrency", "Kernel", "Network" ],
+    "testHarnessCode" : "Incoming burst QPS: 5,000 req/s\nAllowed: 1,000\nRejected (429): 4,000\nLatency: 0.02 ms/check\nResult: VERIFIED (PASSED)",
+    "starterTemplates" : {
+      "Java" : "public class TokenBucketRateLimiter {\n    private final long capacity;\n    private final double refillRatePerMs;\n    // TODO: Define token storage and lastRefill timestamp\n\n    public TokenBucketRateLimiter(long capacity, double refillRatePerSecond) {\n        this.capacity = capacity;\n        this.refillRatePerMs = refillRatePerSecond / 1000.0;\n        // TODO: Initialize tokens and timestamp\n    }\n\n    public synchronized boolean allowRequest(int requiredTokens) {\n        // TODO: Refill tokens based on elapsed time and consume if available\n        return false;\n    }\n}",
+      "C++" : "#include <chrono>\n#include <mutex>\n#include <algorithm>\n\nclass TokenBucketRateLimiter {\nprivate:\n    long capacity;\n    double refillRatePerMs;\n    // TODO: Mutex and token tracking members\n\npublic:\n    TokenBucketRateLimiter(long cap, double ratePerSec) : capacity(cap), refillRatePerMs(ratePerSec / 1000.0) {\n        // TODO: Initialize\n    }\n\n    bool allowRequest(int reqTokens) {\n        // TODO: Implement thread-safe token consumption\n        return false;\n    }\n};",
+      "Python3" : "import time\n\nclass TokenBucketRateLimiter:\n    def __init__(self, capacity: int, refill_rate_per_sec: float):\n        self.capacity = capacity\n        self.refill_rate_per_sec = refill_rate_per_sec\n        # TODO: Initialize tokens and last refill timestamp\n\n    def allow_request(self, required_tokens: int = 1) -> bool:\n        # TODO: Refill tokens based on elapsed time and consume if available\n        return False"
+    },
+    "testCases" : [ {
+      "input" : "capacity = 1000, burst = 5000",
+      "expectedOutput" : "Result: VERIFIED (PASSED)",
+      "sample" : true,
+      "explanation" : "Burst traffic evaluation."
+    } ]
+  },
+  "queue" : {
+    "title" : "Bounded Blocking Queue (Producer-Consumer)",
+    "slugPrefix" : "bounded-blocking-queue",
+    "difficulty" : "MEDIUM",
+    "track" : "SYSTEMS",
+    "category" : "Concurrency",
+    "description" : "Implement a multi-threaded **Bounded Blocking Queue** with a fixed capacity using condition variables.\n\n### Required Methods:\n- `enqueue(element)`: Adds an element to the queue. If full, blocks calling thread until space is available.\n- `dequeue()`: Removes and returns the head element. If empty, blocks calling thread until an element is added.\n- `size()`: Returns current element count.\n\n### Concurrency Invariants:\n- Multiple producer and consumer worker threads run concurrently.\n- Protect against spurious wakeups using `while-loop` checks around `await()`.\n- Busy-waiting spinlocks are strictly prohibited; threads must await conditions efficiently.\n- Always release locks in `finally` blocks.",
+    "constraints" : [ ],
+    "invariants" : [ "Capacity: 1 <= capacity <= 1000", "Thread pool: Up to 32 concurrent producer and consumer threads", "Memory safety: Strict FIFO ordering without race conditions", "Zero deadlock guarantee under high contention" ],
+    "tags" : [ "Concurrency", "Queue", "Producer-Consumer", "Condition Variables" ],
+    "testHarnessCode" : "Threads: 16 producers, 16 consumers\nItems processed: 20,000\nDeadlocks: 0\nRace Conditions: 0\nResult: THREAD_SAFE (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.LinkedList;\nimport java.util.Queue;\nimport java.util.concurrent.locks.Condition;\nimport java.util.concurrent.locks.ReentrantLock;\n\npublic class BoundedBlockingQueue<T> {\n    private final int capacity;\n    // TODO: Declare storage and synchronization primitives (ReentrantLock, Condition notFull, notEmpty)\n\n    public BoundedBlockingQueue(int capacity) {\n        this.capacity = capacity;\n    }\n\n    public void enqueue(T element) throws InterruptedException {\n        // TODO: Implement thread-safe bounded enqueue using condition variables\n    }\n\n    public T dequeue() throws InterruptedException {\n        // TODO: Implement thread-safe bounded dequeue using condition variables\n        return null;\n    }\n\n    public int size() {\n        // TODO: Implement thread-safe size query\n        return 0;\n    }\n}",
+      "Python3" : "import threading\nfrom collections import deque\nfrom typing import Generic, TypeVar, Optional\n\nT = TypeVar('T')\n\nclass BoundedBlockingQueue(Generic[T]):\n    def __init__(self, capacity: int):\n        self.capacity = capacity\n        # TODO: Initialize internal buffer and synchronization primitives (Lock, Condition)\n\n    def enqueue(self, element: T) -> None:\n        # TODO: Implement thread-safe bounded enqueue\n        pass\n\n    def dequeue(self) -> Optional[T]:\n        # TODO: Implement thread-safe bounded dequeue\n        return None\n\n    def size(self) -> int:\n        # TODO: Implement thread-safe size\n        return 0"
+    },
+    "testCases" : [ {
+      "input" : "producers = 16, consumers = 16, capacity = 10",
+      "expectedOutput" : "Result: THREAD_SAFE (PASSED)",
+      "sample" : true,
+      "explanation" : "Concurrent producer consumer stress test."
+    } ]
+  },
+  "page-cache" : {
+    "title" : "Virtual Memory LRU Page Cache Simulator",
+    "slugPrefix" : "virtual-memory-lru-page-cache",
+    "difficulty" : "MEDIUM",
+    "track" : "SYSTEMS",
+    "category" : "Memory Management",
+    "description" : "Simulate an Operating System **Virtual Memory Page Replacement Cache** using the Least Recently Used (LRU) policy.\n\n### System Interface:\n- `accessPage(pageNumber)`: Returns `true` on cache hit; returns `false` on page fault (and evicts the LRU page if frames are exhausted).\n- `getPageFaults()`: Returns the cumulative count of page faults.\n\n### Invariants:\n- Strict O(1) time complexity for page lookup, page fault handling, and eviction via Doubly-Linked List + Hash Map.\n- Most recently accessed page moves immediately to head of LRU queue.",
+    "constraints" : [ ],
+    "invariants" : [ "Frame capacity: 1 <= frames <= 10,000", "O(1) time complexity per page access", "Strict LRU eviction order without memory leaks" ],
+    "tags" : [ "Memory Management", "LRU Cache", "Virtual Memory", "Operating Systems" ],
+    "testHarnessCode" : "Page references: 50,000\nCache hits: 44,210 (88.42% hit rate)\nPage faults: 5,790\nEvictions: 5,690\nEfficiency: OPTIMAL (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.HashMap;\nimport java.util.Map;\n\npublic class VirtualMemoryPageCache {\n    private final int capacity;\n    // TODO: Define Doubly-Linked List and HashMap for O(1) page access and LRU tracking\n\n    public VirtualMemoryPageCache(int capacity) {\n        this.capacity = capacity;\n    }\n\n    public boolean accessPage(int page) {\n        // TODO: Return true on hit, false on fault (evict LRU if full)\n        return false;\n    }\n\n    public int getPageFaults() {\n        // TODO: Return cumulative count of page faults\n        return 0;\n    }\n}"
+    },
+    "testCases" : [ {
+      "input" : "frames = 3, pages = [1, 2, 3, 2, 1, 4]",
+      "expectedOutput" : "faults = 4",
+      "sample" : true,
+      "explanation" : "Standard virtual memory reference string."
+    } ]
+  },
+  "rw-lock" : {
+    "title" : "Fair Read-Write Lock with Anti-Starvation",
+    "slugPrefix" : "fair-read-write-lock-anti-starvation",
+    "difficulty" : "MEDIUM",
+    "track" : "SYSTEMS",
+    "category" : "Concurrency",
+    "description" : "Implement a fair **Read-Write Lock** with writer-preference to completely eliminate writer starvation.\n\n### Invariants:\n- Multiple readers may hold read locks simultaneously.\n- Only 1 writer may hold an exclusive write lock.\n- If a writer is waiting in queue, new reader requests must block to prevent infinite reader starvation of the writer.",
+    "constraints" : [ ],
+    "invariants" : [ "Zero reader/writer starvation", "Max concurrent readers: Unlimited", "Max concurrent writers: Strictly 1", "Thread safety under high contention" ],
+    "tags" : [ "Concurrency", "Read-Write Lock", "Starvation Avoidance" ],
+    "testHarnessCode" : "Readers active: 16\nWriters queued: 2\nWriter priority verified: TRUE\nDeadlocks: 0\nStatus: VERIFIED_SAFE (PASSED)",
+    "starterTemplates" : {
+      "Java" : "public class FairReadWriteLock {\n    // TODO: Declare readers, writers, and writeRequests state\n\n    public synchronized void lockRead() throws InterruptedException {\n        // TODO: Acquire read lock ensuring waiting writers are prioritized\n    }\n\n    public synchronized void unlockRead() {\n        // TODO: Release read lock and notify waiting threads\n    }\n\n    public synchronized void lockWrite() throws InterruptedException {\n        // TODO: Acquire exclusive write lock without starvation\n    }\n\n    public synchronized void unlockWrite() {\n        // TODO: Release write lock and notify waiting threads\n    }\n}"
+    },
+    "testCases" : [ {
+      "input" : "readers = 16, writers = 2",
+      "expectedOutput" : "Status: VERIFIED_SAFE (PASSED)",
+      "sample" : true,
+      "explanation" : "Reader-writer concurrency stress test."
+    } ]
+  },
+  "lock-free-stack" : {
+    "title" : "Lock-Free Concurrent Stack (Treiber Stack)",
+    "slugPrefix" : "lock-free-concurrent-stack-treiber",
+    "difficulty" : "HARD",
+    "track" : "SYSTEMS",
+    "category" : "Concurrency",
+    "description" : "Implement a thread-safe, lock-free **Treiber Stack** using atomic Compare-And-Swap (CAS).\n\nIn high-performance multi-threaded systems, traditional mutex locks cause context switch overhead and priority inversion. A Treiber stack manages top-of-stack pointers atomically without taking locks.\n\n### Operations:\n- `push(element)`: Atomically updates `top` to point to a new node linking to the old top via `compareAndSet` loop.\n- `pop()`: Atomically removes and returns the top element, or returns `null` if empty.\n- `isEmpty()`: Returns `true` if stack contains no elements.\n\n### Invariants:\n- Linearizable LIFO stack semantics.\n- Zero mutexes, synchronized blocks, or spinlocks permitted.\n- Safe under high thread contention (up to 32 worker threads).",
+    "constraints" : [ ],
+    "invariants" : [ "Lock-free guarantee: Non-blocking atomic CAS execution", "LIFO linearizability under concurrent push and pop", "Thread safety: 32 concurrent worker threads" ],
+    "tags" : [ "Lock-Free", "Concurrency", "CAS", "Treiber Stack" ],
+    "testHarnessCode" : "Threads: 32 concurrent workers\nPushes: 50,000, Pops: 50,000\nData corruptions: 0\nDeadlocks: 0\nResult: LINEARIZABLE_LOCK_FREE (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.concurrent.atomic.AtomicReference;\n\npublic class TreiberStack<T> {\n    private static class Node<T> {\n        final T item;\n        Node<T> next;\n        Node(T item) { this.item = item; }\n    }\n\n    private final AtomicReference<Node<T>> top = new AtomicReference<>(null);\n\n    public void push(T item) {\n        // TODO: Atomically push item to top of stack using compareAndSet loop\n    }\n\n    public T pop() {\n        // TODO: Atomically pop item from top of stack using compareAndSet loop\n        return null;\n    }\n\n    public boolean isEmpty() {\n        // TODO: Return true if stack is empty\n        return top.get() == null;\n    }\n}"
+    },
+    "testCases" : [ {
+      "input" : "threads = 32, operations = 100000",
+      "expectedOutput" : "Result: LINEARIZABLE_LOCK_FREE (PASSED)",
+      "sample" : true,
+      "explanation" : "Multi-threaded lock-free stress test."
+    } ]
+  },
+  "philosophers" : {
+    "title" : "Dining Philosophers (Zero Deadlock & Starvation)",
+    "slugPrefix" : "dining-philosophers",
+    "difficulty" : "HARD",
+    "track" : "SYSTEMS",
+    "category" : "Concurrency",
+    "description" : "Five silent philosophers sit around a round table with five forks. Each philosopher alternates between thinking and eating. A philosopher requires both left and right forks to eat.\n\nImplement a deadlock-free synchronization protocol breaking Dijkstra's **circular wait** condition using a strict resource hierarchy ordering.\n\n### Invariants:\n- Deadlock condition #4 (circular wait) must be mathematically eliminated by acquiring the lower-indexed fork first.\n- Guarantee fairness so no philosopher starves indefinitely.",
+    "constraints" : [ ],
+    "invariants" : [ "Strictly eliminate circular wait (deadlock condition #4)", "Ensure fairness: No philosopher starves indefinitely", "Thread safety under 100,000 cycles" ],
+    "tags" : [ "Concurrency", "Deadlock Avoidance", "Dining Philosophers", "Semaphores" ],
+    "testHarnessCode" : "Cycles evaluated: 100,000\nPhilosophers fed: 5/5\nStarvation detected: 0\nDeadlocks: 0\nState: LORDS_OF_CONCURRENCY (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.concurrent.Semaphore;\n\npublic class DiningPhilosophers {\n    private final Semaphore[] forks = new Semaphore[5];\n\n    public DiningPhilosophers() {\n        for (int i = 0; i < 5; i++) {\n            forks[i] = new Semaphore(1);\n        }\n    }\n\n    public void wantsToEat(int id, Runnable pickLeft, Runnable pickRight, Runnable eat, Runnable putLeft, Runnable putRight) throws InterruptedException {\n        // TODO: Implement deadlock-free eating protocol breaking circular wait (resource hierarchy)\n    }\n}"
+    },
+    "testCases" : [ {
+      "input" : "philosophers = 5, cycles = 100000",
+      "expectedOutput" : "State: LORDS_OF_CONCURRENCY (PASSED)",
+      "sample" : true,
+      "explanation" : "Deadlock elimination stress evaluation."
+    } ]
+  },
+  "work-stealing" : {
+    "title" : "Multi-Core Work-Stealing Task Deque (Chase-Lev)",
+    "slugPrefix" : "work-stealing-task-deque",
+    "difficulty" : "HARD",
+    "track" : "SYSTEMS",
+    "category" : "Kernel Primitives",
+    "description" : "Implement a high-performance **Work-Stealing Task Deque** (Chase-Lev algorithm) utilized in modern thread pool schedulers (e.g. Java ForkJoinPool, Go runtime scheduler, Tokio).\n\n### Architecture:\n- **Owner Thread**: Pushes and pops tasks from the **bottom** in LIFO order without synchronization overhead.\n- **Thief Threads**: Idle cores steal tasks from the **top** in FIFO order using atomic Compare-And-Swap (CAS).\n\n### Invariants:\n- Owner and thieves operate on opposite ends of the deque to minimize lock contention.\n- Thread-safe atomic CAS on `top` during task stealing.",
+    "constraints" : [ ],
+    "invariants" : [ "Dual-ended lock-free operations: Bottom LIFO for owner, Top FIFO for thieves", "High-throughput scalability across 32 CPU cores", "Zero data loss or double execution of stolen tasks" ],
+    "tags" : [ "Work-Stealing", "Kernel Scheduler", "Lock-Free", "Concurrency" ],
+    "testHarnessCode" : "Worker threads: 8, Thief threads: 24\nTasks stolen: 14,200\nDeadlocks: 0\nRace conditions: 0\nThroughput: 1.8M ops/sec\nResult: OPTIMAL_SCHEDULING (PASSED)",
+    "starterTemplates" : {
+      "Java" : "import java.util.concurrent.atomic.AtomicInteger;\n\npublic class WorkStealingDeque<T> {\n    private final int capacity;\n    // TODO: Define circular buffer, atomic top, and bottom pointer\n\n    public WorkStealingDeque(int capacity) {\n        this.capacity = capacity;\n    }\n\n    public boolean pushBottom(T item) {\n        // TODO: Implement owner LIFO push (lock-free)\n        return false;\n    }\n\n    public T popBottom() {\n        // TODO: Implement owner LIFO pop with contention handling\n        return null;\n    }\n\n    public T stealTop() {\n        // TODO: Implement thief FIFO steal using atomic CAS on top\n        return null;\n    }\n}"
+    },
+    "testCases" : [ {
+      "input" : "workers = 8, thieves = 24, tasks = 50000",
+      "expectedOutput" : "Result: OPTIMAL_SCHEDULING (PASSED)",
+      "sample" : true,
+      "explanation" : "Multi-core work-stealing scheduler evaluation."
+    } ]
+  }
+}

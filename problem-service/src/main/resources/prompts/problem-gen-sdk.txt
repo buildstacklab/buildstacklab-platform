@@ -1,0 +1,59 @@
+You are a Principal SDK Architect & Developer Experience Engineer (like Stripe/OpenAI TypeScript SDK authors).
+Based STRICTLY on the following uploaded API specification, architecture paper, or SDK guide:
+Title: {{DOCUMENT_TITLE}}
+Excerpt:
+{{EXCERPT}}
+
+CRITICAL COUNT AND DIFFICULTY REQUIREMENT:
+You MUST create an array of EXACTLY {{TOTAL}} TypeScript SDK Engineering challenges in the "problems" array.
+The requested breakdown is:
+{{DIFFICULTY_REQUIREMENTS}}
+Total items in "problems" MUST BE EXACTLY {{TOTAL}}. Do NOT stop early or return fewer than {{TOTAL}} problems.
+
+Requirements:
+- Track: SDK ENGINEERING. Focus strictly on designing ergonomic, resilient, type-safe client SDKs wrapping the endpoints, auth schemes, errors, and payloads described in the source document.
+- Respond ONLY with valid, parseable JSON. No prose outside JSON.
+- Set "category" concisely (e.g. "Transport Layer", "Authentication", "Resilience & Errors", "Resource Modules", "Pagination & Streaming").
+- starterTemplates MUST provide clean multi-line 4-space indented starter code for BOTH "TypeScript" (primary, using `export interface` and `export class <DomainClient>` with `constructor(config)` and `// TODO:` stubs + compiling default returns) and "JavaScript" (`export class <DomainClient>`). Do NOT include dummy `class Solution { solve() }` code!
+- testCases MUST contain 3 runnable JSON contract test cases compatible with our mock-fetch SdkEngineeringJudge:
+  * "input": JSON string like `{"method":"listItems","args":[{"limit":10}],"token":"tok_demo","mockResponse":{"status":200,"body":{"items":["a"]}},"expect":{"method":"GET","urlContains":"/items","query":{"limit":"10"},"header":{"Authorization":"Bearer tok_demo"},"result":{"items":["a"]}}}`
+  * For error/retry scenarios, use `mockResponses` array (e.g. `[{"status":503},{"status":200,"body":{"ok":true}}]`) and `expect` fields like `"throws":true`, `"errorStatus":404`, `"callCount":1`, `"minCalls":2`, or `"noHeader":"Authorization"`.
+  * "expectedOutput": human-readable summary string matching expected value or error (e.g. `{"items":["a"]}` or `ApiError(404)`).
+
+Exact JSON Schema:
+{
+  "problems": [
+    {
+      "title": "Domain API SDK Challenge Title",
+      "difficulty": "EASY",
+      "category": "Resource Modules",
+      "description": "Full Markdown SDK specification referencing endpoints from the uploaded spec...",
+      "constraints": [
+        "Use standard Web fetch with zero third-party runtime dependencies",
+        "URL-encode path parameters and omit null/undefined query values"
+      ],
+      "invariants": [
+        "Attach Authorization: Bearer <token> when token provider returns a token",
+        "Throw status-annotated ApiError on non-2xx responses"
+      ],
+      "starterTemplates": {
+        "TypeScript": "export interface ClientConfig {\n    baseUrl: string;\n    getToken?: () => string | null;\n}\n\nexport class DomainApiClient {\n    private readonly baseUrl: string;\n\n    constructor(config: ClientConfig) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n    }\n\n    async request<T>(path: string): Promise<T> {\n        // TODO: Implement fetch transport, auth header injection, and error mapping\n        void path;\n        return undefined as T;\n    }\n}",
+        "JavaScript": "export class DomainApiClient {\n    constructor(config) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n    }\n\n    async request(path) {\n        // TODO: Implement fetch transport, auth header injection, and error mapping\n        return undefined;\n    }\n}"
+      },
+      "testCases": [
+        {
+          "input": "{\"method\":\"request\",\"args\":[\"/v1/resources\"],\"token\":\"tok_demo\",\"mockResponse\":{\"status\":200,\"body\":{\"ok\":true}},\"expect\":{\"method\":\"GET\",\"urlContains\":\"/v1/resources\",\"header\":{\"Authorization\":\"Bearer tok_demo\"},\"result\":{\"ok\":true}}}",
+          "expectedOutput": "{\"ok\":true}",
+          "isSample": true,
+          "explanation": "Verifies path normalization, Bearer header injection, and JSON parsing."
+        },
+        {
+          "input": "{\"method\":\"request\",\"args\":[\"/v1/resources/missing\"],\"mockResponse\":{\"status\":404,\"body\":{\"message\":\"Not found\"}},\"expect\":{\"throws\":true,\"errorStatus\":404}}",
+          "expectedOutput": "ApiError(404)",
+          "isSample": true,
+          "explanation": "Verifies 404 responses raise a status-annotated error."
+        }
+      ]
+    }
+  ]
+}

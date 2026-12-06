@@ -1,0 +1,286 @@
+{
+  "topic" : "Two-Pointer Inward Convergence",
+  "archetype" : "ARRAY_TRACK",
+  "spatialPrime" : {
+    "visualAnchor" : "A sorted row of 6 number cards [2, 7, 11, 15, 18, 22] with one finger on each end.",
+    "geometrySummary" : "Sorted array with Left (L) and Right (R) fingers moving inward.",
+    "targetOrConstraint" : "Find two numbers in the sorted list that add up to 18.",
+    "components" : [ {
+      "name" : "Left Finger",
+      "symbol" : "L",
+      "initialPosition" : "Starts at 2 (smallest)",
+      "color" : "#38BDF8"
+    }, {
+      "name" : "Right Finger",
+      "symbol" : "R",
+      "initialPosition" : "Starts at 22 (largest)",
+      "color" : "#F472B6"
+    } ],
+    "initialElements" : [ "2", "7", "11", "15", "18", "22" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">Two-Pointer Inward Convergence</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Too big -&gt; move R left; Too small -&gt; move L right</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture two fingers starting at opposite ends of a sorted row of cards.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Place Fingers on Both Ends: 2 and 22",
+      "instruction" : "Line up the sorted cards [2, 7, 11, 15, 18, 22] on a table. Put your left finger L on 2 and your right finger R on 22. Check their sum: 2 + 22 = 24.",
+      "mentalCue" : "Starting at opposite ends gives the largest possible contrast between small and large numbers.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "L=2, R=22 -> Sum = 24",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "L starts at smallest (2) and R starts at largest (22)",
+        "formula" : "2 + 22 = 24 (Too big for 18)",
+        "cells" : [ {
+          "label" : "0",
+          "value" : "2",
+          "state" : "start",
+          "reason" : "Left finger L starts at the smallest number (2)."
+        }, {
+          "label" : "1",
+          "value" : "7",
+          "state" : "normal"
+        }, {
+          "label" : "2",
+          "value" : "11",
+          "state" : "normal"
+        }, {
+          "label" : "3",
+          "value" : "15",
+          "state" : "normal"
+        }, {
+          "label" : "4",
+          "value" : "18",
+          "state" : "normal"
+        }, {
+          "label" : "5",
+          "value" : "22",
+          "state" : "active",
+          "reason" : "Right finger R starts at the largest number (22)."
+        } ],
+        "pointers" : [ {
+          "index" : 0,
+          "name" : "L",
+          "color" : "#38BDF8"
+        }, {
+          "index" : 5,
+          "name" : "R",
+          "color" : "#F472B6"
+        } ]
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Sum 24 Is Too Big -> Slide R Left",
+      "instruction" : "24 is larger than 18! Since 2 is already the smallest card available, 22 cannot pair with anything — drop 22 and slide R left to 18 (2+18=20, still too big), then to 15 (2+15=17).",
+      "mentalCue" : "Because the list is sorted, sliding R left is the ONLY way to shrink the sum.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "2 + 18 = 20, then 2 + 15 = 17",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "Sliding R left shrinks sum: 24 -> 20 -> 17",
+        "formula" : "2 + 15 = 17 (Too small for 18!)",
+        "cells" : [ {
+          "label" : "0",
+          "value" : "2",
+          "state" : "start",
+          "reason" : "Held at L while shrinking R leftward."
+        }, {
+          "label" : "1",
+          "value" : "7",
+          "state" : "normal"
+        }, {
+          "label" : "2",
+          "value" : "11",
+          "state" : "normal"
+        }, {
+          "label" : "3",
+          "value" : "15",
+          "state" : "active",
+          "reason" : "R stops at 15 because 2 + 15 = 17 is now under target 18."
+        }, {
+          "label" : "4",
+          "value" : "18",
+          "state" : "dim",
+          "reason" : "Ruled out: 2 + 18 = 20 > 18."
+        }, {
+          "label" : "5",
+          "value" : "22",
+          "state" : "dim",
+          "reason" : "Ruled out: 2 + 22 = 24 > 18."
+        } ],
+        "pointers" : [ {
+          "index" : 0,
+          "name" : "L",
+          "color" : "#38BDF8"
+        }, {
+          "index" : 3,
+          "name" : "R",
+          "color" : "#F472B6"
+        } ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Sum 17 Is Too Small -> Slide L Right to 7",
+      "instruction" : "Now 2 + 15 = 17 is smaller than 18. Because 15 couldn't even reach 18 with 2, drop 2 and slide L right to 7! Check 7 + 15 = 22 (too big again).",
+      "mentalCue" : "Every single step permanently rules out one impossible element.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "7 + 15 = 22 (Too big)",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "2 is ruled out -> L moves to 7; 7 + 15 = 22 > 18",
+        "formula" : "7 + 15 = 22 (Too big -> slide R left)",
+        "cells" : [ {
+          "label" : "0",
+          "value" : "2",
+          "state" : "dim",
+          "reason" : "Ruled out: pairing 2 with R (15) only reached 17 < 18."
+        }, {
+          "label" : "1",
+          "value" : "7",
+          "state" : "active",
+          "reason" : "L advances right to 7 to increase the pair sum."
+        }, {
+          "label" : "2",
+          "value" : "11",
+          "state" : "normal"
+        }, {
+          "label" : "3",
+          "value" : "15",
+          "state" : "active",
+          "reason" : "Paired with L=7 gives 22, which is > 18."
+        }, {
+          "label" : "4",
+          "value" : "18",
+          "state" : "dim"
+        }, {
+          "label" : "5",
+          "value" : "22",
+          "state" : "dim"
+        } ],
+        "pointers" : [ {
+          "index" : 1,
+          "name" : "L",
+          "color" : "#38BDF8"
+        }, {
+          "index" : 3,
+          "name" : "R",
+          "color" : "#F472B6"
+        } ]
+      }
+    }, {
+      "phase" : "THE_SNAP",
+      "title" : "Slide R Left to 11 -> 7 + 11 = 18!",
+      "instruction" : "Slide R one slot left from 15 onto 11. Add them up: 7 + 11 = 18! Exact target hit in just 5 quick finger slides instead of checking all 15 pairs.",
+      "mentalCue" : "L and R meet straight on the exact matching pair.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Match Found: 7 + 11 = 18",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "L=7 and R=11 sum to exact target 18!",
+        "formula" : "7 + 11 = 18 (Found!)",
+        "cells" : [ {
+          "label" : "0",
+          "value" : "2",
+          "state" : "dim"
+        }, {
+          "label" : "1",
+          "value" : "7",
+          "state" : "goal",
+          "reason" : "Selected! 7 + 11 hits exact target 18."
+        }, {
+          "label" : "2",
+          "value" : "11",
+          "state" : "goal",
+          "reason" : "Selected! R slid left onto 11 to match 7 + 11 = 18."
+        }, {
+          "label" : "3",
+          "value" : "15",
+          "state" : "dim",
+          "reason" : "Dropped after 7 + 15 = 22 exceeded target 18."
+        }, {
+          "label" : "4",
+          "value" : "18",
+          "state" : "dim"
+        }, {
+          "label" : "5",
+          "value" : "22",
+          "state" : "dim"
+        } ],
+        "pointers" : [ {
+          "index" : 1,
+          "name" : "L",
+          "color" : "#10B981"
+        }, {
+          "index" : 2,
+          "name" : "R",
+          "color" : "#10B981"
+        } ],
+        "arcs" : [ {
+          "from" : 1,
+          "to" : 2,
+          "label" : "7 + 11 = 18"
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Too Big -> R Left; Too Small -> L Right",
+      "instruction" : "Sorting lets one comparison rule out an entire row or column of pairs at once. Too big moves R left; too small moves L right.",
+      "mentalCue" : "Sorted order turns nested pair search into two inward fingers.",
+      "durationSeconds" : 7,
+      "actionHighlight" : "Single O(N) inward sweep",
+      "visualFrame" : {
+        "kind" : "ARRAY",
+        "caption" : "Complete sorted array convergence rule",
+        "formula" : "Sum > target: R-- | Sum < target: L++",
+        "cells" : [ {
+          "label" : "0",
+          "value" : "2",
+          "state" : "normal"
+        }, {
+          "label" : "1",
+          "value" : "7",
+          "state" : "goal"
+        }, {
+          "label" : "2",
+          "value" : "11",
+          "state" : "goal"
+        }, {
+          "label" : "3",
+          "value" : "15",
+          "state" : "normal"
+        }, {
+          "label" : "4",
+          "value" : "18",
+          "state" : "normal"
+        }, {
+          "label" : "5",
+          "value" : "22",
+          "state" : "normal"
+        } ],
+        "pointers" : [ {
+          "index" : 1,
+          "name" : "L",
+          "color" : "#10B981"
+        }, {
+          "index" : 2,
+          "name" : "R",
+          "color" : "#10B981"
+        } ]
+      }
+    } ],
+    "fullNarrationText" : "Picture two fingers on sorted cards. Line up the sorted cards [2, 7, 11, 15, 18, 22] on a table. Put your left finger L on 2 and your right finger R on 22. Check their sum: 2 + 22 = 24. 24 is larger than 18! Since 2 is already the smallest card available, 22 cannot pair with anything — drop 22 and slide R left to 18 (2+18=20, still too big), then to 15 (2+15=17). Now 2 + 15 = 17 is smaller than 18. Because 15 couldn't even reach 18 with 2, drop 2 and slide L right to 7! Check 7 + 15 = 22 (too big again). Slide R one slot left from 15 onto 11. Add them up: 7 + 11 = 18! Exact target hit in just 5 quick finger slides instead of checking all 15 pairs. Sorting lets one comparison rule out an entire row or column of pairs at once. Too big moves R left; too small moves L right."
+  },
+  "realityProbe" : {
+    "question" : "When 2 + 22 = 24 was larger than target 18, which finger moved and why?",
+    "options" : [ "Right finger moved left because 22 paired with even the smallest element is already too large", "Left finger moved right to make the sum larger", "Both fingers moved outward", "Right finger stayed on 22 and skipped 2" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "In a sorted list, sliding the right pointer left monotonically decreases the sum."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "while (left < right) { int sum = arr[left] + arr[right]; if (sum == target) return ...; if (sum > target) right--; else left++; }",
+    "timeComplexity" : "O(N)",
+    "spaceComplexity" : "O(1)",
+    "starterSnippet" : "public int[] twoSumSorted(int[] numbers, int target) {\n    int left = 0, right = numbers.length - 1;\n    while (left < right) {\n        int sum = numbers[left] + numbers[right];\n        if (sum == target) return new int[]{left, right};\n        if (sum > target) right--;\n        else left++;\n    }\n    return new int[]{-1, -1};\n}\n"
+  }
+}

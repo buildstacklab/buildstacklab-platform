@@ -1,0 +1,281 @@
+{
+  "topic" : "Unique Paths with Obstacles",
+  "archetype" : "GRID_MATRIX",
+  "spatialPrime" : {
+    "visualAnchor" : "A 3x3 water channel grid on a table from top-left (0,0) to bottom-right (2,2), with a closed block at (1,1).",
+    "geometrySummary" : "2D pipe grid with Right and Down channels and one blocked cell.",
+    "targetOrConstraint" : "Count all distinct paths from (0,0) to (2,2) moving only Right and Down without touching (1,1).",
+    "components" : [ {
+      "name" : "Water Tap",
+      "symbol" : "Tap",
+      "initialPosition" : "Top-left (0,0)",
+      "color" : "#38BDF8"
+    }, {
+      "name" : "Closed Block",
+      "symbol" : "X",
+      "initialPosition" : "Center (1,1)",
+      "color" : "#EF4444"
+    }, {
+      "name" : "Exit Drain",
+      "symbol" : "Drain",
+      "initialPosition" : "Bottom-right (2,2)",
+      "color" : "#10B981"
+    } ],
+    "initialElements" : [ "0 0 0", "0 1 0", "0 0 0" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">Unique Paths with Obstacles</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Open tile = Top + Left; Blocked tile = 0</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture a 3x3 pipe grid on a table where water splits Right and Down.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Lay Out the 3×3 Channel Grid",
+      "instruction" : "Picture a 3×3 grid of pipes on a table. Water enters at the top-left (0,0) and can only flow Right or Down toward the bottom-right exit (2,2). The center tile (1,1) is blocked by a solid plug.",
+      "mentalCue" : "Water splits and merges naturally across tiles, whereas a single walker gets confusing.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Tap at (0,0), Dam at (1,1), Drain at (2,2)",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "3×3 grid with start tap (0,0) and blocked center (1,1)",
+        "formula" : "Goal: reach (2,2) moving Right or Down",
+        "rowHeaders" : [ "r0", "r1", "r2" ],
+        "colHeaders" : [ "c0", "c1", "c2" ],
+        "rows" : [ [ {
+          "value" : "Tap=1",
+          "state" : "start"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        } ], [ {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "X (0)",
+          "state" : "blocked"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        } ], [ {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "Goal",
+          "state" : "goal"
+        } ] ]
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Fill Top Edge & Left Edge With 1 Stream",
+      "instruction" : "Turn on the tap at (0,0) = 1. Moving right along the top edge fills (0,1)=1 and (0,2)=1. Moving down the left edge fills (1,0)=1 and (2,0)=1.",
+      "mentalCue" : "Along the outer borders, there is only one straight direction to arrive from.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "Edges receive 1 stream each",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "Top row and left column each receive 1 straight stream",
+        "formula" : "Outer edges = 1 path each",
+        "rowHeaders" : [ "r0", "r1", "r2" ],
+        "colHeaders" : [ "c0", "c1", "c2" ],
+        "rows" : [ [ {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "value" : "1",
+          "state" : "match"
+        } ], [ {
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "value" : "X (0)",
+          "state" : "blocked"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        } ], [ {
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "value" : "?",
+          "state" : "normal"
+        }, {
+          "value" : "Goal",
+          "state" : "goal"
+        } ] ],
+        "arrows" : [ {
+          "from" : [ 0, 0 ],
+          "to" : [ 0, 1 ],
+          "label" : "1"
+        }, {
+          "from" : [ 0, 0 ],
+          "to" : [ 1, 0 ],
+          "label" : "1"
+        } ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Blocked Center Forces Flow Around Edges",
+      "instruction" : "Center (1,1) is blocked, so its flow is 0. Tile (1,2) receives 1 from above + 0 from the plug = 1. Tile (2,1) receives 0 from the plug + 1 from the left = 1.",
+      "mentalCue" : "An obstacle contributes zero paths to its right and bottom neighbors.",
+      "durationSeconds" : 10,
+      "actionHighlight" : "(1,2) = 1 + 0 = 1; (2,1) = 0 + 1 = 1",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "Streams route around blocked center (1,1) = 0",
+        "formula" : "(1,2) = 1 + 0 = 1; (2,1) = 0 + 1 = 1",
+        "rowHeaders" : [ "r0", "r1", "r2" ],
+        "colHeaders" : [ "c0", "c1", "c2" ],
+        "rows" : [ [ {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "match"
+        } ], [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "0 (X)",
+          "state" : "blocked"
+        }, {
+          "value" : "1",
+          "state" : "active"
+        } ], [ {
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "value" : "1",
+          "state" : "active"
+        }, {
+          "value" : "Goal",
+          "state" : "goal"
+        } ] ],
+        "arrows" : [ {
+          "from" : [ 0, 2 ],
+          "to" : [ 1, 2 ],
+          "label" : "1"
+        }, {
+          "from" : [ 2, 0 ],
+          "to" : [ 2, 1 ],
+          "label" : "1"
+        } ]
+      }
+    }, {
+      "phase" : "THE_SNAP",
+      "title" : "Merge Both Streams Into Exit (2,2)",
+      "instruction" : "At the exit drain (2,2), 1 stream pours down from (1,2) and 1 stream flows right from (2,1). Merging them gives 1 + 1 = 2 unique paths!",
+      "mentalCue" : "Both paths literally arrive at the drain simultaneously.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "1 + 1 = 2 total paths!",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "Both streams merge at (2,2): 1 + 1 = 2",
+        "formula" : "Total unique paths = 2",
+        "rowHeaders" : [ "r0", "r1", "r2" ],
+        "colHeaders" : [ "c0", "c1", "c2" ],
+        "rows" : [ [ {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        } ], [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "0 (X)",
+          "state" : "blocked"
+        }, {
+          "value" : "1",
+          "state" : "match"
+        } ], [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "match"
+        }, {
+          "value" : "2",
+          "state" : "goal"
+        } ] ],
+        "arrows" : [ {
+          "from" : [ 1, 2 ],
+          "to" : [ 2, 2 ],
+          "label" : "1"
+        }, {
+          "from" : [ 2, 1 ],
+          "to" : [ 2, 2 ],
+          "label" : "1"
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Open Tile = Top + Left; Plug = 0",
+      "instruction" : "Every open cell simply adds the number directly above it and the number directly to its left. Any obstacle resets that cell to 0.",
+      "mentalCue" : "Tile = Top + Left; Blocked = 0.",
+      "durationSeconds" : 7,
+      "actionHighlight" : "Row-by-row addition",
+      "visualFrame" : {
+        "kind" : "GRID",
+        "caption" : "Final solved 3×3 grid: answer = 2 at bottom-right",
+        "formula" : "Open = Top + Left | Obstacle = 0",
+        "rowHeaders" : [ "r0", "r1", "r2" ],
+        "colHeaders" : [ "c0", "c1", "c2" ],
+        "rows" : [ [ {
+          "value" : "1",
+          "state" : "start"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        } ], [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "0",
+          "state" : "blocked"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        } ], [ {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "1",
+          "state" : "normal"
+        }, {
+          "value" : "2",
+          "state" : "goal"
+        } ] ]
+      }
+    } ],
+    "fullNarrationText" : "Picture a 3x3 pipe grid on a table. Picture a 3×3 grid of pipes on a table. Water enters at the top-left (0,0) and can only flow Right or Down toward the bottom-right exit (2,2). The center tile (1,1) is blocked by a solid plug. Turn on the tap at (0,0) = 1. Moving right along the top edge fills (0,1)=1 and (0,2)=1. Moving down the left edge fills (1,0)=1 and (2,0)=1. Center (1,1) is blocked, so its flow is 0. Tile (1,2) receives 1 from above + 0 from the plug = 1. Tile (2,1) receives 0 from the plug + 1 from the left = 1. At the exit drain (2,2), 1 stream pours down from (1,2) and 1 stream flows right from (2,1). Merging them gives 1 + 1 = 2 unique paths! Every open cell simply adds the number directly above it and the number directly to its left. Any obstacle resets that cell to 0."
+  },
+  "realityProbe" : {
+    "question" : "At tile (1,2) immediately east of the obstacle at (1,1), why is the path count 1 instead of 2?",
+    "options" : [ "Because the obstacle at (1,1) contributes 0 paths, so (1,2) only receives 1 path from above (0,2)", "Because tile (1,2) is also an obstacle", "Because water cannot flow into row 1 at all", "Because diagonal moves are required" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "Tile (1,1) has 0 paths, so (1,2) receives 1 (top) + 0 (left) = 1."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "dp[r][c] = (grid[r][c] == 1) ? 0 : dp[r-1][c] + dp[r][c-1];",
+    "timeComplexity" : "O(M * N)",
+    "spaceComplexity" : "O(N)",
+    "starterSnippet" : "public int uniquePathsWithObstacles(int[][] obstacleGrid) {\n    int m = obstacleGrid.length, n = obstacleGrid[0].length;\n    int[] dp = new int[n];\n    dp[0] = obstacleGrid[0][0] == 0 ? 1 : 0;\n    for (int r = 0; r < m; r++) {\n        for (int c = 0; c < n; c++) {\n            if (obstacleGrid[r][c] == 1) {\n                dp[c] = 0;\n            } else if (c > 0) {\n                dp[c] += dp[c - 1];\n            }\n        }\n    }\n    return dp[n - 1];\n}\n"
+  }
+}

@@ -873,43 +873,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthResponse"
-  /api/ai/tts:
-    get:
-      tags:
-      - ai-assistant-controller
-      operationId: textToSpeechGet
-      parameters:
-      - name: text
-        in: query
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: string
-                format: byte
-    post:
-      tags:
-      - ai-assistant-controller
-      operationId: textToSpeech
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/TtsRequest"
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: string
-                format: byte
   /api/ai/mental-model:
     get:
       tags:
@@ -1383,18 +1346,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserDto"
-  /api/ai/tts/status:
-    get:
-      tags:
-      - ai-assistant-controller
-      operationId: ttsStatus
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TtsStatusDto"
 components:
   schemas:
     TestCase:
@@ -1872,11 +1823,6 @@ components:
         email:
           type: string
         password:
-          type: string
-    TtsRequest:
-      type: object
-      properties:
-        text:
           type: string
     SpatialMentalModelRequest:
       type: object
@@ -2412,13 +2358,6 @@ components:
           type: array
           items:
             type: string
-    TtsStatusDto:
-      type: object
-      properties:
-        configured:
-          type: boolean
-        provider:
-          type: string
   securitySchemes:
     bearerAuth:
       type: http

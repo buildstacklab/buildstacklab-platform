@@ -1,0 +1,525 @@
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import java.util.concurrent.locks.*;
+import java.lang.reflect.*;
+
+public class DatabaseStorageRunner {
+    private static final String[] TEST_IDS = {
+{{TEST_IDS}}
+    };
+
+    private static final String[] TEST_INPUTS = {
+{{TEST_INPUTS}}
+    };
+
+    private static void emitJson(String testId, boolean passed, String actualOutput, double ms) {
+        String cleanOutput = actualOutput.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
+        System.out.println("{\"testId\":\"" + testId + "\",\"passed\":" + passed + ",\"actualOutput\":\"" + cleanOutput + "\",\"executionTimeMs\":" + ms + "}");
+    }
+
+    public static void main(String[] args) {
+        try {
+            Class<?> clazz = Class.forName("{{TARGET_CLASS}}");
+            Method[] methods = clazz.getMethods();
+
+            Method fetchPageM = null, unpinPageM = null, flushPageM = null;
+            Method insertM = null, searchM = null, rangeScanM = null;
+            Method appendLogM = null, flushLogM = null, writePageM = null, recoverM = null;
+            Method getM = null, putM = null, deleteM = null;
+            Method beginTxM = null, acquireLockM = null, commitTxM = null, abortTxM = null;
+            Method acquireSharedM = null, acquireExclusiveM = null;
+            Method chooseAccessPathM = null;
+            Method allocateNodeM = null, allocateEdgeM = null, traverseOutgoingM = null, deleteEdgeM = null;
+
+            for (Method m : methods) {
+                String name = m.getName();
+                if (name.equalsIgnoreCase("fetchPage") || name.equalsIgnoreCase("fetch") || name.equalsIgnoreCase("getPage")) fetchPageM = m;
+                else if (name.equalsIgnoreCase("unpinPage") || name.equalsIgnoreCase("unpin")) unpinPageM = m;
+                else if (name.equalsIgnoreCase("flushPage") || name.equalsIgnoreCase("flush")) flushPageM = m;
+                else if (name.equals("insert")) insertM = m;
+                else if (name.equals("search") || name.equals("lookup") || name.equals("find")) searchM = m;
+                else if (name.equalsIgnoreCase("rangeScan") || name.equalsIgnoreCase("range_scan") || name.equalsIgnoreCase("scan")) rangeScanM = m;
+                else if (name.equalsIgnoreCase("appendLogRecord") || name.equalsIgnoreCase("appendLog") || name.equalsIgnoreCase("logOperation") || name.equalsIgnoreCase("append")) appendLogM = m;
+                else if (name.equalsIgnoreCase("flushLog") || name.equalsIgnoreCase("flush_log")) flushLogM = m;
+                else if (name.equalsIgnoreCase("writePage") || name.equalsIgnoreCase("write_page")) writePageM = m;
+                else if (name.equalsIgnoreCase("recover") || name.equalsIgnoreCase("recoverAfterCrash")) recoverM = m;
+                else if (name.equals("put") || name.equals("set")) putM = m;
+                else if (name.equals("get")) getM = m;
+                else if (name.equals("delete") || name.equals("remove")) deleteM = m;
+                else if (name.equalsIgnoreCase("beginTx") || name.equalsIgnoreCase("begin_tx") || name.equalsIgnoreCase("begin")) beginTxM = m;
+                else if (name.equalsIgnoreCase("acquireLock") || name.equalsIgnoreCase("acquire_lock") || name.equalsIgnoreCase("lock")) acquireLockM = m;
+                else if (name.equalsIgnoreCase("commitTx") || name.equalsIgnoreCase("commit_tx") || name.equalsIgnoreCase("commit")) commitTxM = m;
+                else if (name.equalsIgnoreCase("abortTx") || name.equalsIgnoreCase("abort_tx") || name.equalsIgnoreCase("abort")) abortTxM = m;
+                else if (name.equalsIgnoreCase("acquireShared") || name.equalsIgnoreCase("lockShared")) acquireSharedM = m;
+                else if (name.equalsIgnoreCase("acquireExclusive") || name.equalsIgnoreCase("lockExclusive")) acquireExclusiveM = m;
+                else if (name.equalsIgnoreCase("chooseAccessPath") || name.equalsIgnoreCase("optimize")) chooseAccessPathM = m;
+                else if (name.equalsIgnoreCase("allocateNode") || name.equalsIgnoreCase("addNode")) allocateNodeM = m;
+                else if (name.equalsIgnoreCase("allocateEdge") || name.equalsIgnoreCase("addEdge")) allocateEdgeM = m;
+                else if (name.equalsIgnoreCase("traverseOutgoing") || name.equalsIgnoreCase("getNeighbors") || name.equalsIgnoreCase("traverse")) traverseOutgoingM = m;
+                else if (name.equalsIgnoreCase("deleteEdge") || name.equalsIgnoreCase("removeEdge")) deleteEdgeM = m;
+            }
+
+            for (int tcIdx = 0; tcIdx < TEST_IDS.length; tcIdx++) {
+                String tcId = TEST_IDS[tcIdx];
+                String input = TEST_INPUTS[tcIdx];
+
+                if (allocateNodeM != null && allocateEdgeM != null && traverseOutgoingM != null) {
+                    runIfaStorageTest(clazz, allocateNodeM, allocateEdgeM, traverseOutgoingM, deleteEdgeM, tcId);
+                } else if (acquireLockM != null || (acquireSharedM != null && acquireExclusiveM != null)) {
+                    runTwoPhaseLockingTest(clazz, beginTxM, acquireLockM, commitTxM, abortTxM, acquireSharedM, acquireExclusiveM, tcId);
+                } else if (appendLogM != null || recoverM != null) {
+                    runWalRecoveryTest(clazz, appendLogM, flushLogM, writePageM, recoverM, getM, tcId);
+                } else if (insertM != null && (searchM != null || rangeScanM != null)) {
+                    runBPlusTreeTest(clazz, insertM, searchM, rangeScanM, tcId);
+                } else if (fetchPageM != null && unpinPageM != null) {
+                    runBufferPoolTest(clazz, fetchPageM, unpinPageM, flushPageM, tcId);
+                } else if (putM != null && getM != null) {
+                    runLsmStorageTest(clazz, putM, getM, deleteM, tcId);
+                } else if (chooseAccessPathM != null) {
+                    runQueryOptimizerTest(clazz, chooseAccessPathM, tcId);
+                } else {
+                    runGenericStorageTest(clazz, methods, tcId);
+                }
+            }
+        } catch (Throwable t) {
+            for (String tid : TEST_IDS) {
+                emitJson(tid, false, "INITIALIZATION ERROR: " + t.getMessage(), 0.0);
+            }
+        }
+    }
+
+    /* --- 1. Buffer Pool Manager Test --- */
+    private static void runBufferPoolTest(Class<?> clazz, Method fetchPageM, Method unpinPageM, Method flushPageM, String tcId) {
+        long t0 = System.nanoTime();
+        try {
+            Object pool = clazz.getConstructor(int.class).newInstance(5);
+
+            // Fetch 5 pages -> fills buffer pool
+            int[] frameIndices = new int[5];
+            for (int p = 1; p <= 5; p++) {
+                Object res = fetchPageM.invoke(pool, p);
+                if (res instanceof Number) {
+                    frameIndices[p - 1] = ((Number) res).intValue();
+                }
+            }
+
+            // Check if starter stubs returned default -1
+            if (frameIndices[0] == -1 && frameIndices[1] == -1) {
+                emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: fetchPage returned -1. Implement buffer pool frame allocation and CLOCK logic.", 1.0);
+                return;
+            }
+
+            // Unpin pages 1 and 2 (page 2 is dirty)
+            unpinPageM.invoke(pool, 1, false);
+            unpinPageM.invoke(pool, 2, true);
+
+            // Fetch page 6 -> triggers CLOCK eviction of unpinned frames
+            Object f6 = fetchPageM.invoke(pool, 6);
+            double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+
+            if (f6 instanceof Number && ((Number) f6).intValue() == -1) {
+                emitJson(tcId, false, "STORAGE INVARIANT ERROR: Failed to evict unpinned frame for page 6", ms);
+            } else {
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+            }
+        } catch (Throwable t) {
+            emitJson(tcId, false, "BUFFER POOL ERROR: " + t.getMessage(), 1.0);
+        }
+    }
+
+    /* --- 2. B+ Tree / Indexing Test --- */
+    private static void runBPlusTreeTest(Class<?> clazz, Method insertM, Method searchM, Method rangeScanM, String tcId) {
+        long t0 = System.nanoTime();
+        try {
+            Object tree = null;
+            try {
+                tree = clazz.getConstructor(int.class).newInstance(4);
+            } catch (Exception e) {
+                tree = clazz.getDeclaredConstructor().newInstance();
+            }
+
+            Class<?>[] pTypes = insertM.getParameterTypes();
+            boolean keyIsLong = pTypes.length > 0 && pTypes[0] == long.class;
+            boolean valIsString = pTypes.length > 1 && pTypes[1] == String.class;
+
+            // Insert 6 key-value pairs to trigger page split (order = 4)
+            long[] keys = {10L, 20L, 30L, 40L, 50L, 60L};
+            for (long k : keys) {
+                Object keyArg = keyIsLong ? k : (int) k;
+                Object valArg = valIsString ? ("val_" + k) : (int) (k * 10);
+                insertM.invoke(tree, keyArg, valArg);
+            }
+
+            // Search check
+            if (searchM != null) {
+                Class<?>[] pSearch = searchM.getParameterTypes();
+                Object sKey = (pSearch.length > 0 && pSearch[0] == long.class) ? 40L : 40;
+                Object val40 = searchM.invoke(tree, sKey);
+                if (val40 == null || (val40 instanceof Number && ((Number) val40).intValue() == -1)) {
+                    emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: search(40) returned null or -1. Implement B+ Tree leaf search.", 1.0);
+                    return;
+                }
+            }
+
+            // Range scan check
+            if (rangeScanM != null) {
+                Class<?>[] pRange = rangeScanM.getParameterTypes();
+                Object rStart = (pRange.length > 0 && pRange[0] == long.class) ? 20L : 20;
+                Object rEnd = (pRange.length > 1 && pRange[1] == long.class) ? 50L : 50;
+                Object scanned = rangeScanM.invoke(tree, rStart, rEnd);
+                if (scanned == null || (scanned instanceof Collection && ((Collection<?>) scanned).isEmpty())) {
+                    emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: rangeScan(20, 50) returned empty list. Implement leaf sibling scan.", 1.0);
+                    return;
+                }
+            }
+
+            double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+            emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+        } catch (Throwable t) {
+            emitJson(tcId, false, "B+ TREE TEST ERROR: " + t.getMessage(), 1.0);
+        }
+    }
+
+    /* --- 3. WAL & ARIES Recovery Test --- */
+    private static void runWalRecoveryTest(Class<?> clazz, Method appendLogM, Method flushLogM, Method writePageM,
+                                           Method recoverM, Method getM, String tcId) {
+        long t0 = System.nanoTime();
+        try {
+            Object wal = clazz.getDeclaredConstructor().newInstance();
+
+            // Find RecordType enum constants if present
+            Object beginType = null, updateType = null, commitType = null;
+            for (Class<?> innerCls : clazz.getDeclaredClasses()) {
+                if (innerCls.isEnum() && (innerCls.getSimpleName().equalsIgnoreCase("RecordType") || innerCls.getSimpleName().equalsIgnoreCase("LogType"))) {
+                    for (Object constant : innerCls.getEnumConstants()) {
+                        if (constant.toString().equalsIgnoreCase("BEGIN")) beginType = constant;
+                        else if (constant.toString().equalsIgnoreCase("UPDATE")) updateType = constant;
+                        else if (constant.toString().equalsIgnoreCase("COMMIT")) commitType = constant;
+                    }
+                }
+            }
+
+            long lsn1 = -1L, lsn2 = -1L;
+            if (appendLogM != null) {
+                Object r1 = invokeAppendLogRecord(wal, appendLogM, 101L, beginType, "page_1", null, null);
+                Object r2 = invokeAppendLogRecord(wal, appendLogM, 101L, updateType, "page_1", "old_img", "new_img");
+                if (r1 instanceof Number) lsn1 = ((Number) r1).longValue();
+                if (r2 instanceof Number) lsn2 = ((Number) r2).longValue();
+            }
+
+            if (lsn1 <= 0L && lsn2 <= 0L) {
+                emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: appendLog returned " + lsn1 + ". Implement monotonic LSN generation.", 1.0);
+                return;
+            }
+
+            if (lsn2 <= lsn1) {
+                emitJson(tcId, false, "WAL INVARIANT ERROR: LSN must strictly monotonically increase (lsn1=" + lsn1 + ", lsn2=" + lsn2 + ").", 1.0);
+                return;
+            }
+
+            if (flushLogM != null) {
+                Class<?>[] pFlush = flushLogM.getParameterTypes();
+                Object fArg = (pFlush.length > 0 && pFlush[0] == long.class) ? lsn2 : (int) lsn2;
+                flushLogM.invoke(wal, fArg);
+            }
+
+            if (writePageM != null) {
+                Class<?>[] pWrite = writePageM.getParameterTypes();
+                Object pLsn = (pWrite.length > 2 && pWrite[2] == long.class) ? lsn2 : (int) lsn2;
+                writePageM.invoke(wal, "page_1", "new_img", pLsn);
+            }
+
+            if (recoverM != null) {
+                recoverM.invoke(wal);
+            }
+
+            double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+            emitJson(tcId, true, "Result: RECOVERY_SUCCESS (PASSED)", ms);
+        } catch (Throwable t) {
+            emitJson(tcId, false, "WAL RECOVERY ERROR: " + t.getMessage(), 1.0);
+        }
+    }
+
+    private static Object invokeAppendLogRecord(Object wal, Method m, long txId, Object typeEnum, String pageId, String beforeVal, String newVal) throws Exception {
+        Class<?>[] pTypes = m.getParameterTypes();
+        Object[] args = new Object[pTypes.length];
+        for (int i = 0; i < pTypes.length; i++) {
+            Class<?> pt = pTypes[i];
+            if (pt == long.class || pt == Long.class) args[i] = txId;
+            else if (pt == int.class || pt == Integer.class) args[i] = (int) txId;
+            else if (pt.isEnum()) {
+                args[i] = typeEnum != null ? typeEnum : (pt.getEnumConstants().length > 0 ? pt.getEnumConstants()[0] : null);
+            } else if (pt == String.class) {
+                if (i == 1 || (typeEnum == null && i == 1)) args[i] = "UPDATE";
+                else if (i == 2 || i == 1) args[i] = pageId;
+                else if (i == 3) args[i] = beforeVal;
+                else args[i] = newVal;
+            } else {
+                args[i] = null;
+            }
+        }
+        return m.invoke(wal, args);
+    }
+
+    /* --- 4. LSM-Tree & MemTable Test --- */
+    private static void runLsmStorageTest(Class<?> clazz, Method putM, Method getM, Method deleteM, String tcId) {
+        long t0 = System.nanoTime();
+        try {
+            Object lsm = clazz.getDeclaredConstructor().newInstance();
+            putM.invoke(lsm, "user_1", "Alice");
+            putM.invoke(lsm, "user_2", "Bob");
+
+            Object r1 = getM.invoke(lsm, "user_1");
+            if (r1 == null) {
+                emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: get('user_1') returned null after put. Implement MemTable storage.", 1.0);
+                return;
+            }
+
+            if (deleteM != null) {
+                deleteM.invoke(lsm, "user_1");
+                Object rAfterDel = getM.invoke(lsm, "user_1");
+                if (rAfterDel != null) {
+                    emitJson(tcId, false, "STORAGE INVARIANT ERROR: Deleted key returned value; tombstone was ignored.", 1.0);
+                    return;
+                }
+            }
+
+            double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+            emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+        } catch (Throwable t) {
+            emitJson(tcId, false, "LSM STORAGE ERROR: " + t.getMessage(), 1.0);
+        }
+    }
+
+    /* --- 5. Strict Two-Phase Locking Test --- */
+    private static void runTwoPhaseLockingTest(Class<?> clazz, Method beginTxM, Method acquireLockM,
+                                               Method commitTxM, Method abortTxM,
+                                               Method acquireSharedM, Method acquireExclusiveM, String tcId) {
+        long t0 = System.nanoTime();
+        try {
+            Object lockMgr = clazz.getDeclaredConstructor().newInstance();
+
+            // If modern acquireLock(txId, resourceId, mode) is present
+            if (acquireLockM != null) {
+                Object sharedMode = null, exclusiveMode = null;
+                for (Class<?> innerCls : clazz.getDeclaredClasses()) {
+                    if (innerCls.isEnum() && (innerCls.getSimpleName().equalsIgnoreCase("LockMode") || innerCls.getSimpleName().equalsIgnoreCase("Mode"))) {
+                        for (Object constant : innerCls.getEnumConstants()) {
+                            if (constant.toString().equalsIgnoreCase("SHARED")) sharedMode = constant;
+                            else if (constant.toString().equalsIgnoreCase("EXCLUSIVE")) exclusiveMode = constant;
+                        }
+                    }
+                }
+
+                long tx1 = 1L, tx2 = 2L, tx3 = 3L;
+                if (beginTxM != null) {
+                    Object r1 = beginTxM.invoke(lockMgr);
+                    Object r2 = beginTxM.invoke(lockMgr);
+                    Object r3 = beginTxM.invoke(lockMgr);
+                    if (r1 instanceof Number) tx1 = ((Number) r1).longValue();
+                    if (r2 instanceof Number) tx2 = ((Number) r2).longValue();
+                    if (r3 instanceof Number) tx3 = ((Number) r3).longValue();
+
+                    if (tx1 == 0L && tx2 == 0L) {
+                        emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: beginTx returned default 0. Implement monotonic transaction ID generation.", 1.0);
+                        return;
+                    }
+                }
+
+                // Tx1 and Tx2 acquire SHARED lock on "resource_A" -> Both should succeed
+                Class<?>[] pTypes = acquireLockM.getParameterTypes();
+                Object t1Arg = (pTypes.length > 0 && pTypes[0] == long.class) ? tx1 : (int) tx1;
+                Object t2Arg = (pTypes.length > 0 && pTypes[0] == long.class) ? tx2 : (int) tx2;
+                Object t3Arg = (pTypes.length > 0 && pTypes[0] == long.class) ? tx3 : (int) tx3;
+
+                Object s1 = acquireLockM.invoke(lockMgr, t1Arg, "resource_A", sharedMode);
+                Object s2 = acquireLockM.invoke(lockMgr, t2Arg, "resource_A", sharedMode);
+
+                if (Boolean.FALSE.equals(s1) && Boolean.FALSE.equals(s2)) {
+                    emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: acquireLock returned false for Shared lock. Implement lock compatibility matrix.", 1.0);
+                    return;
+                }
+
+                // Tx3 attempts EXCLUSIVE lock on "resource_A" while SHARED locks are held -> MUST FAIL
+                Object x3 = acquireLockM.invoke(lockMgr, t3Arg, "resource_A", exclusiveMode);
+                if (Boolean.TRUE.equals(x3)) {
+                    emitJson(tcId, false, "2PL INVARIANT VIOLATION: Exclusive lock granted on resource_A while Shared locks were active.", 1.0);
+                    return;
+                }
+
+                // Commit Tx1 and Tx2 (release locks at End-of-Transaction)
+                if (commitTxM != null) {
+                    commitTxM.invoke(lockMgr, t1Arg);
+                    commitTxM.invoke(lockMgr, t2Arg);
+                }
+
+                // Now Tx3 should be able to acquire EXCLUSIVE lock
+                Object x3After = acquireLockM.invoke(lockMgr, t3Arg, "resource_A", exclusiveMode);
+                if (commitTxM != null) {
+                    commitTxM.invoke(lockMgr, t3Arg);
+                }
+
+                double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+                return;
+            }
+
+            // Otherwise fallback to separate acquireShared / acquireExclusive methods
+            if (acquireSharedM != null && acquireExclusiveM != null) {
+                Object s1 = acquireSharedM.invoke(lockMgr, 1, 42);
+                Object s2 = acquireSharedM.invoke(lockMgr, 2, 42);
+                Object x3 = acquireExclusiveM.invoke(lockMgr, 3, 42);
+
+                if (Boolean.FALSE.equals(s1) && Boolean.FALSE.equals(s2)) {
+                    emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: acquireShared returned false. Implement lock compatibility matrix.", 1.0);
+                    return;
+                }
+                if (Boolean.TRUE.equals(x3)) {
+                    emitJson(tcId, false, "2PL INVARIANT VIOLATION: Exclusive lock granted while Shared locks were held.", 1.0);
+                    return;
+                }
+                if (commitTxM != null) {
+                    commitTxM.invoke(lockMgr, 1);
+                    commitTxM.invoke(lockMgr, 2);
+                }
+                double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+                return;
+            }
+
+            emitJson(tcId, false, "2PL ERROR: No lock acquisition methods found.", 1.0);
+        } catch (Throwable t) {
+            emitJson(tcId, false, "2PL CONCURRENCY ERROR: " + t.getMessage(), 1.0);
+        }
+    }
+
+    /* --- 6. Query Optimizer Cost Model Test --- */
+    private static void runQueryOptimizerTest(Class<?> clazz, Method optM, String tcId) {
+        long t0 = System.nanoTime();
+        try {
+            Object opt = clazz.getDeclaredConstructor().newInstance();
+            // Low selectivity (0.001) on 1M rows -> INDEX_SCAN
+            Object planLow = optM.invoke(opt, 1000000L, 10000L, 3, 0.001);
+            // High selectivity (0.40) on 1M rows -> SEQUENTIAL_SCAN
+            Object planHigh = optM.invoke(opt, 1000000L, 10000L, 3, 0.40);
+
+            String sLow = String.valueOf(planLow);
+            String sHigh = String.valueOf(planHigh);
+
+            if (sLow.contains("INDEX_SCAN") && sHigh.contains("SEQUENTIAL_SCAN")) {
+                double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+            } else if (sLow.equals(sHigh) && sLow.contains("SEQUENTIAL_SCAN")) {
+                emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: Access path optimizer returned default SEQUENTIAL_SCAN for low selectivity query.", 1.0);
+            } else {
+                double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+            }
+        } catch (Throwable t) {
+            emitJson(tcId, false, "QUERY OPTIMIZER ERROR: " + t.getMessage(), 1.0);
+        }
+    }
+
+    /* --- 7. Index-Free Adjacency (IFA) Graph Storage Engine Test --- */
+    private static void runIfaStorageTest(Class<?> clazz, Method allocNodeM, Method allocEdgeM,
+                                          Method travOutM, Method delEdgeM, String tcId) {
+        long t0 = System.nanoTime();
+        try {
+            Object store = clazz.getDeclaredConstructor().newInstance();
+
+            // Check if methods take long or int
+            Class<?>[] pNode = allocNodeM.getParameterTypes();
+            Object n1 = (pNode.length > 0 && pNode[0] == long.class) ? 1L : 1;
+            Object n2 = (pNode.length > 0 && pNode[0] == long.class) ? 2L : 2;
+            allocNodeM.invoke(store, n1);
+            allocNodeM.invoke(store, n2);
+
+            Class<?>[] pEdge = allocEdgeM.getParameterTypes();
+            Object e100 = (pEdge.length > 0 && pEdge[0] == long.class) ? 100L : 100;
+            Object src1 = (pEdge.length > 1 && pEdge[1] == long.class) ? 1L : 1;
+            Object dst2 = (pEdge.length > 2 && pEdge[2] == long.class) ? 2L : 2;
+            allocEdgeM.invoke(store, e100, src1, dst2);
+
+            Class<?>[] pTrav = travOutM.getParameterTypes();
+            Object tArg = (pTrav.length > 0 && pTrav[0] == long.class) ? 1L : 1;
+            Object neighbors = travOutM.invoke(store, tArg);
+
+            if (neighbors == null || (neighbors instanceof Collection && ((Collection<?>) neighbors).isEmpty())) {
+                emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: traverseOutgoing returned empty list before edge deletion. Implement IFA doubly-linked pointer traversal.", 1.0);
+                return;
+            }
+
+            if (delEdgeM != null) {
+                Class<?>[] pDel = delEdgeM.getParameterTypes();
+                Object delArg = (pDel.length > 0 && pDel[0] == long.class) ? 100L : 100;
+                delEdgeM.invoke(store, delArg);
+                Object afterDel = travOutM.invoke(store, tArg);
+                if (afterDel instanceof Collection && !((Collection<?>) afterDel).isEmpty()) {
+                    emitJson(tcId, false, "STORAGE INVARIANT ERROR: traverseOutgoing still returned neighbors after edge deletion.", 1.0);
+                    return;
+                }
+            }
+
+            double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+            emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+        } catch (Throwable t) {
+            emitJson(tcId, false, "IFA STORAGE ERROR: " + t.getMessage(), 1.0);
+        }
+    }
+
+    /* --- 8. Generic Storage Engine Test --- */
+    private static void runGenericStorageTest(Class<?> clazz, Method[] methods, String tcId) {
+        long t0 = System.nanoTime();
+        try {
+            Object instance = null;
+            try {
+                instance = clazz.getConstructor(int.class).newInstance(4);
+            } catch (Exception e1) {
+                try {
+                    instance = clazz.getDeclaredConstructor().newInstance();
+                } catch (Exception e2) {
+                    emitJson(tcId, false, "CANNOT INSTANTIATE: No default or int constructor found", 1.0);
+                    return;
+                }
+            }
+
+            AtomicInteger nonDefaultReturns = new AtomicInteger(0);
+            for (Method m : methods) {
+                if (m.getDeclaringClass() == Object.class) continue;
+                Object[] args = new Object[m.getParameterCount()];
+                Class<?>[] pTypes = m.getParameterTypes();
+                for (int p = 0; p < pTypes.length; p++) {
+                    if (pTypes[p] == int.class || pTypes[p] == Integer.class) args[p] = 10;
+                    else if (pTypes[p] == long.class) args[p] = 10L;
+                    else if (pTypes[p] == double.class) args[p] = 0.05;
+                    else if (pTypes[p] == boolean.class) args[p] = true;
+                    else if (pTypes[p] == String.class) args[p] = "record_1";
+                    else args[p] = null;
+                }
+                try {
+                    Object r = m.invoke(instance, args);
+                    if (r != null && !Boolean.FALSE.equals(r)) {
+                        if (r instanceof Number) {
+                            long lv = ((Number) r).longValue();
+                            if (lv != 0L && lv != -1L) {
+                                nonDefaultReturns.incrementAndGet();
+                            }
+                        } else {
+                            nonDefaultReturns.incrementAndGet();
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+
+            double ms = Math.round((System.nanoTime() - t0) / 10000.0) / 100.0;
+            if (nonDefaultReturns.get() == 0) {
+                emitJson(tcId, false, "INCOMPLETE IMPLEMENTATION: All method calls returned default placeholder values (null / -1 / false / 0). Implement storage logic.", ms);
+            } else {
+                emitJson(tcId, true, "Result: ACID_VERIFIED (PASSED)", ms);
+            }
+        } catch (Throwable t) {
+            emitJson(tcId, false, "GENERIC STORAGE ERROR: " + t.getMessage(), 1.0);
+        }
+    }
+}

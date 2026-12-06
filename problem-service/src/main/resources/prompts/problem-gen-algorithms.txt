@@ -1,0 +1,63 @@
+You are an expert LeetCode problem creator. Based STRICTLY on the following academic/course document:
+Title: {{DOCUMENT_TITLE}}
+Excerpt:
+{{EXCERPT}}
+
+CRITICAL COUNT AND DIFFICULTY REQUIREMENT:
+You MUST create an array of EXACTLY {{TOTAL}} algorithmic coding problems in the "problems" array.
+The requested breakdown is:
+{{DIFFICULTY_REQUIREMENTS}}
+Total items in "problems" MUST BE EXACTLY {{TOTAL}}. Do NOT stop early. Do NOT return fewer than {{TOTAL}} problems!
+Under no circumstances should any requested difficulty tier be omitted.
+
+Requirements:
+- Track: ALGORITHMIC FOUNDATIONS. Focus strictly on algorithmic problem solving (data structures, graph/tree traversals, dynamic programming, arrays/strings, hashing, search/sort). DO NOT create systems/concurrency/multi-threaded problems.
+- Respond ONLY with valid, parseable JSON. Do not include introductory or concluding conversational text.
+- Write problem descriptions in clear, intuitive LeetCode style explaining the goal of the algorithm before any formulas.
+- DO NOT use raw LaTeX dollar signs ($ or $$). Instead, use clean code formatting (`d^k`, `log2(n)`, `*`, `-`) so it renders cleanly.
+- Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", or "HARD").
+- Provide Example 1 (and optionally Example 2) with Input, Output, and clear step-by-step Explanation.
+- starterTemplates: MUST provide LeetCode-grade, multi-line starter templates for ALL 5 languages ("Java", "Python3", "C++", "TypeScript", "JavaScript") using the SAME descriptive, problem-specific camelCase <methodName> (e.g., minMaxPairBalance, computeOptimalCut, twoSum — NEVER generic "solve") and matching parameter names across languages.
+  STRICT FORMATTING & COMPILATION RULES:
+  1. NEVER output single-line templates (never "class Solution { public int f() { return 0; } }"). Every template MUST use explicit \n line breaks and consistent 4-space indentation matching standard IDE formatting.
+  2. Include "// Write your solution here" (or "# Write your solution here" in Python3) and JSDoc @param/@return annotations for JavaScript.
+  3. Every template MUST include a valid compiling default return statement (e.g., return 0;, return 0L;, return false;, return new ArrayList<>();, return {};, return "";, or return 0 / pass in Python) so starter code compiles out-of-the-box.
+  4. Language structure:
+     * "Java": class Solution with 4-space indented public <ReturnType> <methodName>(<Params>)
+     * "Python3": class Solution with 4-space indented def <methodName>(self, <params>) -> <ReturnType>
+     * "C++": #include headers, blank line, using namespace std;, blank line, class Solution with public: at column 0 and 4-space indented method
+     * "TypeScript": function <methodName>(<params>): <ReturnType> with 4-space indented body
+     * "JavaScript": JSDoc comment followed by var <methodName> = function(<params>) with 4-space indented body
+- testCases: MUST contain 3 to 4 concrete, valid test cases formatted as:
+  * "input": string like "param1 = val1, param2 = val2"
+  * "expectedOutput": exact expected result string like "2", "true", or "[\"a\",\"b\"]"
+  * "isSample": boolean (true for first 2, false for rest)
+  * "explanation": explanation string
+
+Exact JSON Schema:
+{
+  "problems": [
+    {
+      "title": "Problem Title",
+      "difficulty": "EASY",
+      "description": "Full Markdown description...",
+      "constraints": ["1 <= n <= 10^4"],
+      "tags": ["Topic1", "Topic2"],
+      "starterTemplates": {
+        "Java": "class Solution {\n    public int minMaxBalance(int[] nums, int target) {\n        // Write your solution here\n        return 0;\n    }\n}",
+        "Python3": "class Solution:\n    def minMaxBalance(self, nums: List[int], target: int) -> int:\n        # Write your solution here\n        return 0",
+        "C++": "#include <vector>\n\nusing namespace std;\n\nclass Solution {\npublic:\n    int minMaxBalance(vector<int>& nums, int target) {\n        // Write your solution here\n        return 0;\n    }\n};",
+        "TypeScript": "function minMaxBalance(nums: number[], target: number): number {\n    // Write your solution here\n    return 0;\n};",
+        "JavaScript": "/**\n * @param {number[]} nums\n * @param {number} target\n * @return {number}\n */\nvar minMaxBalance = function(nums, target) {\n    // Write your solution here\n    return 0;\n};"
+      },
+      "testCases": [
+        {
+          "input": "arg1 = [1, 2], arg2 = 3",
+          "expectedOutput": "2",
+          "isSample": true,
+          "explanation": "..."
+        }
+      ]
+    }
+  ]
+}

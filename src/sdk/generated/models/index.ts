@@ -50,8 +50,6 @@ export * from './SubmitCodeRequest';
 export * from './TestCase';
 export * from './TestCaseResultDto';
 export * from './TitleUpdateRequest';
-export * from './TtsRequest';
-export * from './TtsStatusDto';
 export * from './UserDto';
 export * from './UserStatsDto';
 export * from './UserTagsSnapshotDto';

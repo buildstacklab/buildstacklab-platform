@@ -21,8 +21,6 @@ import type {
   AiWordExplanationRequest,
   SpatialMentalModelDto,
   SpatialMentalModelRequest,
-  TtsRequest,
-  TtsStatusDto,
 } from '../models/index';
 import {
     AiDoubtChatRequestFromJSON,
@@ -37,10 +35,6 @@ import {
     SpatialMentalModelDtoToJSON,
     SpatialMentalModelRequestFromJSON,
     SpatialMentalModelRequestToJSON,
-    TtsRequestFromJSON,
-    TtsRequestToJSON,
-    TtsStatusDtoFromJSON,
-    TtsStatusDtoToJSON,
 } from '../models/index';
 
 export interface AskDoubtRequest {
@@ -65,14 +59,6 @@ export interface GenerateMentalModelGetRequest {
     content: string;
     context?: string;
     documentTitle?: string;
-}
-
-export interface TextToSpeechRequest {
-    ttsRequest: TtsRequest;
-}
-
-export interface TextToSpeechGetRequest {
-    text: string;
 }
 
 /**
@@ -150,44 +136,6 @@ export interface AiAssistantControllerApiInterface {
     /**
      */
     generateMentalModelGet(requestParameters: GenerateMentalModelGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpatialMentalModelDto>;
-
-    /**
-     * 
-     * @param {TtsRequest} ttsRequest 
-     * @param {*} [options] Override http request option.
-     * @throws {RequiredError}
-     * @memberof AiAssistantControllerApiInterface
-     */
-    textToSpeechRaw(requestParameters: TextToSpeechRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<string>>;
-
-    /**
-     */
-    textToSpeech(requestParameters: TextToSpeechRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<string>;
-
-    /**
-     * 
-     * @param {string} text 
-     * @param {*} [options] Override http request option.
-     * @throws {RequiredError}
-     * @memberof AiAssistantControllerApiInterface
-     */
-    textToSpeechGetRaw(requestParameters: TextToSpeechGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<string>>;
-
-    /**
-     */
-    textToSpeechGet(requestParameters: TextToSpeechGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<string>;
-
-    /**
-     * 
-     * @param {*} [options] Override http request option.
-     * @throws {RequiredError}
-     * @memberof AiAssistantControllerApiInterface
-     */
-    ttsStatusRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TtsStatusDto>>;
-
-    /**
-     */
-    ttsStatus(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TtsStatusDto>;
 
 }
 
@@ -421,131 +369,6 @@ export class AiAssistantControllerApi extends runtime.BaseAPI implements AiAssis
      */
     async generateMentalModelGet(requestParameters: GenerateMentalModelGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SpatialMentalModelDto> {
         const response = await this.generateMentalModelGetRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     */
-    async textToSpeechRaw(requestParameters: TextToSpeechRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<string>> {
-        if (requestParameters['ttsRequest'] == null) {
-            throw new runtime.RequiredError(
-                'ttsRequest',
-                'Required parameter "ttsRequest" was null or undefined when calling textToSpeech().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearerAuth", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-        const response = await this.request({
-            path: `/api/ai/tts`,
-            method: 'POST',
-            headers: headerParameters,
-            query: queryParameters,
-            body: TtsRequestToJSON(requestParameters['ttsRequest']),
-        }, initOverrides);
-
-        if (this.isJsonMime(response.headers.get('content-type'))) {
-            return new runtime.JSONApiResponse<string>(response);
-        } else {
-            return new runtime.TextApiResponse(response) as any;
-        }
-    }
-
-    /**
-     */
-    async textToSpeech(requestParameters: TextToSpeechRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<string> {
-        const response = await this.textToSpeechRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     */
-    async textToSpeechGetRaw(requestParameters: TextToSpeechGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<string>> {
-        if (requestParameters['text'] == null) {
-            throw new runtime.RequiredError(
-                'text',
-                'Required parameter "text" was null or undefined when calling textToSpeechGet().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        if (requestParameters['text'] != null) {
-            queryParameters['text'] = requestParameters['text'];
-        }
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearerAuth", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-        const response = await this.request({
-            path: `/api/ai/tts`,
-            method: 'GET',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        if (this.isJsonMime(response.headers.get('content-type'))) {
-            return new runtime.JSONApiResponse<string>(response);
-        } else {
-            return new runtime.TextApiResponse(response) as any;
-        }
-    }
-
-    /**
-     */
-    async textToSpeechGet(requestParameters: TextToSpeechGetRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<string> {
-        const response = await this.textToSpeechGetRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     */
-    async ttsStatusRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TtsStatusDto>> {
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearerAuth", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-        const response = await this.request({
-            path: `/api/ai/tts/status`,
-            method: 'GET',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => TtsStatusDtoFromJSON(jsonValue));
-    }
-
-    /**
-     */
-    async ttsStatus(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TtsStatusDto> {
-        const response = await this.ttsStatusRaw(initOverrides);
         return await response.value();
     }
 

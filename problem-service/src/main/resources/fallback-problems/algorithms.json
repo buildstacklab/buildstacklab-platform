@@ -1,0 +1,450 @@
+{
+  "kg-easy" : {
+    "title" : "Count Labeled Neighbors in Knowledge Graph",
+    "slugPrefix" : "count-labeled-neighbors-in-knowledge-graph",
+    "difficulty" : "EASY",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "In a **Labeled Property Graph (LPG)** representation of a Knowledge Graph, facts are stored as directed labeled triples `(head, relation, tail)`, indicating an edge from entity `head` to entity `tail` with label `relation`.\n\nGiven:\n- `triples`: A 2D string array where each `triples[i] = [head_i, relation_i, tail_i]`\n- `entity`: The source entity identifier string\n- `relation`: The target relationship label string\n\nReturn the number of **distinct** outgoing neighbor entities that `entity` connects to via the specified `relation`.",
+    "constraints" : [ "1 <= triples.length <= 10^4", "triples[i].length == 3", "1 <= entity.length, relation.length <= 50" ],
+    "invariants" : [ ],
+    "tags" : [ "Knowledge Graph", "Hash Table", "Graph" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public int countNeighbors(String[][] triples, String entity, String relation) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def countNeighbors(self, triples: List[List[str]], entity: str, relation: str) -> int:\n        pass",
+      "JavaScript" : "/**\n * @param {string[][]} triples\n * @param {string} entity\n * @param {string} relation\n * @return {number}\n */\nvar countNeighbors = function(triples, entity, relation) {\n    \n};"
+    },
+    "testCases" : [ {
+      "input" : "triples = [[\"device_1\",\"CONNECTS_TO\",\"server_a\"],[\"device_1\",\"CONNECTS_TO\",\"server_b\"],[\"device_1\",\"CONNECTS_TO\",\"server_a\"],[\"device_1\",\"MANAGED_BY\",\"admin_1\"]], entity = \"device_1\", relation = \"CONNECTS_TO\"",
+      "expectedOutput" : "2",
+      "sample" : true,
+      "explanation" : "Entity 'device_1' connects to 'server_a' and 'server_b' via 'CONNECTS_TO'. Duplicate 'server_a' is counted once."
+    }, {
+      "input" : "triples = [[\"Alice\",\"KNOWS\",\"Bob\"],[\"Alice\",\"WORKS_WITH\",\"Charlie\"]], entity = \"Alice\", relation = \"KNOWS\"",
+      "expectedOutput" : "1",
+      "sample" : true,
+      "explanation" : "Alice knows only Bob."
+    }, {
+      "input" : "triples = [[\"A\",\"RELATES\",\"B\"]], entity = \"X\", relation = \"RELATES\"",
+      "expectedOutput" : "0",
+      "sample" : false,
+      "explanation" : "Entity X does not exist in triples."
+    } ]
+  },
+  "kg-medium" : {
+    "title" : "Cypher Multi-Hop Path Pattern Matching",
+    "slugPrefix" : "cypher-multi-hop-path-pattern-matching",
+    "difficulty" : "MEDIUM",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "In graph database engines like Neo4j using the **Cypher** query language, declarative graph pattern matching evaluates multi-hop relationship traversals across entity networks.\n\nGiven:\n- `triples`: A 2D string array where `triples[i] = [head, relation, tail]` represents an edge `(head)-[:relation]->(tail)`.\n- `startNode`: The starting entity identifier string.\n- `pathPattern`: A list of relation labels `[r_1, r_2, ..., r_k]` defining the sequence of relationship hops to traverse.\n\nReturn a list of all unique target entities reachable from `startNode` following the exact sequence of relation labels in `pathPattern`. The returned entities should be sorted in lexicographical order.",
+    "constraints" : [ "1 <= triples.length <= 5000", "1 <= pathPattern.length <= 10", "All entity and relation strings are alphanumeric." ],
+    "invariants" : [ ],
+    "tags" : [ "Knowledge Graph", "BFS", "Graph", "Hash Table" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public String[] matchPath(String[][] triples, String startNode, String[] pathPattern) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def matchPath(self, triples: List[List[str]], startNode: str, pathPattern: List[str]) -> List[str]:\n        pass",
+      "JavaScript" : "/**\n * @param {string[][]} triples\n * @param {string} startNode\n * @param {string[]} pathPattern\n * @return {string[]}\n */\nvar matchPath = function(triples, startNode, pathPattern) {\n    \n};"
+    },
+    "testCases" : [ {
+      "input" : "triples = [[\"user_1\",\"OWNS\",\"account_a\"],[\"user_1\",\"OWNS\",\"account_b\"],[\"account_a\",\"TRANSFERS_TO\",\"merchant_x\"],[\"account_b\",\"TRANSFERS_TO\",\"merchant_y\"],[\"account_b\",\"TRANSFERS_TO\",\"merchant_x\"]], startNode = \"user_1\", pathPattern = [\"OWNS\",\"TRANSFERS_TO\"]",
+      "expectedOutput" : "[\"merchant_x\", \"merchant_y\"]",
+      "sample" : true,
+      "explanation" : "Hop 1: OWNS leads to account_a and account_b. Hop 2: TRANSFERS_TO leads to merchant_x and merchant_y."
+    }, {
+      "input" : "triples = [[\"A\",\"REL_1\",\"B\"],[\"B\",\"REL_2\",\"C\"],[\"C\",\"REL_3\",\"D\"]], startNode = \"A\", pathPattern = [\"REL_1\",\"REL_2\"]",
+      "expectedOutput" : "[\"C\"]",
+      "sample" : true,
+      "explanation" : "A -> B -> C."
+    }, {
+      "input" : "triples = [[\"A\",\"STEP\",\"B\"]], startNode = \"A\", pathPattern = [\"UNKNOWN\"]",
+      "expectedOutput" : "[]",
+      "sample" : false,
+      "explanation" : "No path exists."
+    } ]
+  },
+  "kg-hard" : {
+    "title" : "Constrained Multi-Hop Relation Path Search",
+    "slugPrefix" : "constrained-multi-hop-relation-path-search",
+    "difficulty" : "HARD",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "In a Knowledge Graph represented by directed edges `[u, v, rel]`, find whether there exists a path from `start` to `target` conforming exactly to the relation sequence `relSequence`.\n\n### Example 1:\n**Input:** `n = 4, edges = [[0,1,1],[1,2,2],[0,2,3]], start = 0, target = 2, relSequence = [1,2]`\n**Output:** `true`\n**Explanation:** The path 0 -> 1 with rel 1 followed by 1 -> 2 with rel 2 matches `[1, 2]`.\n",
+    "constraints" : [ "1 <= n <= 1000", "0 <= edges.length <= 5000", "1 <= relSequence.length <= 20" ],
+    "invariants" : [ ],
+    "tags" : [ "Knowledge Graph", "Graph", "DFS", "Dynamic Programming" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public boolean hasConstrainedPath(int n, int[][] edges, int start, int target, int[] relSequence) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def hasConstrainedPath(self, n: int, edges: list[list[int]], start: int, target: int, relSequence: list[int]) -> bool:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "n = 4, edges = [[0,1,1],[1,2,2],[0,2,3]], start = 0, target = 2, relSequence = [1,2]",
+      "expectedOutput" : "true",
+      "sample" : true,
+      "explanation" : "Valid multi-hop traversal matching relation sequence."
+    }, {
+      "input" : "n = 3, edges = [[0,1,1],[1,2,3]], start = 0, target = 2, relSequence = [1,2]",
+      "expectedOutput" : "false",
+      "sample" : true,
+      "explanation" : "Second relation is 3, but required is 2."
+    } ]
+  },
+  "dl-easy" : {
+    "title" : "Compute Mean Squared Error (MSE) Loss",
+    "slugPrefix" : "compute-mean-squared-error-mse-loss",
+    "difficulty" : "EASY",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "In machine learning, **Mean Squared Error (MSE)** measures the average squared difference between estimated values and the actual value.\n\nGiven two floating-point arrays `yTrue` and `yPred` of identical length `n`, return the **Mean Squared Error** loss:\n\n$$\\text{MSE} = \\frac{1}{n} \\sum_{i=0}^{n-1} (yTrue[i] - yPred[i])^2$$\n\nYour result will be accepted if it is within `10^-4` of the exact answer.",
+    "constraints" : [ "1 <= yTrue.length == yPred.length <= 10^4", "-10^4 <= yTrue[i], yPred[i] <= 10^4" ],
+    "invariants" : [ ],
+    "tags" : [ "Deep Learning", "Math", "Arrays" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public double computeMse(double[] yTrue, double[] yPred) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def computeMse(self, y_true: List[float], y_pred: List[float]) -> float:\n        pass",
+      "JavaScript" : "/**\n * @param {number[]} yTrue\n * @param {number[]} yPred\n * @return {number}\n */\nvar computeMse = function(yTrue, yPred) {\n    \n};"
+    },
+    "testCases" : [ {
+      "input" : "yTrue = [1.0, 2.0, 3.0], yPred = [1.0, 2.0, 3.0]",
+      "expectedOutput" : "0.0",
+      "sample" : true,
+      "explanation" : "Predictions perfectly match ground truth, error is 0."
+    }, {
+      "input" : "yTrue = [1.0, 2.0, 3.0], yPred = [2.0, 3.0, 4.0]",
+      "expectedOutput" : "1.0",
+      "sample" : true,
+      "explanation" : "((1-2)^2 + (2-3)^2 + (3-4)^2) / 3 = (1 + 1 + 1) / 3 = 1.0"
+    }, {
+      "input" : "yTrue = [2.5, 0.0, 2.1, 7.8], yPred = [3.0, -0.5, 2.0, 7.2]",
+      "expectedOutput" : "0.2175",
+      "sample" : false,
+      "explanation" : "Floating point fractional verification"
+    }, {
+      "input" : "yTrue = [0.0], yPred = [5.0]",
+      "expectedOutput" : "25.0",
+      "sample" : false,
+      "explanation" : "Single element vector edge case"
+    } ]
+  },
+  "dl-medium" : {
+    "title" : "Gradient Descent Step with L2 Weight Decay",
+    "slugPrefix" : "gradient-descent-step-with-l2-weight-decay",
+    "difficulty" : "MEDIUM",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "During deep neural network training with **L2 Regularization (Weight Decay)**, weights are updated each iteration based on their current values, the computed loss gradients, the learning rate `alpha`, and the regularization coefficient `lambdaReg`.\n\nGiven:\n- `w`: Current weights vector of size `n`\n- `grad`: Gradients vector of size `n`\n- `alpha`: Learning rate scalar\n- `lambdaReg`: L2 regularization multiplier\n\nUpdate each weight according to:\n\n$$w_{new}[i] = w[i] - \\alpha \\times (grad[i] + lambdaReg \\times w[i])$$\n\nReturn the updated weights array $w_{new}$.",
+    "constraints" : [ "1 <= w.length == grad.length <= 10^4", "-10^3 <= w[i], grad[i] <= 10^3", "0.0 < alpha <= 1.0", "0.0 <= lambdaReg <= 1.0" ],
+    "invariants" : [ ],
+    "tags" : [ "Deep Learning", "Optimization", "Arrays", "Math" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public double[] updateWeights(double[] w, double[] grad, double alpha, double lambdaReg) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def updateWeights(self, w: List[float], grad: List[float], alpha: float, lambda_reg: float) -> List[float]:\n        pass",
+      "JavaScript" : "/**\n * @param {number[]} w\n * @param {number[]} grad\n * @param {number} alpha\n * @param {number} lambdaReg\n * @return {number[]}\n */\nvar updateWeights = function(w, grad, alpha, lambdaReg) {\n    \n};"
+    },
+    "testCases" : [ {
+      "input" : "w = [1.0, 2.0], grad = [0.1, 0.2], alpha = 0.1, lambdaReg = 0.0",
+      "expectedOutput" : "[0.99, 1.98]",
+      "sample" : true,
+      "explanation" : "Without regularization: w0 = 1.0 - 0.1 * 0.1 = 0.99, w1 = 2.0 - 0.1 * 0.2 = 1.98"
+    }, {
+      "input" : "w = [0.0, 0.0], grad = [1.0, -1.0], alpha = 0.01, lambdaReg = 0.1",
+      "expectedOutput" : "[-0.01, 0.01]",
+      "sample" : true,
+      "explanation" : "Weights at origin with opposite gradients"
+    }, {
+      "input" : "w = [10.0], grad = [0.0], alpha = 0.1, lambdaReg = 0.5",
+      "expectedOutput" : "[9.5]",
+      "sample" : false,
+      "explanation" : "Pure weight decay with zero gradient: w = 10.0 - 0.1 * (0.5 * 10) = 9.5"
+    }, {
+      "input" : "w = [-5.0, 5.0], grad = [-1.0, 1.0], alpha = 0.05, lambdaReg = 0.2",
+      "expectedOutput" : "[-4.9, 4.9]",
+      "sample" : false,
+      "explanation" : "Symmetric weights with positive and negative components"
+    } ]
+  },
+  "dl-hard" : {
+    "title" : "Backpropagation Gradient Accumulation for Linear Layer",
+    "slugPrefix" : "backprop-gradient-accumulation-linear-layer",
+    "difficulty" : "HARD",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "Given batch input matrix `X` of size `m x n` and upstream gradient matrix `dY` of size `m x k`, compute the gradient matrix with respect to weights `W` (size `n x k`):\n\n$$\\frac{\\partial L}{\\partial W} = X^T \\cdot dY$$\n\nReturn the flattened 1D array of `dW` in row-major order.\n\n### Example 1:\n**Input:** `X = [[1, 2], [3, 4]], dY = [[1, 0], [0, 1]]`\n**Output:** `[1, 2, 3, 4]`\n",
+    "constraints" : [ "1 <= m, n, k <= 100" ],
+    "invariants" : [ ],
+    "tags" : [ "Deep Learning", "Linear Algebra", "Matrix Multiplication", "Backpropagation" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public int[] computeWeightGradients(int[][] X, int[][] dY) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def computeWeightGradients(self, X: list[list[int]], dY: list[list[int]]) -> list[int]:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "X = [[1, 2], [3, 4]], dY = [[1, 0], [0, 1]]",
+      "expectedOutput" : "[1, 2, 3, 4]",
+      "sample" : true,
+      "explanation" : "XT is [[1,3],[2,4]], multiplied by dY gives [[1,2],[3,4]]."
+    }, {
+      "input" : "X = [[2]], dY = [[3]]",
+      "expectedOutput" : "[6]",
+      "sample" : true,
+      "explanation" : "Single element multiplication."
+    } ]
+  },
+  "tree-easy" : {
+    "title" : "Maximum Depth of Binary Tree",
+    "slugPrefix" : "maximum-depth-of-binary-tree",
+    "difficulty" : "EASY",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "Given the `root` of a binary tree, return its **maximum depth**.\n\nA binary tree's maximum depth is the number of nodes along the longest path from the root node down to the farthest leaf node.",
+    "constraints" : [ "The number of nodes in the tree is in the range [0, 10^4].", "-100 <= Node.val <= 100" ],
+    "invariants" : [ ],
+    "tags" : [ "Tree", "Depth-First Search", "Breadth-First Search" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "/**\n * Definition for a binary tree node.\n * public class TreeNode {\n *     int val;\n *     TreeNode left;\n *     TreeNode right;\n *     TreeNode() {}\n *     TreeNode(int val) { this.val = val; }\n *     TreeNode(int val, TreeNode left, TreeNode right) { this.val = val; this.left = left; this.right = right; }\n * }\n */\nclass Solution {\n    public int maxDepth(TreeNode root) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def maxDepth(self, root: Optional[TreeNode]) -> int:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "root = [3,9,20,null,null,15,7]",
+      "expectedOutput" : "3",
+      "sample" : true,
+      "explanation" : "Tree with 3 levels depth"
+    }, {
+      "input" : "root = [1,null,2]",
+      "expectedOutput" : "2",
+      "sample" : true,
+      "explanation" : "Skewed tree with 2 levels"
+    }, {
+      "input" : "root = []",
+      "expectedOutput" : "0",
+      "sample" : false,
+      "explanation" : "Empty tree"
+    } ]
+  },
+  "tree-medium" : {
+    "title" : "Binary Tree Level Order Traversal",
+    "slugPrefix" : "binary-tree-level-order-traversal",
+    "difficulty" : "MEDIUM",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "Given the `root` of a binary tree, return the **level order traversal** of its nodes' values (i.e., from left to right, level by level).",
+    "constraints" : [ "The number of nodes in the tree is in the range [0, 2000].", "-1000 <= Node.val <= 1000" ],
+    "invariants" : [ ],
+    "tags" : [ "Tree", "Breadth-First Search", "Binary Tree" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public List<List<Integer>> levelOrder(TreeNode root) {\n        \n    }\n}"
+    },
+    "testCases" : [ {
+      "input" : "root = [3,9,20,null,null,15,7]",
+      "expectedOutput" : "[[3],[9,20],[15,7]]",
+      "sample" : true,
+      "explanation" : "Level 0 has [3], Level 1 has [9,20], Level 2 has [15,7]"
+    }, {
+      "input" : "root = [1]",
+      "expectedOutput" : "[[1]]",
+      "sample" : true,
+      "explanation" : "Single node tree"
+    }, {
+      "input" : "root = []",
+      "expectedOutput" : "[]",
+      "sample" : false,
+      "explanation" : "Empty root"
+    } ]
+  },
+  "tree-hard" : {
+    "title" : "Binary Tree Maximum Path Sum in Level Array",
+    "slugPrefix" : "binary-tree-maximum-path-sum-level-array",
+    "difficulty" : "HARD",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "Given an array representing a binary tree in implicit level-order indexing (-1 represents null), find the maximum path sum of any non-empty path.\n\nA path in a binary tree is a sequence of nodes where each pair of adjacent nodes has an edge connecting them.\n\n### Example 1:\n**Input:** `tree = [1, 2, 3]`\n**Output:** `6`\n**Explanation:** The optimal path is 2 -> 1 -> 3 with a path sum of 2 + 1 + 3 = 6.\n",
+    "constraints" : [ "1 <= tree.length <= 10^4", "-1000 <= tree[i] <= 1000" ],
+    "invariants" : [ ],
+    "tags" : [ "Tree", "DFS", "Dynamic Programming", "Recursion" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public int maxPathSum(int[] tree) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def maxPathSum(self, tree: list[int]) -> int:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "tree = [1, 2, 3]",
+      "expectedOutput" : "6",
+      "sample" : true,
+      "explanation" : "Path: 2 + 1 + 3 = 6."
+    }, {
+      "input" : "tree = [-10, 9, 20, -1, -1, 15, 7]",
+      "expectedOutput" : "42",
+      "sample" : true,
+      "explanation" : "Path: 15 -> 20 -> 7 sum = 42."
+    } ]
+  },
+  "graph-easy" : {
+    "title" : "Find Center of Star Graph",
+    "slugPrefix" : "find-center-of-star-graph",
+    "difficulty" : "EASY",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "There is an undirected star graph consisting of `n` nodes labeled from `1` to `n`. A star graph is a graph where there is one center node and exactly `n - 1` edges that connect the center node with every other node.\n\nGiven a 2D integer array `edges` where each `edges[i] = [u_i, v_i]` indicates that there is an edge between the nodes `u_i` and `v_i`, return the **center** of the given star graph.",
+    "constraints" : [ "3 <= n <= 10^5", "edges.length == n - 1", "edges[i].length == 2", "1 <= u_i, v_i <= n" ],
+    "invariants" : [ ],
+    "tags" : [ "Graph", "Array" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public int findCenter(int[][] edges) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def findCenter(self, edges: List[List[int]]) -> int:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "edges = [[1,2],[2,3],[4,2]]",
+      "expectedOutput" : "2",
+      "sample" : true,
+      "explanation" : "Node 2 is connected to every other node, so 2 is the center."
+    }, {
+      "input" : "edges = [[1,2],[5,1],[1,3],[1,4]]",
+      "expectedOutput" : "1",
+      "sample" : true,
+      "explanation" : "Node 1 is connected to all nodes."
+    } ]
+  },
+  "graph-medium" : {
+    "title" : "Course Schedule Cycle Detection",
+    "slugPrefix" : "course-schedule-cycle-detection",
+    "difficulty" : "MEDIUM",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "There are a total of `numCourses` courses you have to take, labeled from `0` to `numCourses - 1`.\n\nYou are given an array `prerequisites` where `prerequisites[i] = [a_i, b_i]` indicates that you must take course `b_i` first if you want to take course `a_i`.\n\nReturn `true` if you can finish all courses, or `false` if there is a cycle.",
+    "constraints" : [ "1 <= numCourses <= 2000", "0 <= prerequisites.length <= 5000", "prerequisites[i].length == 2" ],
+    "invariants" : [ ],
+    "tags" : [ "Graph", "Depth-First Search", "Breadth-First Search", "Topological Sort" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public boolean canFinish(int numCourses, int[][] prerequisites) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def canFinish(self, numCourses: int, prerequisites: List[List[int]]) -> bool:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "numCourses = 2, prerequisites = [[1,0]]",
+      "expectedOutput" : "true",
+      "sample" : true,
+      "explanation" : "You can take course 0 then course 1."
+    }, {
+      "input" : "numCourses = 2, prerequisites = [[1,0],[0,1]]",
+      "expectedOutput" : "false",
+      "sample" : true,
+      "explanation" : "Course 1 depends on 0 and course 0 depends on 1, cyclic dependency."
+    } ]
+  },
+  "graph-hard" : {
+    "title" : "Shortest Path with Negative Edge Cycle Detection",
+    "slugPrefix" : "shortest-path-negative-cycle-detection",
+    "difficulty" : "HARD",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "Given `n` vertices labeled `0` to `n-1` and a list of weighted directed edges `[u, v, w]`, find the shortest path from `src` to `dst`.\n\nIf a negative cycle is reachable along the path from `src` to `dst`, return `-999999`. If `dst` is unreachable, return `-1`.\n\n### Example 1:\n**Input:** `n = 4, edges = [[0,1,1],[1,2,-1],[2,3,2],[0,3,5]], src = 0, dst = 3`\n**Output:** `2`\n",
+    "constraints" : [ "1 <= n <= 500", "0 <= edges.length <= 2000" ],
+    "invariants" : [ ],
+    "tags" : [ "Graph", "Bellman-Ford", "Shortest Path", "Dynamic Programming" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public int shortestPathWithNegativeCycles(int n, int[][] edges, int src, int dst) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def shortestPathWithNegativeCycles(self, n: int, edges: list[list[int]], src: int, dst: int) -> int:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "n = 4, edges = [[0,1,1],[1,2,-1],[2,3,2],[0,3,5]], src = 0, dst = 3",
+      "expectedOutput" : "2",
+      "sample" : true,
+      "explanation" : "0 -> 1 -> 2 -> 3 with weights 1 - 1 + 2 = 2."
+    }, {
+      "input" : "n = 3, edges = [[0,1,1],[1,2,-5],[2,1,-1]], src = 0, dst = 2",
+      "expectedOutput" : "-999999",
+      "sample" : true,
+      "explanation" : "Negative cycle between 1 and 2 reachable from 0."
+    } ]
+  },
+  "algo-easy" : {
+    "title" : "Valid Palindrome String Check",
+    "slugPrefix" : "valid-palindrome-string-check",
+    "difficulty" : "EASY",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "A phrase is a **palindrome** if, after converting all uppercase letters into lowercase letters and removing all non-alphanumeric characters, it reads the same forward and backward.\n\nGiven a string `s`, return `true` if it is a palindrome, or `false` otherwise.",
+    "constraints" : [ "1 <= s.length <= 2 * 10^5", "s consists only of printable ASCII characters." ],
+    "invariants" : [ ],
+    "tags" : [ "Two Pointers", "String" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public boolean isPalindrome(String s) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def isPalindrome(self, s: str) -> bool:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "s = \"A man, a plan, a canal: Panama\"",
+      "expectedOutput" : "true",
+      "sample" : true,
+      "explanation" : "\"amanaplanacanalpanama\" is a palindrome."
+    }, {
+      "input" : "s = \"race a car\"",
+      "expectedOutput" : "false",
+      "sample" : true,
+      "explanation" : "\"raceacar\" is not a palindrome."
+    } ]
+  },
+  "algo-medium" : {
+    "title" : "Subarray Sum Equals K",
+    "slugPrefix" : "subarray-sum-equals-k",
+    "difficulty" : "MEDIUM",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "Given an array of integers `nums` and an integer `k`, return the total number of continuous subarrays whose sum equals to `k`.",
+    "constraints" : [ "1 <= nums.length <= 2 * 10^4", "-1000 <= nums[i] <= 1000", "-10^7 <= k <= 10^7" ],
+    "invariants" : [ ],
+    "tags" : [ "Array", "Hash Table", "Prefix Sum" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public int subarraySum(int[] nums, int k) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def subarraySum(self, nums: List[int], k: int) -> int:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "nums = [1,1,1], k = 2",
+      "expectedOutput" : "2",
+      "sample" : true,
+      "explanation" : "[nums[0], nums[1]] and [nums[1], nums[2]] sum to 2."
+    }, {
+      "input" : "nums = [1,2,3], k = 3",
+      "expectedOutput" : "2",
+      "sample" : true,
+      "explanation" : "[1,2] and [3] both sum to 3."
+    } ]
+  },
+  "algo-hard" : {
+    "title" : "Sliding Window Maximum with Monotonic Queue",
+    "slugPrefix" : "sliding-window-maximum-monotonic-queue",
+    "difficulty" : "HARD",
+    "track" : "ALGORITHMS",
+    "category" : null,
+    "description" : "You are given an array of integers `nums`, there is a sliding window of size `k` which is moving from the very left of the array to the very right. Return the max sliding window array.\n\n### Example 1:\n**Input:** `nums = [1,3,-1,-3,5,3,6,7], k = 3`\n**Output:** `[3,3,5,5,6,7]`\n",
+    "constraints" : [ "1 <= nums.length <= 10^5", "-10^4 <= nums[i] <= 10^4", "1 <= k <= nums.length" ],
+    "invariants" : [ ],
+    "tags" : [ "Array", "Queue", "Sliding Window", "Monotonic Queue", "Heap" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "Java" : "class Solution {\n    public int[] maxSlidingWindow(int[] nums, int k) {\n        \n    }\n}",
+      "Python3" : "class Solution:\n    def maxSlidingWindow(self, nums: list[int], k: int) -> int:\n        pass"
+    },
+    "testCases" : [ {
+      "input" : "nums = [1,3,-1,-3,5,3,6,7], k = 3",
+      "expectedOutput" : "[3,3,5,5,6,7]",
+      "sample" : true,
+      "explanation" : "Sliding windows: [1,3,-1]->3, [3,-1,-3]->3, [-1,-3,5]->5, [-3,5,3]->5, [5,3,6]->6, [3,6,7]->7."
+    }, {
+      "input" : "nums = [1], k = 1",
+      "expectedOutput" : "[1]",
+      "sample" : true,
+      "explanation" : "Single element window."
+    } ]
+  }
+}

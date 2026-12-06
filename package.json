@@ -13,7 +13,6 @@
     "sdk:generate": "npm run sdk:validate && openapi-generator-cli generate -c openapi/generator-config.yaml"
   },
   "dependencies": {
-    "@elevenlabs/elevenlabs-js": "^2.80.0",
     "lucide-react": "^1.77.0",
     "pdfjs-dist": "^3.11.174",
     "prismjs": "^1.30.0",

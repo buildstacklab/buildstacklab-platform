@@ -86,12 +86,13 @@ class OpenApiAndSdkTrackTest {
                 .andExpect(content().string(containsString("GameIntuitionDto:")))
                 .andExpect(content().string(containsString("SpatialVisualFrame:")))
                 .andExpect(content().string(containsString("TitleUpdateRequest:")))
-                .andExpect(content().string(containsString("TtsRequest:")))
-                .andExpect(content().string(containsString("TtsStatusDto:")))
                 .andExpect(content().string(containsString("\"204\":")))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
+        org.junit.jupiter.api.Assertions.assertFalse(yaml.contains("/api/ai/tts"));
+        org.junit.jupiter.api.Assertions.assertFalse(yaml.contains("TtsRequest:"));
+        org.junit.jupiter.api.Assertions.assertFalse(yaml.contains("TtsStatusDto:"));
         org.junit.jupiter.api.Assertions.assertFalse(yaml.contains("updateCourse_1"));
         org.junit.jupiter.api.Assertions.assertFalse(yaml.contains("#/components/schemas/JsonNode"));
         org.junit.jupiter.api.Assertions.assertFalse(yaml.contains("\"*/*\":"));

@@ -1,0 +1,213 @@
+{
+  "topic" : "Merge Intervals Timeline Sweep",
+  "archetype" : "ARRAY_TRACK",
+  "spatialPrime" : {
+    "visualAnchor" : "Intervals [1, 3], [2, 6], [8, 10] drawn as horizontal bars along a left-to-right number ruler.",
+    "geometrySummary" : "Proportional interval timeline sorted by start time.",
+    "targetOrConstraint" : "Merge overlapping intervals into non-overlapping ranges.",
+    "components" : [ {
+      "name" : "Active Merged Bar",
+      "symbol" : "[1, 6]",
+      "initialPosition" : "Stretches right whenever intervals overlap",
+      "color" : "#38BDF8"
+    }, {
+      "name" : "Next Bar",
+      "symbol" : "[2, 6]",
+      "initialPosition" : "Compared against current right edge",
+      "color" : "#F59E0B"
+    } ],
+    "initialElements" : [ "[1, 3]", "[2, 6]", "[8, 10]" ],
+    "svgVisual" : "<svg viewBox=\"0 0 600 220\" width=\"100%\" height=\"auto\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"JetBrains Mono, monospace\">\n  <rect width=\"600\" height=\"220\" rx=\"8\" fill=\"#141413\" stroke=\"#2B2A27\"/>\n  <text x=\"24\" y=\"28\" fill=\"#E5E5E5\" font-size=\"13\" font-weight=\"700\">Merge Overlapping Intervals</text>\n  <text x=\"24\" y=\"195\" fill=\"#A8A29E\" font-size=\"11\">Sort by start; overlap iff nextStart &lt;= currentEnd</text>\n</svg>\n"
+  },
+  "audioScript" : {
+    "intro" : "Picture horizontal time bars lined up on a ruler from left to right.",
+    "stages" : [ {
+      "phase" : "ORIENTATION",
+      "title" : "Sort Bars by Left Start Edge",
+      "instruction" : "Place all intervals on a timeline ordered by start time: [1, 3], then [2, 6], then [8, 10]. Notice sorting puts every potential overlap side-by-side.",
+      "mentalCue" : "Sorting by start edge ensures we never have to look backward again.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "Sorted: [1,3], [2,6], [8,10]",
+      "visualFrame" : {
+        "kind" : "TIMELINE",
+        "caption" : "Three sorted intervals along timeline 0..12",
+        "formula" : "Start order: 1 <= 2 <= 8",
+        "min" : 0.0,
+        "max" : 11.0,
+        "bars" : [ {
+          "label" : "[1, 3]",
+          "start" : 1.0,
+          "end" : 3.0,
+          "lane" : 0,
+          "state" : "start",
+          "sublabel" : "First"
+        }, {
+          "label" : "[2, 6]",
+          "start" : 2.0,
+          "end" : 6.0,
+          "lane" : 1,
+          "state" : "active",
+          "sublabel" : "Check overlap"
+        }, {
+          "label" : "[8, 10]",
+          "start" : 8.0,
+          "end" : 10.0,
+          "lane" : 2,
+          "state" : "normal",
+          "sublabel" : "Later"
+        } ]
+      }
+    }, {
+      "phase" : "FIRST_EVALUATION",
+      "title" : "Check [2, 6] vs Current Right Edge 3",
+      "instruction" : "Take [1, 3] as your running bar (ending at 3). Look at [2, 6]: its start edge 2 lands BEFORE the right edge 3! Because 2 <= 3, they overlap.",
+      "mentalCue" : "An overlap happens whenever the next bar starts before or at the current bar's end.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "2 <= 3 -> Overlap!",
+      "visualFrame" : {
+        "kind" : "TIMELINE",
+        "caption" : "[2, 6] begins at 2, inside [1, 3]'s right boundary 3",
+        "formula" : "Overlap: nextStart(2) <= curEnd(3)",
+        "min" : 0.0,
+        "max" : 11.0,
+        "bars" : [ {
+          "label" : "[1, 3]",
+          "start" : 1.0,
+          "end" : 3.0,
+          "lane" : 0,
+          "state" : "match",
+          "sublabel" : "Current end = 3"
+        }, {
+          "label" : "[2, 6]",
+          "start" : 2.0,
+          "end" : 6.0,
+          "lane" : 1,
+          "state" : "active",
+          "sublabel" : "Starts at 2 <= 3"
+        }, {
+          "label" : "[8, 10]",
+          "start" : 8.0,
+          "end" : 10.0,
+          "lane" : 2,
+          "state" : "dim",
+          "sublabel" : "Waiting"
+        } ],
+        "markers" : [ {
+          "at" : 3.0,
+          "label" : "curEnd = 3",
+          "color" : "#F59E0B"
+        } ]
+      }
+    }, {
+      "phase" : "THE_MOVEMENT",
+      "title" : "Stretch Right Edge to max(3, 6) = 6",
+      "instruction" : "Fuse [1, 3] and [2, 6] into a single wider bar [1, 6]! Note we always take max(oldEnd, newEnd) so an interval completely inside another never shrinks the right edge.",
+      "mentalCue" : "Extend the right edge to the farthest end between both bars.",
+      "durationSeconds" : 9,
+      "actionHighlight" : "Merged into [1, 6]",
+      "visualFrame" : {
+        "kind" : "TIMELINE",
+        "caption" : "Extended bar [1, 6] swallows both [1, 3] and [2, 6]",
+        "formula" : "end = max(3, 6) = 6",
+        "min" : 0.0,
+        "max" : 11.0,
+        "bars" : [ {
+          "label" : "[1, 6]",
+          "start" : 1.0,
+          "end" : 6.0,
+          "lane" : 0,
+          "state" : "match",
+          "sublabel" : "Merged"
+        }, {
+          "label" : "[8, 10]",
+          "start" : 8.0,
+          "end" : 10.0,
+          "lane" : 1,
+          "state" : "active",
+          "sublabel" : "Next to check"
+        } ],
+        "markers" : [ {
+          "at" : 6.0,
+          "label" : "curEnd = 6",
+          "color" : "#10B981"
+        } ]
+      }
+    }, {
+      "phase" : "THE_SNAP",
+      "title" : "Gap Between 6 and 8 -> Start New Bar",
+      "instruction" : "Now inspect [8, 10]: it starts at 8, strictly after our bar ends at 6! There is a clear gap [6..8], so lock [1, 6] in as finished and start [8, 10].",
+      "mentalCue" : "A gap cleanly finishes the old merged bar and begins a fresh one.",
+      "durationSeconds" : 8,
+      "actionHighlight" : "8 > 6 -> Separate bar [8, 10]",
+      "visualFrame" : {
+        "kind" : "TIMELINE",
+        "caption" : "Gap from 6 to 8 separates [1, 6] and [8, 10]",
+        "formula" : "Final bars: [1, 6], [8, 10]",
+        "min" : 0.0,
+        "max" : 11.0,
+        "bars" : [ {
+          "label" : "[1, 6]",
+          "start" : 1.0,
+          "end" : 6.0,
+          "lane" : 0,
+          "state" : "goal",
+          "sublabel" : "Final #1"
+        }, {
+          "label" : "[8, 10]",
+          "start" : 8.0,
+          "end" : 10.0,
+          "lane" : 1,
+          "state" : "goal",
+          "sublabel" : "Final #2"
+        } ],
+        "markers" : [ {
+          "at" : 7.0,
+          "label" : "Gap 6..8",
+          "color" : "#38BDF8"
+        } ]
+      }
+    }, {
+      "phase" : "INVARIANT_TAKEAWAY",
+      "title" : "Sort Start Edges -> Extend End on Overlap",
+      "instruction" : "Sort once by start time, keep extending the active bar's right edge while nextStart <= curEnd, and seal it whenever a gap appears.",
+      "mentalCue" : "Sort left edges once, then sweep left-to-right extending right edges.",
+      "durationSeconds" : 7,
+      "actionHighlight" : "One scan after sorting",
+      "visualFrame" : {
+        "kind" : "TIMELINE",
+        "caption" : "Complete merged timeline: [1, 6] and [8, 10]",
+        "formula" : "Result = [[1, 6], [8, 10]]",
+        "min" : 0.0,
+        "max" : 11.0,
+        "bars" : [ {
+          "label" : "[1, 6]",
+          "start" : 1.0,
+          "end" : 6.0,
+          "lane" : 0,
+          "state" : "goal",
+          "sublabel" : "Done"
+        }, {
+          "label" : "[8, 10]",
+          "start" : 8.0,
+          "end" : 10.0,
+          "lane" : 1,
+          "state" : "goal",
+          "sublabel" : "Done"
+        } ]
+      }
+    } ],
+    "fullNarrationText" : "Picture horizontal intervals sorted by start edge. Place all intervals on a timeline ordered by start time: [1, 3], then [2, 6], then [8, 10]. Notice sorting puts every potential overlap side-by-side. Take [1, 3] as your running bar (ending at 3). Look at [2, 6]: its start edge 2 lands BEFORE the right edge 3! Because 2 <= 3, they overlap. Fuse [1, 3] and [2, 6] into a single wider bar [1, 6]! Note we always take max(oldEnd, newEnd) so an interval completely inside another never shrinks the right edge. Now inspect [8, 10]: it starts at 8, strictly after our bar ends at 6! There is a clear gap [6..8], so lock [1, 6] in as finished and start [8, 10]. Sort once by start time, keep extending the active bar's right edge while nextStart <= curEnd, and seal it whenever a gap appears."
+  },
+  "realityProbe" : {
+    "question" : "When merging [1, 10] and [2, 5], why must the merged end be max(10, 5) = 10 instead of always taking the second interval's end?",
+    "options" : [ "Because [2, 5] sits completely inside [1, 10], so taking 5 would lose coverage from 5 to 10", "Because intervals must always shrink over time", "Because 5 is always smaller than start time 1", "Because greedy sorting uses end times instead of start times" ],
+    "correctOptionIndex" : 0,
+    "explanation" : "When one interval contains another, the outer interval's right boundary remains the farthest reach."
+  },
+  "codeBridge" : {
+    "invariantSummary" : "if (next[0] <= cur[1]) cur[1] = Math.max(cur[1], next[1]); else add(next);",
+    "timeComplexity" : "O(N log N)",
+    "spaceComplexity" : "O(N)",
+    "starterSnippet" : "public int[][] merge(int[][] intervals) {\n    Arrays.sort(intervals, (a, b) -> Integer.compare(a[0], b[0]));\n    List<int[]> res = new ArrayList<>();\n    int[] cur = intervals[0];\n    for (int i = 1; i < intervals.length; i++) {\n        if (intervals[i][0] <= cur[1]) {\n            cur[1] = Math.max(cur[1], intervals[i][1]);\n        } else {\n            res.add(cur);\n            cur = intervals[i];\n        }\n    }\n    res.add(cur);\n    return res.toArray(new int[0][]);\n}\n"
+  }
+}
