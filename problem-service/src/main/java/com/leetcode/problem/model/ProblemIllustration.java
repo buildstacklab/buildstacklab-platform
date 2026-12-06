@@ -41,9 +41,9 @@ public class ProblemIllustration {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    @JdbcTypeCode(SqlTypes.LONG32VARBINARY)
+    @JdbcTypeCode(SqlTypes.VARBINARY)
     @Basic(fetch = FetchType.LAZY)
-    @Column(name = "file_data")
+    @Column(name = "file_data", length = 67108864)
     @JsonIgnore
     private byte[] fileData;
 

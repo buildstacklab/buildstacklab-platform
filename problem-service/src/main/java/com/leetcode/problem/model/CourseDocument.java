@@ -45,9 +45,9 @@ public class CourseDocument {
     @Column(name = "uploaded_at")
     private Instant uploadedAt = Instant.now();
 
-    @JdbcTypeCode(SqlTypes.LONG32VARBINARY)
+    @JdbcTypeCode(SqlTypes.VARBINARY)
     @Basic(fetch = FetchType.LAZY)
-    @Column(name = "file_data")
+    @Column(name = "file_data", length = 67108864)
     @com.fasterxml.jackson.annotation.JsonIgnore
     private byte[] fileData;
 
