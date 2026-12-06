@@ -201,6 +201,45 @@ export const api = {
       download ? { download: true } : undefined
     ),
 
+  fetchAuthorizedBlob: async (url: string, signal?: AbortSignal): Promise<Blob> => {
+    const headers: Record<string, string> = {};
+    const token = readAuthToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const res = await fetch(url, { headers, signal });
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}: ${res.statusText}`);
+    }
+    return await res.blob();
+  },
+
+  triggerBlobDownload: (blobUrl: string, filename: string): void => {
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+
+  downloadAuthorizedFile: async (url: string, filename: string): Promise<void> => {
+    const blob = await api.fetchAuthorizedBlob(url);
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      api.triggerBlobDownload(objectUrl, filename);
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+    }
+  },
+
+  openAuthorizedFileInNewTab: async (url: string): Promise<void> => {
+    const blob = await api.fetchAuthorizedBlob(url);
+    const objectUrl = URL.createObjectURL(blob);
+    window.open(objectUrl, '_blank', 'noopener,noreferrer');
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+  },
+
   // Cloud Code Drafts
   saveCodeDraft: (
     problemId: string,

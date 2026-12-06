@@ -144,9 +144,10 @@ export function useTrackDocuments({
   }, [courseId, deleteDocModal.docId, readingDoc?.id, onDocumentRemoved, onProblemsRefresh, fetchDocuments, onProblemCountChange, onRefreshUserStats]);
 
   const handleDownloadDocument = useCallback(
-    (doc: { id: string }) => {
-      const url = courseId ? api.getDocumentFileUrl(courseId, doc.id, true) : '#';
-      window.open(url, '_blank');
+    (doc: { id: string; filename?: string; title?: string }) => {
+      if (!courseId) return;
+      const url = api.getDocumentFileUrl(courseId, doc.id, true);
+      void api.downloadAuthorizedFile(url, doc.filename || `${doc.title || doc.id}.pdf`);
     },
     [courseId]
   );

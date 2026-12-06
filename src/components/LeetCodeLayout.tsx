@@ -215,7 +215,10 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
             if (found) catalog.setReadingDoc(found);
           }}
           onDownloadDocument={(doc) => {
-            if (catalog.activeCourseIdRef.current) window.open(api.getDocumentFileUrl(catalog.activeCourseIdRef.current, doc.id, true), '_blank');
+            if (catalog.activeCourseIdRef.current) {
+              const url = api.getDocumentFileUrl(catalog.activeCourseIdRef.current, doc.id, true);
+              void api.downloadAuthorizedFile(url, doc.filename || `${doc.title || doc.id}.pdf`);
+            }
           }}
           onDeleteDocument={(docId, docTitle) => ingestion.setDeleteDocModal({ isOpen: true, docId, docTitle })}
           searchQuery={catalog.algoSearchQuery}
