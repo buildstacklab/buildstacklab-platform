@@ -218,14 +218,14 @@ paths:
         schema:
           type: string
       responses:
+        "204":
+          description: No draft saved yet
         "200":
           description: Saved code draft found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CodeDraftDto"
-        "204":
-          description: No draft saved yet
     put:
       tags:
       - problem-controller
@@ -1835,6 +1835,14 @@ components:
           type: string
         forceRegenerate:
           type: boolean
+        userFeedback:
+          type: string
+        customInput:
+          type: string
+        preferredVisualKind:
+          type: string
+        focusMode:
+          type: string
     Arc:
       type: object
       properties:

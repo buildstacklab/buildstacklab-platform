@@ -19,11 +19,19 @@ import api, { SpatialMentalModelDto, SpatialMentalModelRequest } from '../../ser
 import { useFloatingWindow } from '../../hooks/useFloatingWindow';
 import { useClipboardFeedback } from '../../hooks/useClipboardFeedback';
 import { SegmentedTabs } from '../Common/SegmentedTabs';
-import { extractTopicsFromDocument, formatStoryText, type ExtractedTopicItem } from './mindsEye/mindsEyeTopics';
+import {
+  EMPTY_REGENERATE_GUIDANCE,
+  extractTopicsFromDocument,
+  formatStoryText,
+  hasCustomGuidance,
+  type ExtractedTopicItem,
+  type RegenerateGuidanceValues,
+} from './mindsEye/mindsEyeTopics';
 import { TopicChooserView } from './mindsEye/TopicChooserView';
 import { ScenePlayerStep } from './mindsEye/ScenePlayerStep';
 import { RealityProbeStep } from './mindsEye/RealityProbeStep';
 import { CodeBridgeStep } from './mindsEye/CodeBridgeStep';
+import { RegenerateGuidancePanel } from './mindsEye/RegenerateGuidancePanel';
 
 export type { ExtractedTopicItem };
 
@@ -54,6 +62,8 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [model, setModel] = useState<SpatialMentalModelDto | null>(null);
   const [showContextScope, setShowContextScope] = useState(false);
+  const [showRegeneratePanel, setShowRegeneratePanel] = useState(false);
+  const [regenGuidance, setRegenGuidance] = useState<RegenerateGuidanceValues>(EMPTY_REGENERATE_GUIDANCE);
 
   const [activeStageIdx, setActiveStageIdx] = useState(0);
   const [showAllScenes, setShowAllScenes] = useState(false);
@@ -73,9 +83,15 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   }, [detectedTopics, topicSearchQuery]);
 
   const loadModelForTopic = useCallback(
-    (topicTitle: string, topicContext?: string, forceRegenerate = false) => {
+    (
+      topicTitle: string,
+      topicContext?: string,
+      forceRegenerate = false,
+      guidance?: RegenerateGuidanceValues
+    ) => {
       const seq = ++requestSeqRef.current;
       setLoading(true);
+      setShowRegeneratePanel(false);
       setCurrentStep('1');
       setActiveStageIdx(0);
       setIsAutoPlaying(false);
@@ -90,6 +106,14 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
         context: topicContext || '',
         documentTitle,
         forceRegenerate,
+        ...(guidance?.userFeedback.trim() ? { userFeedback: guidance.userFeedback.trim() } : {}),
+        ...(guidance?.customInput.trim() ? { customInput: guidance.customInput.trim() } : {}),
+        ...(guidance?.preferredVisualKind && guidance.preferredVisualKind !== 'AUTO'
+          ? { preferredVisualKind: guidance.preferredVisualKind }
+          : {}),
+        ...(guidance?.focusMode && guidance.focusMode !== 'BALANCED'
+          ? { focusMode: guidance.focusMode }
+          : {}),
       };
 
       api
@@ -238,18 +262,28 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => loadModelForTopic(activeContent, activeContext, true)}
-                className="me-hdr-pill"
-                style={{ color: loading ? '#999692' : '#191919', cursor: loading ? 'not-allowed' : 'pointer' }}
-                title="Generate a fresh visual walkthrough bypassing cache"
+                onClick={() => setShowRegeneratePanel((p) => !p)}
+                className={`me-hdr-pill${showRegeneratePanel ? ' is-active' : ''}`}
+                style={{ color: loading ? '#999692' : undefined, cursor: loading ? 'not-allowed' : 'pointer' }}
+                title="Describe what was missing or specify a custom input to regenerate the visual"
               >
-                <RotateCcw size={12} color="#6B6966" />
+                <RotateCcw size={12} color={showRegeneratePanel ? '#0369A1' : '#6B6966'} />
                 <span>Regenerate</span>
+                {showRegeneratePanel ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
               </button>
             )}
 
             {!isSelectingTopic && (
-              <button type="button" onClick={() => setIsSelectingTopic(true)} className="me-hdr-pill" title="Choose another topic from this document">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRegeneratePanel(false);
+                  setRegenGuidance(EMPTY_REGENERATE_GUIDANCE);
+                  setIsSelectingTopic(true);
+                }}
+                className="me-hdr-pill"
+                title="Choose another topic from this document"
+              >
                 <RefreshCw size={12} color="#6B6966" />
                 <span>Switch Topic</span>
               </button>
@@ -273,7 +307,10 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
             contextText={contextText}
             documentText={documentText}
             onSearchChange={setTopicSearchQuery}
-            onSelectTopic={loadModelForTopic}
+            onSelectTopic={(topicTitle, topicCtx) => {
+              setRegenGuidance(EMPTY_REGENERATE_GUIDANCE);
+              loadModelForTopic(topicTitle, topicCtx);
+            }}
           />
         ) : (
           <>
@@ -311,11 +348,26 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
               )}
             </div>
 
+            {showRegeneratePanel && (
+              <RegenerateGuidancePanel
+                values={regenGuidance}
+                loading={loading}
+                onChange={setRegenGuidance}
+                onSubmit={() => loadModelForTopic(activeContent, activeContext, true, regenGuidance)}
+                onReset={() => setRegenGuidance(EMPTY_REGENERATE_GUIDANCE)}
+                onClose={() => setShowRegeneratePanel(false)}
+              />
+            )}
+
             <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
               {loading ? (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '60px 20px', gap: '14px' }}>
                   <div style={{ width: '36px', height: '36px', borderRadius: '50%', border: '3px solid #E3E1DE', borderTopColor: '#191919', animation: 'spin 1s linear infinite' }} />
-                  <p style={{ fontSize: '14px', fontWeight: 600, color: '#191919', margin: 0 }}>Synthesizing Spatial Problem Model with Groq...</p>
+                  <p style={{ fontSize: '14px', fontWeight: 600, color: '#191919', margin: 0 }}>
+                    {hasCustomGuidance(regenGuidance)
+                      ? 'Regenerating Spatial Model with Your Guidance...'
+                      : 'Synthesizing Spatial Problem Model with Groq...'}
+                  </p>
                   <p style={{ fontSize: '12px', color: '#6B6966', margin: 0, textAlign: 'center', maxWidth: '440px' }}>
                     Reconstructing physical coordinates, invariant rules, and visual mental simulation for "{activeContent.slice(0, 40)}".
                   </p>

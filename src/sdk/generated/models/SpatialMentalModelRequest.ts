@@ -43,6 +43,30 @@ export interface SpatialMentalModelRequest {
      * @memberof SpatialMentalModelRequest
      */
     forceRegenerate?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpatialMentalModelRequest
+     */
+    userFeedback?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpatialMentalModelRequest
+     */
+    customInput?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpatialMentalModelRequest
+     */
+    preferredVisualKind?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SpatialMentalModelRequest
+     */
+    focusMode?: string;
 }
 
 /**
@@ -66,6 +90,10 @@ export function SpatialMentalModelRequestFromJSONTyped(json: any, ignoreDiscrimi
         'context': json['context'] == null ? undefined : json['context'],
         'documentTitle': json['documentTitle'] == null ? undefined : json['documentTitle'],
         'forceRegenerate': json['forceRegenerate'] == null ? undefined : json['forceRegenerate'],
+        'userFeedback': json['userFeedback'] == null ? undefined : json['userFeedback'],
+        'customInput': json['customInput'] == null ? undefined : json['customInput'],
+        'preferredVisualKind': json['preferredVisualKind'] == null ? undefined : json['preferredVisualKind'],
+        'focusMode': json['focusMode'] == null ? undefined : json['focusMode'],
     };
 }
 
@@ -84,6 +112,10 @@ export function SpatialMentalModelRequestToJSONTyped(value?: SpatialMentalModelR
         'context': value['context'],
         'documentTitle': value['documentTitle'],
         'forceRegenerate': value['forceRegenerate'],
+        'userFeedback': value['userFeedback'],
+        'customInput': value['customInput'],
+        'preferredVisualKind': value['preferredVisualKind'],
+        'focusMode': value['focusMode'],
     };
 }
 

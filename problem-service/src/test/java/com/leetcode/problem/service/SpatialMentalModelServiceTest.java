@@ -100,4 +100,31 @@ class SpatialMentalModelServiceTest {
             assertTrue(st.getVisualFrame().hasNonNull("kind"), "Each visualFrame should include a kind");
         });
     }
+
+    @Test
+    void testRegenerationGuidanceAndCacheKeyIsolation() {
+        SpatialMentalModelRequest baseReq = new SpatialMentalModelRequest("Distinct strings", "ctx", "Doc");
+        SpatialMentalModelRequest guidedReq = new SpatialMentalModelRequest("Distinct strings", "ctx", "Doc", true);
+        guidedReq.setUserFeedback("Show all 6 swap pairs and explain why duplicate adds +1");
+        guidedReq.setCustomInput("s = \"aabb\"");
+        guidedReq.setPreferredVisualKind("COMPOSITE");
+        guidedReq.setFocusMode("STEP_BY_STEP_TRACE");
+
+        assertEquals("", service.buildGuidanceBlock(baseReq));
+        String guidance = service.buildGuidanceBlock(guidedReq);
+        assertTrue(guidance.contains("LEARNER REGENERATION GUIDANCE"));
+        assertTrue(guidance.contains("Show all 6 swap pairs"));
+        assertTrue(guidance.contains("s = \"aabb\""));
+        assertTrue(guidance.contains("COMPOSITE"));
+        assertTrue(guidance.contains("step-by-step"));
+
+        String baseKey = service.buildCacheKey("Distinct strings", "Doc", "ctx", baseReq);
+        String guidedKey = service.buildCacheKey("Distinct strings", "Doc", "ctx", guidedReq);
+        assertNotEquals(baseKey, guidedKey);
+
+        SpatialMentalModelRequest autoReq = new SpatialMentalModelRequest("Distinct strings", "ctx", "Doc");
+        autoReq.setPreferredVisualKind("AUTO");
+        autoReq.setFocusMode("BALANCED");
+        assertEquals("", service.buildGuidanceBlock(autoReq));
+    }
 }
