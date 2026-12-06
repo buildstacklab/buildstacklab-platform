@@ -241,7 +241,8 @@ public class JudgeProcessRunner {
             return false;
         }
         if (outcome.exitCode() != 0) {
-            String diag = JudgeUtils.cleanJavaCompilerOutput(outcome.stderr(), preImportLines);
+            String rawDiagnostic = !outcome.stderr().isBlank() ? outcome.stderr() : outcome.stdout();
+            String diag = JudgeUtils.cleanJavaCompilerOutput(rawDiagnostic, preImportLines);
             if (addFailureRows) {
                 markAllFailed(cases, result, SubmissionStatus.COMPILATION_ERROR, diag, "Compilation Error", 0.0);
             } else {
@@ -269,7 +270,8 @@ public class JudgeProcessRunner {
             return false;
         }
         if (outcome.exitCode() != 0) {
-            String diag = JudgeUtils.cleanCppCompilerOutput(outcome.stderr());
+            String rawDiagnostic = !outcome.stderr().isBlank() ? outcome.stderr() : outcome.stdout();
+            String diag = JudgeUtils.cleanCppCompilerOutput(rawDiagnostic);
             if (failureCellMsg != null) {
                 markAllFailed(cases, result, SubmissionStatus.COMPILATION_ERROR, diag, failureCellMsg, 0.0);
             } else {

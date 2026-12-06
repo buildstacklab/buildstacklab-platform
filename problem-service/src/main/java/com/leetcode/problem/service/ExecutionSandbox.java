@@ -279,18 +279,20 @@ public class ExecutionSandbox {
 
     private List<String> wrapWithPrlimit(List<String> innerCmd, RuntimeKind kind, int timeoutSeconds, boolean inJail) {
         int cpuCap = Math.max(1, Math.min(timeoutSeconds + 1, policy.maxCpuSeconds()));
-        int pids = switch (kind) {
-            case JAVA_APP, JAVA_COMPILER -> Math.max(policy.maxPids(), 64);
-            case NODE_RUNTIME -> Math.max(policy.maxPids(), 48);
-            default -> Math.min(policy.maxPids(), 32);
-        };
 
         List<String> wrapped = new ArrayList<>(innerCmd.size() + 8);
         wrapped.add(prlimitBin);
         wrapped.add("--cpu=" + cpuCap);
         wrapped.add("--fsize=" + policy.maxFileBytes());
         wrapped.add("--nofile=" + policy.maxOpenFiles());
-        wrapped.add("--nproc=" + pids);
+        if (policy.maxPids() > 0) {
+            int pids = switch (kind) {
+                case JAVA_APP, JAVA_COMPILER -> Math.max(policy.maxPids(), 64);
+                case NODE_RUNTIME -> Math.max(policy.maxPids(), 48);
+                default -> Math.min(policy.maxPids(), 32);
+            };
+            wrapped.add("--nproc=" + pids);
+        }
         if (kind == RuntimeKind.PYTHON_OR_NATIVE) {
             wrapped.add("--as=" + (long) policy.maxMemoryMb() * 1024L * 1024L);
         }
