@@ -5,6 +5,10 @@ public class SpatialMentalModelRequest {
     private String context;
     private String documentTitle;
     private boolean forceRegenerate;
+    private String userFeedback;
+    private String customInput;
+    private String preferredVisualKind;
+    private String focusMode;
 
     public SpatialMentalModelRequest() {}
 
@@ -51,5 +55,37 @@ public class SpatialMentalModelRequest {
 
     public void setForceRegenerate(boolean forceRegenerate) {
         this.forceRegenerate = forceRegenerate;
+    }
+
+    public String getUserFeedback() {
+        return userFeedback;
+    }
+
+    public void setUserFeedback(String userFeedback) {
+        this.userFeedback = userFeedback;
+    }
+
+    public String getCustomInput() {
+        return customInput;
+    }
+
+    public void setCustomInput(String customInput) {
+        this.customInput = customInput;
+    }
+
+    public String getPreferredVisualKind() {
+        return preferredVisualKind;
+    }
+
+    public void setPreferredVisualKind(String preferredVisualKind) {
+        this.preferredVisualKind = preferredVisualKind;
+    }
+
+    public String getFocusMode() {
+        return focusMode;
+    }
+
+    public void setFocusMode(String focusMode) {
+        this.focusMode = focusMode;
     }
 }

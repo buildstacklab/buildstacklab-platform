@@ -13,6 +13,43 @@ export interface ExtractedTopicItem {
   snippet: string;
 }
 
+export interface RegenerateGuidanceValues {
+  userFeedback: string;
+  customInput: string;
+  preferredVisualKind: string;
+  focusMode: string;
+}
+
+export const EMPTY_REGENERATE_GUIDANCE: RegenerateGuidanceValues = {
+  userFeedback: '',
+  customInput: '',
+  preferredVisualKind: 'AUTO',
+  focusMode: 'BALANCED',
+};
+
+export function hasCustomGuidance(values: RegenerateGuidanceValues): boolean {
+  return Boolean(
+    values.userFeedback.trim() ||
+      values.customInput.trim() ||
+      values.preferredVisualKind !== 'AUTO' ||
+      values.focusMode !== 'BALANCED'
+  );
+}
+
+export function toggleSuggestionInText(currentText: string, chip: string): string {
+  const parts = currentText
+    .split(/[;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const existsIdx = parts.findIndex((p) => p.toLowerCase() === chip.toLowerCase());
+  if (existsIdx >= 0) {
+    parts.splice(existsIdx, 1);
+  } else {
+    parts.push(chip);
+  }
+  return parts.join('; ');
+}
+
 const STAGE_PHASE_META: Record<string, StagePhaseMeta> = {
   ORIENTATION: { title: 'Scene 1 · Initial Setup', shortTitle: 'Setup', color: '#0369A1', border: '#BAE6FD', bg: '#F0F9FF' },
   FIRST_EVALUATION: { title: 'Scene 2 · First Check', shortTitle: 'First Check', color: '#B45309', border: '#FDE68A', bg: '#FFFBEB' },

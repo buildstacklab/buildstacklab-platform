@@ -97,6 +97,62 @@ public class SpatialMentalModelService {
         return count >= 2;
     }
 
+    private static final Map<String, String> FOCUS_MODE_INSTRUCTIONS = Map.of(
+            "STEP_BY_STEP_TRACE", "Trace EVERY intermediate state change, pointer move, or pair step-by-step on concrete values rather than jumping to summary math.",
+            "WHY_FORMULA_WORKS", "Emphasize the physical and mathematical intuition explaining WHY the formula or invariant holds at each step.",
+            "EDGE_CASES", "Visibly highlight boundary conditions, duplicate elements, ties, or corner cases in the diagrams.",
+            "BEGINNER_INTUITION", "Use ultra-simple everyday intuition and minimal notation so a beginner sees why each transition happens."
+    );
+
+    private static String normalizeField(String raw, int maxLen) {
+        if (raw == null) return "";
+        String trimmed = raw.trim();
+        return trimmed.length() > maxLen ? trimmed.substring(0, maxLen).trim() : trimmed;
+    }
+
+    String buildCacheKey(String content, String docTitle, String context, SpatialMentalModelRequest request) {
+        String feedback = request != null ? normalizeField(request.getUserFeedback(), 500) : "";
+        String customInput = request != null ? normalizeField(request.getCustomInput(), 200) : "";
+        String visualKind = request != null ? normalizeField(request.getPreferredVisualKind(), 40) : "";
+        String focusMode = request != null ? normalizeField(request.getFocusMode(), 40) : "";
+        String guidanceSig = (feedback + "|" + customInput + "|" + visualKind + "|" + focusMode).equals("|||")
+                ? ""
+                : "|" + Integer.toHexString((feedback + "\n" + customInput + "\n" + visualKind + "\n" + focusMode).hashCode());
+        String contextSig = Integer.toHexString(context.hashCode());
+        return ("v11|" + content + "|" + docTitle + "|" + contextSig + guidanceSig).toLowerCase(Locale.ROOT);
+    }
+
+    String buildGuidanceBlock(SpatialMentalModelRequest request) {
+        if (request == null) return "";
+        String feedback = normalizeField(request.getUserFeedback(), 500);
+        String customInput = normalizeField(request.getCustomInput(), 200);
+        String visualKind = normalizeField(request.getPreferredVisualKind(), 40).toUpperCase(Locale.ROOT);
+        String focusMode = normalizeField(request.getFocusMode(), 40).toUpperCase(Locale.ROOT);
+
+        StringBuilder sb = new StringBuilder();
+        if (!feedback.isEmpty()) {
+            sb.append("- LEARNER FEEDBACK (what was missing or unclear in the previous visualization): \"")
+                    .append(feedback)
+                    .append("\". Directly fix this gap across the scenes and diagrams.\n");
+        }
+        if (!customInput.isEmpty()) {
+            sb.append("- CUSTOM INPUT TO TRACE: Use this exact concrete input across ALL 5 stages instead of the default sample: \"")
+                    .append(customInput)
+                    .append("\".\n");
+        }
+        if (!visualKind.isEmpty() && !"AUTO".equals(visualKind)) {
+            sb.append("- PREFERRED DIAGRAM KIND: Use `\"kind\": \"")
+                    .append(visualKind)
+                    .append("\"` for the primary action scenes wherever appropriate.\n");
+        }
+        if (!focusMode.isEmpty() && !"BALANCED".equals(focusMode)) {
+            String hint = FOCUS_MODE_INSTRUCTIONS.getOrDefault(focusMode, focusMode);
+            sb.append("- VISUALIZATION FOCUS: ").append(hint).append('\n');
+        }
+        if (sb.isEmpty()) return "";
+        return "\nLEARNER REGENERATION GUIDANCE (HIGHEST PRIORITY):\n" + sb;
+    }
+
     public SpatialMentalModelDto generateMentalModel(SpatialMentalModelRequest request) {
         String content = request != null && request.getContent() != null ? request.getContent().trim() : "";
         String context = request != null && request.getContext() != null ? request.getContext().trim() : "";
@@ -107,8 +163,7 @@ public class SpatialMentalModelService {
             return generateFallback("Algorithm / Data Structure", "Two Pointer or Traversal Concept");
         }
 
-        String contextSig = Integer.toHexString(context.hashCode());
-        String cacheKey = ("v11|" + content + "|" + docTitle + "|" + contextSig).toLowerCase(Locale.ROOT);
+        String cacheKey = buildCacheKey(content, docTitle, context, request);
         if (!forceRegenerate) {
             SpatialMentalModelDto cached = cache.get(cacheKey);
             if (cached != null && cached.getSpatialPrime() != null && hasValidStageVisuals(cached)) {
@@ -117,9 +172,10 @@ public class SpatialMentalModelService {
             }
         }
 
+        String guidanceBlock = buildGuidanceBlock(request);
         for (String model : List.of(groqModel, groqBackupModel)) {
             try {
-                SpatialMentalModelDto dto = callGroq(content, context, docTitle, model);
+                SpatialMentalModelDto dto = callGroq(content, context, docTitle, guidanceBlock, model);
                 if (dto != null) {
                     cache.put(cacheKey, dto);
                     return dto;
@@ -156,7 +212,7 @@ public class SpatialMentalModelService {
                 .allMatch(s -> isValidVisualFrame(s.getVisualFrame(), 0));
     }
 
-    private SpatialMentalModelDto callGroq(String content, String context, String docTitle, String model) throws Exception {
+    private SpatialMentalModelDto callGroq(String content, String context, String docTitle, String guidanceBlock, String model) throws Exception {
         ObjectNode reqBody = objectMapper.createObjectNode();
         reqBody.put("model", model);
         reqBody.put("temperature", 0.3);
@@ -181,11 +237,12 @@ public class SpatialMentalModelService {
                 2. Produce ALL 5 stages (`ORIENTATION`, `FIRST_EVALUATION`, `THE_MOVEMENT`, `THE_SNAP`, `INVARIANT_TAKEAWAY`) with an accurate, changing `visualFrame` on every single stage so watching stages 1 -> 5 looks like an animation solving the problem!
                 3. Every `visualFrame` must use exact concrete numbers from the problem (not placeholder x/y variables).
                 4. Keep `instruction` and `mentalCue` completely free of code syntax (`dp[i]`, `arr[j]`, etc.)—use plain whiteboard intuition.
-                5. Leave `fullNarrationText` empty "" (the server builds it automatically).
+                5. Leave `fullNarrationText` empty "" (the server builds it automatically).%s
                 """,
                 docTitle != null && !docTitle.isBlank() ? docTitle : "Algorithms & Data Structures",
                 content,
-                context != null && !context.isBlank() ? context : content
+                context != null && !context.isBlank() ? context : content,
+                guidanceBlock != null ? guidanceBlock : ""
         );
 
         ArrayNode messages = reqBody.putArray("messages");
