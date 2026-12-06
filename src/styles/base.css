@@ -1,0 +1,311 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+:root {
+  /* Cognition AI (Creators of Devin) Design Tokens */
+  --cognition-bg: #f7f6f5;           /* Signature warm stone / fog background */
+  --cognition-surface: #ffffff;      /* Pure white for central panels & cards */
+  --cognition-surface-alt: #f0eeeb;  /* Warm secondary pill / card hover surface */
+  --cognition-surface-muted: #eae7e3;/* Muted section divider / tag background */
+  --cognition-border: #e3e1de;       /* Refined warm stone border */
+  --cognition-border-light: #eceae7; /* Hairline subtle divider */
+  --cognition-border-dark: #191919;  /* Stark active selection border */
+  --cognition-text-primary: #000000; /* Pure black titles & headings */
+  --cognition-text-body: #191919;    /* Deep charcoal readable body copy */
+  --cognition-text-muted: #6b6966;   /* Sophisticated warm gray secondary text */
+  --cognition-text-subtle: #999692;  /* Subtle captions & timestamps */
+  --cognition-black: #000000;
+  --cognition-accent: #000000;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Mono', Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #f7f6f5;
+  color: #191919;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Cognition Minimalist Warm Stone Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #dcdad6;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b5b3af;
+}
+
+/* Dedicated Side Navigation & Syllabus Scrollbar */
+.sidebar-scroll, #marketing-page-root {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: thin;
+  scrollbar-color: #dcdad6 #f7f6f5;
+}
+
+.sidebar-scroll::-webkit-scrollbar, #marketing-page-root::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track, #marketing-page-root::-webkit-scrollbar-track {
+  background: #f7f6f5;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb, #marketing-page-root::-webkit-scrollbar-thumb {
+  background: #dcdad6;
+  border-radius: 4px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover, #marketing-page-root::-webkit-scrollbar-thumb:hover {
+  background: #b5b3af;
+}
+
+/* Cognition Editorial Buttons */
+.cognition-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border: 1px solid #000000;
+  background-color: #000000;
+  color: #ffffff;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.cognition-btn-primary:hover:not(:disabled) {
+  background-color: #262626;
+  border-color: #262626;
+}
+
+.cognition-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid #e3e1de;
+  background-color: #ffffff;
+  color: #191919;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+}
+
+.cognition-btn-secondary:hover:not(:disabled) {
+  background-color: #f0eeeb;
+  border-color: #d6d4d0;
+}
+
+/* Cognition Minimalist Badge */
+.cognition-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background-color: #eae7e3;
+  color: #191919;
+  font-family: 'Inter', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* Cognition Card Shell */
+.cognition-card {
+  background-color: #ffffff;
+  border: 1px solid #e3e1de;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+/* Coursera Home Dashboard Scrollbar */
+.coursera-home-scroll {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #f1f5f9;
+}
+
+.coursera-home-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.coursera-home-scroll::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
+
+.coursera-home-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+.coursera-home-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* LeetCode Dark Theme Syntax Tokens */
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+  color: #6a9955 !important;
+  font-style: italic;
+}
+
+.token.punctuation {
+  color: #d4d4d4 !important;
+}
+
+.token.property,
+.token.tag,
+.token.constant,
+.token.symbol,
+.token.deleted {
+  color: #4fc1ff !important;
+}
+
+.token.boolean,
+.token.number {
+  color: #b5cea8 !important;
+}
+
+.token.selector,
+.token.attr-name,
+.token.string,
+.token.char,
+.token.builtin,
+.token.inserted {
+  color: #ce9178 !important;
+}
+
+.token.operator,
+.token.entity,
+.token.url {
+  color: #d4d4d4 !important;
+}
+
+.token.atrule,
+.token.attr-value,
+.token.keyword {
+  color: #569cd6 !important;
+}
+
+.token.class-name,
+.token.maybe-class-name {
+  color: #4ec9b0 !important;
+}
+
+.token.function {
+  color: #dcdcaa !important;
+}
+
+.token.variable {
+  color: #9cdcfe !important;
+}
+
+/* Layered Synchronized Code Editor Styles */
+.code-highlight-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 12px;
+  box-sizing: border-box;
+  font-family: Menlo, Monaco, Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre;
+  pointer-events: none;
+  overflow: hidden;
+  color: #eff2f6;
+  background: transparent;
+}
+
+.code-highlight-layer code {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre;
+}
+
+.code-editor-textarea {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 12px;
+  box-sizing: border-box;
+  font-family: Menlo, Monaco, Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+  border: none;
+  outline: none;
+  resize: none;
+  background-color: transparent;
+  color: transparent;
+  caret-color: #ffffff;
+  -webkit-text-fill-color: transparent;
+}
+
+.code-editor-textarea::selection {
+  background: rgba(38, 128, 235, 0.45);
+  -webkit-text-fill-color: transparent;
+}
+
+/* Keyframes & Spinners */
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-spin {
+  animation: spin 0.9s linear infinite;
+}
+

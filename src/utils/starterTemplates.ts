@@ -1,4 +1,7 @@
-import type { ProblemDto } from '../services/api';
+import type { ProblemDto } from '../services/apiTypes';
+import { cleanLatexMath, formatStarterTemplate } from './templateFormatter';
+
+export { cleanLatexMath, formatStarterTemplate };
 
 export const LEETCODE_LANGUAGES = {
   Java: `class Solution {
@@ -29,35 +32,6 @@ var solve = function() {
     // Write your solution here
     return 0;
 };`,
-};
-
-export const cleanLatexMath = (text: string): string => {
-  if (!text) return '';
-  return text
-    .replace(/\\(text|mathrm|mathbf)\{\s*([^}]+?)\s*\}/g, ' $2 ')
-    .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1 / $2)')
-    .replace(/\\lfloor\s*(.*?)\s*\\rfloor/g, 'floor($1)')
-    .replace(/\\lceil\s*(.*?)\s*\\rceil/g, 'ceil($1)')
-    .replace(/\\log\b/g, 'log')
-    .replace(/\\Delta\b/g, 'Δ')
-    .replace(/\\sum\b/g, '∑')
-    .replace(/\\infty\b/g, '∞')
-    .replace(/\\le\b|\\leq\b/g, '<=')
-    .replace(/\\ge\b|\\geq\b/g, '>=')
-    .replace(/\\ne\b|\\neq\b/g, '!=')
-    .replace(/\\times\b/g, '*')
-    .replace(/\\cdot\b/g, '*')
-    .replace(/\\approx\b/g, '~')
-    .replace(/\\pm\b/g, '+/-')
-    .replace(/\\to\b/g, '->')
-    .replace(/\\mu\s*s?/g, 'us')
-    .replace(/\\_/g, '_')
-    .replace(/\\(\{|\})/g, '$1')
-    .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
-    .replace(/\$([^$\n]+)\$/g, '$1')
-    .replace(/ +/g, ' ')
-    .replace(/ ([.,;:!?)])/g, '$1')
-    .trim();
 };
 
 export const isGenericDummyTemplate = (codeStr: string | null | undefined): boolean => {
@@ -150,23 +124,25 @@ export const isLegacyHardcodedTemplate = (
 };
 
 const TS_TYPE_MAP: Record<string, string> = {
-  int: 'number',
-  long: 'number',
-  double: 'number',
-  float: 'number',
-  boolean: 'boolean',
-  void: 'void',
-  String: 'string',
-  char: 'string',
-  'int[]': 'number[]',
-  'int[][]': 'number[][]',
-  'long[]': 'number[]',
-  'String[]': 'string[]',
-  'char[]': 'string[]',
-  'List<Integer>': 'number[]',
-  'List<String>': 'string[]',
-  ListNode: 'ListNode | null',
-  TreeNode: 'TreeNode | null',
+  int: 'number', long: 'number', double: 'number', float: 'number', boolean: 'boolean',
+  void: 'void', String: 'string', char: 'string', 'int[]': 'number[]', 'int[][]': 'number[][]',
+  'long[]': 'number[]', 'String[]': 'string[]', 'char[]': 'string[]',
+  'List<Integer>': 'number[]', 'List<List<Integer>>': 'number[][]', 'List<String>': 'string[]',
+  ListNode: 'ListNode | null', TreeNode: 'TreeNode | null',
+};
+
+const PY_TYPE_MAP: Record<string, string> = {
+  int: 'int', long: 'int', double: 'float', float: 'float', boolean: 'bool', void: 'None', String: 'str', char: 'str',
+  'int[]': 'List[int]', 'long[]': 'List[int]', 'int[][]': 'List[List[int]]', 'String[]': 'List[str]', 'char[]': 'List[str]',
+  'List<Integer>': 'List[int]', 'List<List<Integer>>': 'List[List[int]]', 'List<String>': 'List[str]',
+  ListNode: 'Optional[ListNode]', TreeNode: 'Optional[TreeNode]',
+};
+
+const CPP_TYPE_MAP: Record<string, string> = {
+  int: 'int', long: 'long long', double: 'double', float: 'float', boolean: 'bool', void: 'void', String: 'string', char: 'char',
+  'int[]': 'vector<int>', 'long[]': 'vector<long long>', 'int[][]': 'vector<vector<int>>', 'String[]': 'vector<string>', 'char[]': 'vector<char>',
+  'List<Integer>': 'vector<int>', 'List<List<Integer>>': 'vector<vector<int>>', 'List<String>': 'vector<string>',
+  ListNode: 'ListNode*', TreeNode: 'TreeNode*',
 };
 
 const defaultReturnForJavaType = (retType: string): string => {
@@ -174,6 +150,15 @@ const defaultReturnForJavaType = (retType: string): string => {
   if (retType === 'boolean') return 'return false;';
   if (retType.includes('[]') || retType.includes('List')) return 'return [];';
   if (retType === 'String' || retType === 'ListNode' || retType === 'TreeNode') return 'return null;';
+  return 'return 0;';
+};
+
+const defaultJsTsReturn = (tsType: string, isTs: boolean): string => {
+  if (tsType === 'void') return 'return;';
+  if (tsType === 'boolean') return 'return false;';
+  if (tsType === 'string') return 'return "";';
+  if (tsType.includes('[]')) return 'return [];';
+  if (isTs && tsType.includes('null')) return 'return null;';
   return 'return 0;';
 };
 
@@ -276,220 +261,15 @@ const getDatabaseJsFallback = (title: string, slug: string): string | null => {
 
 const findTemplateKey = (templates: Record<string, string>, targetLang: string): string | undefined => {
   const norm = targetLang.toLowerCase();
-  const exact = Object.keys(templates).find((k) => k.toLowerCase() === norm);
-  if (exact) return exact;
-  if (norm === 'javascript' || norm === 'js') {
-    return Object.keys(templates).find((k) => k.toLowerCase() === 'javascript' || k.toLowerCase() === 'js');
-  }
-  if (norm === 'typescript' || norm === 'ts') {
-    return Object.keys(templates).find((k) => k.toLowerCase() === 'typescript' || k.toLowerCase() === 'ts');
-  }
-  return undefined;
-};
-
-const unescapeStructural = (raw: string): string => {
-  let out = '';
-  let quote: string | null = null;
-  for (let i = 0; i < raw.length; i++) {
-    const c = raw[i];
-    if (quote) {
-      out += c;
-      if (c === '\\' && i + 1 < raw.length) {
-        out += raw[++i];
-      } else if (c === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      quote = c;
-      out += c;
-    } else if (c === '\\' && i + 1 < raw.length) {
-      const next = raw[i + 1];
-      if (next === 'n') {
-        out += '\n';
-        i++;
-      } else if (next === 't') {
-        out += '    ';
-        i++;
-      } else {
-        out += c;
-      }
-    } else {
-      out += c;
-    }
-  }
-  return out;
-};
-
-/**
- * Formats single-line or double-escaped starter templates into clean 4-space multi-line code.
- */
-export const formatStarterTemplate = (rawCode: string, language: string): string => {
-  if (!rawCode) return '';
-  let code = rawCode.replace(/\r\n?/g, '\n');
-  if (!code.includes('\n') && (code.includes('\\n') || code.includes('\\t'))) {
-    code = unescapeStructural(code);
-  }
-  code = code.replace(/\t/g, '    ').trim();
-  const isPython = language.toLowerCase().startsWith('python');
-
-  if (isPython) {
-    const expanded: string[] = [];
-    const expandPy = (text: string, indent: number) => {
-      const pad = ' '.repeat(indent);
-      const t = text.trim();
-      if (!t) return;
-      if (/^(async\s+def|def|class|if|elif|else|for|while|try|except|finally|with)\b/.test(t)) {
-        let p = 0, b = 0, br = 0, q: string | null = null, colon = -1;
-        for (let i = 0; i < t.length; i++) {
-          const ch = t[i];
-          if (q) { if (ch === '\\') i++; else if (ch === q) q = null; continue; }
-          if (ch === '#') break;
-          if (ch === '"' || ch === "'") q = ch;
-          else if (ch === '(') p++; else if (ch === ')') p = Math.max(0, p - 1);
-          else if (ch === '[') b++; else if (ch === ']') b = Math.max(0, b - 1);
-          else if (ch === '{') br++; else if (ch === '}') br = Math.max(0, br - 1);
-          else if (ch === ':' && p === 0 && b === 0 && br === 0) { colon = i; break; }
-        }
-        if (colon >= 0) {
-          const after = t.slice(colon + 1).trim();
-          if (after && !after.startsWith('#')) {
-            expanded.push(pad + t.slice(0, colon + 1).trim());
-            expandPy(after, indent + 4);
-            return;
-          }
-        }
-      }
-      expanded.push(pad + t);
-    };
-    for (const line of code.split('\n')) {
-      const rtrimmed = line.replace(/\s+$/, '');
-      if (!rtrimmed) {
-        if (expanded.length && expanded[expanded.length - 1] !== '') expanded.push('');
-        continue;
-      }
-      const lead = rtrimmed.match(/^ */)?.[0].length ?? 0;
-      expandPy(rtrimmed.slice(lead), lead);
-    }
-    return expanded.join('\n').trim();
-  }
-
-  // Only structurally expand brace languages when single-line or missing indentation inside blocks
-  const nonEmptyLines = code.split('\n').filter((l) => l.trim().length > 0);
-  const looksSingleLineOrCramped =
-    nonEmptyLines.length <= 2 ||
-    nonEmptyLines.some((l) =>
-      /\b(?:class|struct|interface|public|private|protected|function|var|let|const)\b.*\{\s*[^{}\s].*\}\s*;?\s*$/.test(l.trim())
-    );
-  if (!looksSingleLineOrCramped) {
-    return code;
-  }
-
-  const lines: string[] = [];
-  let cur = '';
-  let depth = 0;
-  let paren = 0;
-  let quote: string | null = null;
-  const isCpp = language.toLowerCase() === 'c++' || language.toLowerCase() === 'cpp';
-  const flush = (indentDelta = 0) => {
-    const trimmed = cur.trim();
-    if (trimmed) {
-      lines.push('    '.repeat(Math.max(0, depth + indentDelta)) + trimmed);
-    }
-    cur = '';
-  };
-
-  for (let i = 0; i < code.length; i++) {
-    const c = code[i];
-    if (quote) {
-      cur += c;
-      if (c === '\\' && i + 1 < code.length) cur += code[++i];
-      else if (c === quote) quote = null;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') { quote = c; cur += c; continue; }
-    if (c === '/' && code[i + 1] === '/') {
-      const nl = code.indexOf('\n', i + 2);
-      const end = nl < 0 ? code.length : nl;
-      flush();
-      lines.push('    '.repeat(depth) + code.slice(i, end).trim());
-      i = end;
-      continue;
-    }
-    if (c === '/' && code[i + 1] === '*') {
-      const close = code.indexOf('*/', i + 2);
-      const end = close < 0 ? code.length : close + 2;
-      if (paren === 0) {
-        flush();
-        for (const bl of code.slice(i, end).split('\n')) {
-          const bt = bl.trim();
-          lines.push('    '.repeat(depth) + (bt.startsWith('*') ? ' ' + bt : bt));
-        }
-      } else {
-        cur += code.slice(i, end);
-      }
-      i = end - 1;
-      continue;
-    }
-    if (isCpp && c === '#' && !cur.trim() && paren === 0) {
-      const nl = code.indexOf('\n', i);
-      const lineEnd = nl < 0 ? code.length : nl;
-      const incClose = code.slice(i, lineEnd).match(/^#include\s*(?:<[^>]+>|"[^"]+")/);
-      const end = incClose ? i + incClose[0].length : lineEnd;
-      lines.push(code.slice(i, end).trim());
-      i = end - 1;
-      continue;
-    }
-    if (c === '(') paren++;
-    else if (c === ')') paren = Math.max(0, paren - 1);
-    else if (isCpp && c === ':' && paren === 0 && depth >= 1 && /^(?:public|private|protected)$/.test(cur.trim())) {
-      lines.push('    '.repeat(Math.max(0, depth - 1)) + cur.trim() + ':');
-      cur = '';
-      continue;
-    } else if (c === ';' && paren === 0) {
-      cur += ';';
-      flush();
-      continue;
-    } else if (c === '{' && paren === 0) {
-      const before = cur.trim();
-      const closeIdx = code.indexOf('}', i + 1);
-      const nextNl = code.indexOf('\n', i + 1);
-      const singleLineInit =
-        closeIdx > i && (nextNl < 0 || closeIdx < nextNl) &&
-        (/(\breturn\b|=|,|\[|:)$/.test(before) || /^return\b/.test(before));
-      if (singleLineInit) {
-        cur += code.slice(i, closeIdx + 1);
-        i = closeIdx;
-        continue;
-      }
-      if (lines.length && /^#include\b|^using\s+namespace\b/.test(lines[lines.length - 1].trim())) {
-        lines.push('');
-      }
-      cur = before ? before + ' {' : '{';
-      flush();
-      depth++;
-      continue;
-    } else if (c === '}' && paren === 0) {
-      flush();
-      depth = Math.max(0, depth - 1);
-      let j = i + 1;
-      while (j < code.length && (code[j] === ' ' || code[j] === '\t')) j++;
-      if (code[j] === ';') {
-        lines.push('    '.repeat(depth) + '};');
-        i = j;
-      } else {
-        lines.push('    '.repeat(depth) + '}');
-      }
-      continue;
-    } else if (c === '\n' || c === ' ' || c === '\t') {
-      if (cur && !cur.endsWith(' ')) cur += ' ';
-      continue;
-    }
-    cur += c;
-  }
-  flush();
-  return lines.join('\n').trim();
+  const aliases = norm === 'javascript' || norm === 'js'
+    ? ['javascript', 'js']
+    : norm === 'typescript' || norm === 'ts'
+    ? ['typescript', 'ts']
+    : [norm];
+  return (
+    Object.keys(templates).find((k) => k.toLowerCase() === norm) ||
+    Object.keys(templates).find((k) => aliases.includes(k.toLowerCase()))
+  );
 };
 
 export const getTrackStarterTemplate = (
@@ -563,42 +343,29 @@ export const getAlgoStarterTemplate = (prob: ProblemDto | null, targetLang: stri
         : [];
 
       if (targetLang === 'Python3') {
-        const pyTypeMap: Record<string, string> = {
-          int: 'int', long: 'int', double: 'float', float: 'float', boolean: 'bool', void: 'None', String: 'str', char: 'str',
-          'int[]': 'List[int]', 'long[]': 'List[int]', 'int[][]': 'List[List[int]]', 'String[]': 'List[str]', 'char[]': 'List[str]',
-          'List<Integer>': 'List[int]', 'List<List<Integer>>': 'List[List[int]]', 'List<String>': 'List[str]',
-          ListNode: 'Optional[ListNode]', TreeNode: 'Optional[TreeNode]',
-        };
-        const pyRet = pyTypeMap[retType] || 'Any';
-        const pyParams = ['self', ...paramsList.map((p) => `${p.name}: ${pyTypeMap[p.type] || 'Any'}`)].join(', ');
+        const pyRet = PY_TYPE_MAP[retType] || 'Any';
+        const pyParams = ['self', ...paramsList.map((p) => `${p.name}: ${PY_TYPE_MAP[p.type] || 'Any'}`)].join(', ');
         const defRet = pyRet === 'None' ? 'pass' : pyRet === 'bool' ? 'return False' : pyRet === 'str' ? 'return ""' : pyRet.startsWith('List[') ? 'return []' : pyRet === 'float' ? 'return 0.0' : 'return 0';
         return `class Solution:\n    def ${methodName}(${pyParams}) -> ${pyRet}:\n        # Write your solution here\n        ${defRet}`;
       }
 
       if (targetLang === 'C++') {
-        const cppRetMap: Record<string, string> = {
-          int: 'int', long: 'long long', double: 'double', float: 'float', boolean: 'bool', void: 'void', String: 'string', char: 'char',
-          'int[]': 'vector<int>', 'long[]': 'vector<long long>', 'int[][]': 'vector<vector<int>>', 'String[]': 'vector<string>', 'char[]': 'vector<char>',
-          'List<Integer>': 'vector<int>', 'List<List<Integer>>': 'vector<vector<int>>', 'List<String>': 'vector<string>', ListNode: 'ListNode*', TreeNode: 'TreeNode*',
-        };
-        const cppRet = cppRetMap[retType] || retType;
-        const cppParams = paramsList.map((p) => `${(cppRetMap[p.type] || p.type) + (p.type.includes('[]') || p.type.includes('List') ? '&' : '')} ${p.name}`).join(', ');
+        const cppRet = CPP_TYPE_MAP[retType] || retType;
+        const cppParams = paramsList.map((p) => `${(CPP_TYPE_MAP[p.type] || p.type) + (p.type.includes('[]') || p.type.includes('List') ? '&' : '')} ${p.name}`).join(', ');
         const defRet = ['int', 'long long', 'double', 'float'].includes(cppRet) ? 'return 0;' : cppRet === 'bool' ? 'return false;' : cppRet === 'string' ? 'return "";' : cppRet.includes('vector') ? 'return {};' : cppRet.includes('*') ? 'return nullptr;' : 'return;';
         return `#include <vector>\n#include <string>\n#include <unordered_map>\n#include <algorithm>\n\nusing namespace std;\n\nclass Solution {\npublic:\n    ${cppRet} ${methodName}(${cppParams}) {\n        // Write your solution here\n        ${defRet}\n    }\n};`;
       }
 
-      if (targetLang === 'TypeScript') {
-        const tsRet = TS_TYPE_MAP[retType] || 'any';
-        const tsParams = paramsList.map((p) => `${p.name}: ${TS_TYPE_MAP[p.type] || 'any'}`).join(', ');
-        const defRet = tsRet === 'number' ? 'return 0;' : tsRet === 'boolean' ? 'return false;' : tsRet === 'string' ? 'return "";' : tsRet.includes('[]') ? 'return [];' : tsRet.includes('null') ? 'return null;' : 'return;';
-        return `function ${methodName}(${tsParams}): ${tsRet} {\n    // Write your solution here\n    ${defRet}\n};`;
-      }
-
-      if (targetLang === 'JavaScript') {
-        const jsRet = TS_TYPE_MAP[retType] || 'any';
-        const defRet = jsRet === 'boolean' ? 'return false;' : jsRet === 'string' ? 'return "";' : jsRet.includes('[]') ? 'return [];' : jsRet === 'void' ? 'return;' : 'return 0;';
+      if (targetLang === 'TypeScript' || targetLang === 'JavaScript') {
+        const tsType = TS_TYPE_MAP[retType] || 'any';
+        const isTs = targetLang === 'TypeScript';
+        const defRet = defaultJsTsReturn(tsType, isTs);
+        if (isTs) {
+          const tsParams = paramsList.map((p) => `${p.name}: ${TS_TYPE_MAP[p.type] || 'any'}`).join(', ');
+          return `function ${methodName}(${tsParams}): ${tsType} {\n    // Write your solution here\n    ${defRet}\n};`;
+        }
         const docParams = paramsList.map((p) => ` * @param {${TS_TYPE_MAP[p.type] || 'any'}} ${p.name}`).join('\n');
-        const doc = `/**\n${docParams ? docParams + '\n' : ''} * @return {${jsRet}}\n */`;
+        const doc = `/**\n${docParams ? docParams + '\n' : ''} * @return {${tsType}}\n */`;
         return `${doc}\nvar ${methodName} = function(${paramsList.map((p) => p.name).join(', ')}) {\n    // Write your solution here\n    ${defRet}\n};`;
       }
     }
