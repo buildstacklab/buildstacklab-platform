@@ -486,6 +486,20 @@ export type UserTagsSnapshot = {
   systemTags?: string[];
 };
 
+export interface VoiceWordTimingDto {
+  word: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface TeachingVoiceAlignedDto {
+  audioBase64: string;
+  mimeType: string;
+  durationMs: number;
+  cached: boolean;
+  words: VoiceWordTimingDto[];
+}
+
 export interface TeachingBoardRequest {
   title?: string;
   content: string;
@@ -504,6 +518,9 @@ export interface TeachingBoardElementDto {
   y2?: number;
   color?: string;
   items?: string[];
+  triggerWord?: string;
+  gesture?: string;
+  activeIndices?: number[];
 }
 
 export interface TeachingBoardStepDto {
@@ -511,6 +528,9 @@ export interface TeachingBoardStepDto {
   heading?: string;
   narration?: string;
   durationSec?: number;
+  takeaway?: string;
+  workedExample?: string;
+  cueWords?: string[];
   elements?: TeachingBoardElementDto[];
 }
 
@@ -520,6 +540,8 @@ export interface TeachingBoardLessonDto {
   summary?: string;
   estimatedMinutes?: number;
   sourceMode?: string;
+  concreteExample?: string;
+  pedagogyMode?: string;
   steps?: TeachingBoardStepDto[];
 }
 
