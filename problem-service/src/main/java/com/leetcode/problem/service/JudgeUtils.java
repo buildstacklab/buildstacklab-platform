@@ -126,6 +126,13 @@ public final class JudgeUtils {
             if (pyF.exists() && pyF.canExecute()) return pyF.getAbsolutePath();
         }
 
+        for (String dir : new String[]{"/usr/bin/", "/usr/local/bin/", "/bin/"}) {
+            File f = new File(dir + binaryName);
+            if (f.exists() && f.canExecute()) {
+                return f.getAbsolutePath();
+            }
+        }
+
         return binaryName;
     }
 }

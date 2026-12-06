@@ -7,12 +7,14 @@ import com.leetcode.problem.model.SubmissionStatus;
 import com.leetcode.problem.model.TestCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -52,6 +54,20 @@ public class JudgeProcessRunner {
 
     private final Map<String, String> templateCache = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ExecutionSandbox executionSandbox;
+
+    public JudgeProcessRunner() {
+        this(new ExecutionSandbox());
+    }
+
+    @Autowired
+    public JudgeProcessRunner(ExecutionSandbox executionSandbox) {
+        this.executionSandbox = executionSandbox;
+    }
+
+    public ExecutionSandbox getExecutionSandbox() {
+        return executionSandbox;
+    }
 
     public ObjectMapper getObjectMapper() {
         return objectMapper;
@@ -133,20 +149,26 @@ public class JudgeProcessRunner {
         return count;
     }
 
-    /** Executes a subprocess inside {@code workDir} with resolved binary path and timeout protection. */
+    /** Executes a sandboxed subprocess inside {@code workDir} with resolved binary path and timeout protection. */
     public ProcessOutcome runProcess(List<String> command, File workDir, int timeoutSeconds)
             throws IOException, InterruptedException {
-        List<String> resolved = new ArrayList<>(command);
-        String executable = resolved.get(0);
-        if (!executable.startsWith("./") && !executable.startsWith("/")) {
-            resolved.set(0, JudgeUtils.resolveBinaryPath(executable));
-        }
+        return runProcess(command, workDir, timeoutSeconds, null);
+    }
 
-        ProcessBuilder pb = new ProcessBuilder(resolved);
-        if (workDir != null) {
-            pb.directory(workDir);
+    /** Executes a sandboxed subprocess with optional stdin bytes and timeout/tree cleanup protection. */
+    public ProcessOutcome runProcess(List<String> command, File workDir, int timeoutSeconds, byte[] stdinBytes)
+            throws IOException, InterruptedException {
+        if (executionSandbox.isRemoteActive()) {
+            return executionSandbox.executeRemote(command, workDir, timeoutSeconds, stdinBytes);
         }
+        ProcessBuilder pb = executionSandbox.buildProcessBuilder(command, workDir, timeoutSeconds);
         Process process = pb.start();
+
+        if (stdinBytes != null) {
+            try (OutputStream os = process.getOutputStream()) {
+                os.write(stdinBytes);
+            }
+        }
 
         String[] stdoutHolder = {""};
         String[] stderrHolder = {""};
@@ -161,11 +183,11 @@ public class JudgeProcessRunner {
         try {
             finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
             if (!finished) {
-                process.destroyForcibly();
+                destroyProcessTree(process);
                 process.waitFor(2, TimeUnit.SECONDS);
             }
         } catch (InterruptedException ie) {
-            process.destroyForcibly();
+            destroyProcessTree(process);
             Thread.currentThread().interrupt();
             throw ie;
         }
@@ -174,6 +196,15 @@ public class JudgeProcessRunner {
         errReader.join(1000);
         int exitCode = finished ? process.exitValue() : -1;
         return new ProcessOutcome(!finished, exitCode, stdoutHolder[0].trim(), stderrHolder[0].trim());
+    }
+
+    private static void destroyProcessTree(Process process) {
+        try {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+        } catch (Exception ignored) {
+            // Best-effort descendant cleanup before forcing root termination.
+        }
+        process.destroyForcibly();
     }
 
     /** Compiles a single Java source file and records normalized errors/timeouts into {@code result}. */

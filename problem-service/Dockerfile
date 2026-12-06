@@ -14,14 +14,14 @@ COPY src/ ./src/
 RUN mvn clean package -DskipTests
 
 # ==============================================================================
-# Runtime Stage: Eclipse Temurin JRE 21 Alpine
+# Runtime Stage: Eclipse Temurin JDK 21 Alpine + Sandboxed Judge Toolchains
 # ==============================================================================
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:21-jdk-alpine AS runtime
 
 WORKDIR /app
 
-# Install fontconfig and fonts for Apache PDFBox if needed
-RUN apk add --no-cache fontconfig ttf-dejavu
+# Install PDFBox fonts, execution toolchains, bubblewrap, and prlimit
+RUN apk add --no-cache fontconfig ttf-dejavu bubblewrap util-linux python3 g++ nodejs
 
 # Create unprivileged system group and user
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
