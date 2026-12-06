@@ -521,6 +521,12 @@ export interface TeachingBoardElementDto {
   triggerWord?: string;
   gesture?: string;
   activeIndices?: number[];
+  id?: string;
+  targetId?: string;
+  xLabel?: string;
+  yLabel?: string;
+  curve?: string;
+  layers?: string[];
 }
 
 export interface TeachingBoardStepDto {
@@ -531,6 +537,8 @@ export interface TeachingBoardStepDto {
   takeaway?: string;
   workedExample?: string;
   cueWords?: string[];
+  keepPrevious?: boolean;
+  sceneGroup?: string;
   elements?: TeachingBoardElementDto[];
 }
 
