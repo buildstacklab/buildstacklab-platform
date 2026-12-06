@@ -12,6 +12,9 @@ public class TeachingBoardStepDto {
     private String heading;
     private String narration;
     private int durationSec;
+    private String takeaway;
+    private String workedExample;
+    private List<String> cueWords = new ArrayList<>();
     private List<TeachingBoardElementDto> elements = new ArrayList<>();
 
     public TeachingBoardStepDto() {}
@@ -63,5 +66,29 @@ public class TeachingBoardStepDto {
 
     public void setElements(List<TeachingBoardElementDto> elements) {
         this.elements = elements != null ? elements : new ArrayList<>();
+    }
+
+    public String getTakeaway() {
+        return takeaway;
+    }
+
+    public void setTakeaway(String takeaway) {
+        this.takeaway = takeaway;
+    }
+
+    public String getWorkedExample() {
+        return workedExample;
+    }
+
+    public void setWorkedExample(String workedExample) {
+        this.workedExample = workedExample;
+    }
+
+    public List<String> getCueWords() {
+        return cueWords;
+    }
+
+    public void setCueWords(List<String> cueWords) {
+        this.cueWords = cueWords != null ? cueWords : new ArrayList<>();
     }
 }

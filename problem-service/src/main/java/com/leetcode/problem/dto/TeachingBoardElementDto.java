@@ -8,7 +8,7 @@ import java.util.List;
 @Schema(description = "Single progressive drawing primitive rendered onto the teaching whiteboard canvas")
 public class TeachingBoardElementDto {
 
-    @Schema(description = "Primitive kind: heading | bullet | box | arrow | code | highlight", example = "box")
+    @Schema(description = "Primitive kind: heading | bullet | box | arrow | code | highlight | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout", example = "worked_array")
     private String type;
 
     @Schema(description = "Primary label, sentence, or code snippet")
@@ -35,8 +35,17 @@ public class TeachingBoardElementDto {
     @Schema(description = "Semantic stroke/accent color name: slate | blue | green | amber | red | violet")
     private String color;
 
-    @Schema(description = "Optional sub-items rendered inside a box or list")
+    @Schema(description = "Optional sub-items rendered inside a box, worked_array, or list")
     private List<String> items = new ArrayList<>();
+
+    @Schema(description = "Exact word in the step narration that activates/points to this element")
+    private String triggerWord;
+
+    @Schema(description = "Studio tablet animation gesture: reveal | circle | underline | spotlight | trace")
+    private String gesture;
+
+    @Schema(description = "Active 0-based indices for worked_array cells or code_spotlight lines")
+    private List<Integer> activeIndices = new ArrayList<>();
 
     public TeachingBoardElementDto() {}
 
@@ -133,5 +142,29 @@ public class TeachingBoardElementDto {
 
     public void setItems(List<String> items) {
         this.items = items != null ? items : new ArrayList<>();
+    }
+
+    public String getTriggerWord() {
+        return triggerWord;
+    }
+
+    public void setTriggerWord(String triggerWord) {
+        this.triggerWord = triggerWord;
+    }
+
+    public String getGesture() {
+        return gesture;
+    }
+
+    public void setGesture(String gesture) {
+        this.gesture = gesture;
+    }
+
+    public List<Integer> getActiveIndices() {
+        return activeIndices;
+    }
+
+    public void setActiveIndices(List<Integer> activeIndices) {
+        this.activeIndices = activeIndices != null ? activeIndices : new ArrayList<>();
     }
 }

@@ -1,0 +1,174 @@
+package com.leetcode.problem.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leetcode.problem.dto.TeachingBoardElementDto;
+import com.leetcode.problem.dto.TeachingBoardLessonDto;
+import com.leetcode.problem.dto.TeachingBoardRequest;
+import com.leetcode.problem.dto.TeachingBoardStepDto;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+class TeachingBoardServiceTest {
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Test
+    void buildsIntuitionStudioFallbackWithSampleArrayAndInkCues() {
+        GroqChatClient disabledGroq = Mockito.mock(GroqChatClient.class);
+        when(disabledGroq.isConfigured()).thenReturn(false);
+
+        TeachingBoardService service = new TeachingBoardService(disabledGroq, objectMapper);
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "Two Sum & Hash Maps",
+                "Given nums = [4, 11, 7, 15] and target = 11, naive nested loops scan pairs in quadratic time. Storing complements in a hash map yields O(n) lookup.",
+                "Hash Table Lookup",
+                5
+        ));
+
+        assertEquals("FALLBACK", lesson.getSourceMode());
+        assertEquals("INTUITION_STUDIO", lesson.getPedagogyMode());
+        assertTrue(lesson.getSteps().size() >= 4);
+
+        TeachingBoardStepDto step1 = lesson.getSteps().get(0);
+        assertNotNull(step1.getTakeaway());
+        assertFalse(step1.getCueWords().isEmpty());
+        assertTrue(step1.getElements().stream().anyMatch(e -> "worked_array".equals(e.getType()) && e.getItems().contains("4")));
+        assertTrue(step1.getElements().stream().anyMatch(e -> "pen_circle".equals(e.getType()) && "circle".equals(e.getGesture())));
+        assertTrue(lesson.getSteps().stream()
+                .flatMap(s -> s.getElements().stream())
+                .anyMatch(e -> "code_spotlight".equals(e.getType()) && !e.getActiveIndices().isEmpty()));
+    }
+
+    @Test
+    void runsTwoPassPedagogyAndRecoversCleanlyWhenPass2Fails() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("primary-model"));
+
+        String pass1Json = """
+                {
+                  "title": "Sliding Window Intuition",
+                  "topic": "Fixed Window Sum",
+                  "summary": "Slide one element out and one in instead of recounting.",
+                  "concreteExample": "arr = [5, 1, 3, 2], k = 2",
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "heading": "Stop Re-adding the Middle",
+                      "workedState": "window [5, 1] -> slide right by 1",
+                      "traceItems": ["5", "1", "3", "2"],
+                      "activeIndices": [1, 2],
+                      "codeSnippet": "sum += arr[i] - arr[i - k];\\nbest = Math.max(best, sum);",
+                      "pdfExcerpt": "Adjacent windows overlap by k - 1 elements.",
+                      "narration": "Pause for a second. Look at [cue: emphasize] our array [5, 1, 3, 2]. When the window slides right, element one stays inside so why add it twice?",
+                      "takeaway": "Subtract the leaving element and add the entering one.",
+                      "cueWords": ["array", "slides", "twice"]
+                    }
+                  ]
+                }
+                """;
+
+        // Pass 1 succeeds; Pass 2 throws rate limit -> must synthesize studio visuals from Pass 1 instead of failing
+        when(mockGroq.complete(anyString(), any(), any()))
+                .thenReturn(pass1Json)
+                .thenThrow(new IllegalStateException("Groq HTTP 429"));
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "Sliding Window", "Sliding window sum optimization notes...", "Sliding Window", 4));
+
+        assertEquals("AI", lesson.getSourceMode());
+        assertEquals("arr = [5, 1, 3, 2], k = 2", lesson.getConcreteExample());
+        TeachingBoardStepDto step = lesson.getSteps().get(0);
+        assertFalse(step.getNarration().contains("[cue:"));
+        assertTrue(step.getElements().stream().anyMatch(e -> "worked_array".equals(e.getType())));
+        assertTrue(step.getElements().stream().anyMatch(e -> "code_spotlight".equals(e.getType()) && e.getActiveIndices().contains(1)));
+        assertTrue(step.getElements().stream().anyMatch(e -> "pen_circle".equals(e.getType()) && !e.getTriggerWord().isBlank()));
+    }
+
+    @Test
+    void usesPass2VisualDirectorElementsWhenBothPassesSucceed() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("primary-model"));
+
+        String pass1Json = """
+                {
+                  "title": "Binary Search Intuition",
+                  "topic": "Half-Interval Elimination",
+                  "summary": "Discard half the search space on every probe.",
+                  "concreteExample": "nums = [2, 5, 8, 12, 19], target = 12",
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "heading": "Why Midpoint Halving Works",
+                      "workedState": "mid=8 < 12 -> drop left half",
+                      "narration": "Look at our sorted probe eight. Since twelve is larger, everything to the left disappears.",
+                      "takeaway": "Compare the middle element to halve the range.",
+                      "cueWords": ["probe", "larger", "disappears"]
+                    }
+                  ]
+                }
+                """;
+        String pass2Json = """
+                {
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "elements": [
+                        { "type": "heading", "text": "Halve the Sorted Range", "x": 48, "y": 28, "color": "amber", "triggerWord": "", "gesture": "reveal" },
+                        { "type": "worked_array", "text": "sorted", "items": ["2", "5", "8", "12", "19"], "activeIndices": [2], "x": 48, "y": 96, "width": 520, "height": 148, "color": "blue", "triggerWord": "probe", "gesture": "trace" },
+                        { "type": "pen_underline", "text": "", "x": 180, "y": 210, "width": 160, "height": 12, "color": "red", "triggerWord": "disappears", "gesture": "underline" }
+                      ]
+                    }
+                  ]
+                }
+                """;
+
+        when(mockGroq.complete(anyString(), any(), any()))
+                .thenReturn(pass1Json)
+                .thenReturn(pass2Json);
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "Binary Search", "Sorted midpoint binary search notes.", "Binary Search", 4));
+
+        assertEquals("AI", lesson.getSourceMode());
+        TeachingBoardStepDto step = lesson.getSteps().get(0);
+        assertEquals(3, step.getElements().size());
+        assertEquals("Halve the Sorted Range", step.getElements().get(0).getText());
+        assertEquals("probe", step.getElements().get(1).getTriggerWord());
+        assertEquals("disappears", step.getElements().get(2).getTriggerWord());
+        assertEquals("underline", step.getElements().get(2).getGesture());
+    }
+
+    @Test
+    void separatesOverlappingContentBoxesWhilePreservingInkOverlays() {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(false);
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+
+        TeachingBoardElementDto b1 = new TeachingBoardElementDto("box", "First Box", 48, 100, 420, 140, 0, 0, "blue", List.of("A"));
+        TeachingBoardElementDto b2 = new TeachingBoardElementDto("box", "Colliding Box", 48, 130, 420, 140, 0, 0, "green", List.of("B"));
+        TeachingBoardElementDto overlay = new TeachingBoardElementDto("pen_circle", "", 90, 110, 100, 60, 0, 0, "red", List.of());
+
+        TeachingBoardStepDto step = new TeachingBoardStepDto(1, "Overlap Check",
+                "Watch the first box and highlight the colliding concept clearly.", 25, List.of(b1, b2, overlay));
+        TeachingBoardLessonDto raw = new TeachingBoardLessonDto("Overlap", "Test", "Summary", 4, "AI", List.of(step));
+
+        service.normalizeLesson(raw, "Overlap", "Test", 4, "AI");
+
+        List<TeachingBoardElementDto> normalized = raw.getSteps().get(0).getElements();
+        double y1End = normalized.get(0).getY() + normalized.get(0).getHeight();
+        double y2Start = normalized.get(1).getY();
+        assertTrue(y2Start >= y1End, "Overlapping non-overlay boxes should be separated vertically");
+        assertEquals(110, normalized.get(2).getY(), 0.1, "pen_circle overlay coordinates must remain pinned on target");
+    }
+}

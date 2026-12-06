@@ -13,6 +13,8 @@ public class TeachingBoardLessonDto {
     private String summary;
     private int estimatedMinutes;
     private String sourceMode;
+    private String concreteExample;
+    private String pedagogyMode;
     private List<TeachingBoardStepDto> steps = new ArrayList<>();
 
     public TeachingBoardLessonDto() {}
@@ -74,5 +76,21 @@ public class TeachingBoardLessonDto {
 
     public void setSteps(List<TeachingBoardStepDto> steps) {
         this.steps = steps != null ? steps : new ArrayList<>();
+    }
+
+    public String getConcreteExample() {
+        return concreteExample;
+    }
+
+    public void setConcreteExample(String concreteExample) {
+        this.concreteExample = concreteExample;
+    }
+
+    public String getPedagogyMode() {
+        return pedagogyMode;
+    }
+
+    public void setPedagogyMode(String pedagogyMode) {
+        this.pedagogyMode = pedagogyMode;
     }
 }
