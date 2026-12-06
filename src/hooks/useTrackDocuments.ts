@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import api, { CourseDocumentDto } from '../services/api';
 
 interface UseTrackDocumentsOptions {
@@ -22,7 +22,11 @@ export function useTrackDocuments({
   onRefreshUserStats,
   onDocumentRemoved,
 }: UseTrackDocumentsOptions) {
-  const [documents, setDocuments] = useState<CourseDocumentDto[]>([]);
+  const docsKey = enabled && courseId ? `${courseId}:${track}` : '';
+  const [docsState, setDocsState] = useState<{ key: string; items: CourseDocumentDto[] }>({
+    key: docsKey,
+    items: [],
+  });
   const [readingDoc, setReadingDoc] = useState<CourseDocumentDto | null>(null);
   const [isIngestModalOpen, setIsIngestModalOpen] = useState<boolean>(false);
   const [ingestFile, setIngestFile] = useState<File | null>(null);
@@ -39,22 +43,50 @@ export function useTrackDocuments({
     docTitle: string;
   }>({ isOpen: false, docId: '', docTitle: '' });
 
+  const documents = useMemo(
+    () => (docsKey && docsState.key === docsKey ? docsState.items : []),
+    [docsKey, docsState]
+  );
+
+  const setDocuments = useCallback(
+    (next: CourseDocumentDto[] | ((prev: CourseDocumentDto[]) => CourseDocumentDto[])) => {
+      setDocsState((prev) => {
+        const cur = prev.key === docsKey ? prev.items : [];
+        return { key: docsKey, items: typeof next === 'function' ? next(cur) : next };
+      });
+    },
+    [docsKey]
+  );
+
   const fetchDocuments = useCallback(async () => {
     if (!enabled || !courseId) {
-      setDocuments([]);
+      setDocsState({ key: '', items: [] });
       return;
     }
     try {
       const docs = await api.getCourseDocuments(courseId, track);
-      setDocuments(docs || []);
+      setDocsState({ key: `${courseId}:${track}`, items: docs || [] });
     } catch (err) {
       console.warn(`Could not load ${track} documents:`, err);
     }
   }, [enabled, courseId, track]);
 
   useEffect(() => {
-    void fetchDocuments();
-  }, [fetchDocuments]);
+    if (!enabled || !courseId) return;
+    let cancelled = false;
+    const targetKey = `${courseId}:${track}`;
+    api
+      .getCourseDocuments(courseId, track)
+      .then((docs) => {
+        if (!cancelled) setDocsState({ key: targetKey, items: docs || [] });
+      })
+      .catch((err) => {
+        console.warn(`Could not load ${track} documents:`, err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, courseId, track]);
 
   const handleIngestSubmit = useCallback(
     async (e?: React.FormEvent, statusMessage?: string) => {

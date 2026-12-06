@@ -59,7 +59,7 @@ interface WhiteboardProps {
   placeholderDescription?: string;
 }
 
-export const Whiteboard: React.FC<WhiteboardProps> = ({
+const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
   entityKey,
   storageKey,
   floatingTitle,
@@ -97,6 +97,15 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
     showTopIndicator,
     layoutKey,
   });
+  const {
+    containerRef,
+    baseCanvasRef,
+    liveCanvasRef,
+    cursorIndicatorRef,
+    canvasCursor,
+    handleCanvasPointerEnter,
+    handleCanvasPointerLeave,
+  } = wb;
 
   const palette = isNightMode ? NIGHT_COLORS : LIGHT_COLORS;
 
@@ -326,19 +335,15 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
       {wb.strokes.length === 0 && topBanner}
 
       <div
-        ref={wb.containerRef}
-        onPointerEnter={() => {
-          if (wb.cursorIndicatorRef.current && wb.activeTool === 'eraser') wb.cursorIndicatorRef.current.style.display = 'flex';
-        }}
-        onPointerLeave={() => {
-          if (wb.cursorIndicatorRef.current) wb.cursorIndicatorRef.current.style.display = 'none';
-        }}
+        ref={containerRef}
+        onPointerEnter={handleCanvasPointerEnter}
+        onPointerLeave={handleCanvasPointerLeave}
         className="wb-canvas-area"
-        style={{ cursor: wb.canvasCursor }}
+        style={{ cursor: canvasCursor }}
       >
-        <canvas ref={wb.baseCanvasRef} className="wb-canvas-layer" />
+        <canvas ref={baseCanvasRef} className="wb-canvas-layer" />
         <canvas
-          ref={wb.liveCanvasRef}
+          ref={liveCanvasRef}
           onPointerDown={wb.handlePointerDown}
           onPointerMove={wb.handlePointerMove}
           onPointerUp={wb.handlePointerUp}
@@ -381,7 +386,7 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
         </div>
 
         <div
-          ref={wb.cursorIndicatorRef}
+          ref={cursorIndicatorRef}
           style={{
             position: 'absolute',
             left: 0,
@@ -527,5 +532,9 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
     </div>
   );
 };
+
+export const Whiteboard: React.FC<WhiteboardProps> = (props) => (
+  <WhiteboardCanvas key={`${props.entityKey}:${props.storageKey}`} {...props} />
+);
 
 export default Whiteboard;

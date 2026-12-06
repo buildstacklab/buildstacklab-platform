@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Network,
   Layers,
@@ -19,7 +19,7 @@ import TrackTestConsole from './shared/TrackTestConsole';
 import TrackWorkspaceShell from './shared/TrackWorkspaceShell';
 import type { ProblemDto } from '../../services/api';
 import type { HostedTrackWorkspaceProps } from '../../utils/labTracks';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 import { useProblemTags } from '../../hooks/useProblemTags';
 import { useTrackCatalog } from '../../hooks/useTrackCatalog';
 import { useTrackDocuments } from '../../hooks/useTrackDocuments';
@@ -208,20 +208,27 @@ export const SystemDesignWorkspace: React.FC<HostedTrackWorkspaceProps> = ({
 
   const tags = useProblemTags();
 
-  const [dau, setDau] = useState<number>(20000000);
-  const [readsPerUser, setReadsPerUser] = useState<number>(50);
-  const [writesPerUser, setWritesPerUser] = useState<number>(5);
-  const [payloadKb, setPayloadKb] = useState<number>(0.5);
-  const [retentionYears, setRetentionYears] = useState<number>(1);
+  const [overrides, setOverrides] = useState<{
+    bpId?: string;
+    dau?: number;
+    readsPerUser?: number;
+    writesPerUser?: number;
+    payloadKb?: number;
+    retentionYears?: number;
+  }>({});
 
-  useEffect(() => {
-    if (!bp) return;
-    setDau(bp.defaultDau);
-    setReadsPerUser(bp.defaultReadsPerUser);
-    setWritesPerUser(bp.defaultWritesPerUser);
-    setPayloadKb(bp.defaultPayloadKb);
-    setRetentionYears(bp.retentionYears);
-  }, [bp?.id]);
+  const activeOverrides = overrides.bpId === bp?.id ? overrides : {};
+  const dau = activeOverrides.dau ?? bp?.defaultDau ?? 20000000;
+  const readsPerUser = activeOverrides.readsPerUser ?? bp?.defaultReadsPerUser ?? 50;
+  const writesPerUser = activeOverrides.writesPerUser ?? bp?.defaultWritesPerUser ?? 5;
+  const payloadKb = activeOverrides.payloadKb ?? bp?.defaultPayloadKb ?? 0.5;
+  const retentionYears = activeOverrides.retentionYears ?? bp?.retentionYears ?? 1;
+
+  const setDau = (v: number) => setOverrides((p) => ({ ...(p.bpId === bp?.id ? p : {}), bpId: bp?.id, dau: v }));
+  const setReadsPerUser = (v: number) => setOverrides((p) => ({ ...(p.bpId === bp?.id ? p : {}), bpId: bp?.id, readsPerUser: v }));
+  const setWritesPerUser = (v: number) => setOverrides((p) => ({ ...(p.bpId === bp?.id ? p : {}), bpId: bp?.id, writesPerUser: v }));
+  const setPayloadKb = (v: number) => setOverrides((p) => ({ ...(p.bpId === bp?.id ? p : {}), bpId: bp?.id, payloadKb: v }));
+  const setRetentionYears = (v: number) => setOverrides((p) => ({ ...(p.bpId === bp?.id ? p : {}), bpId: bp?.id, retentionYears: v }));
 
   const handleRestoreAndFocus = (restoredCode: string, restoredLang?: string) => {
     drafts.handleRestoreCode(restoredCode, restoredLang);

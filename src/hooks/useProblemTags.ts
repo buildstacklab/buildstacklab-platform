@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { safeStorageSet } from '../utils/safeStorage';
 
 export const SYSTEM_TAGS = ['REVISIT', 'IMPORTANT', 'TRICKY', 'INTERVIEW'] as const;

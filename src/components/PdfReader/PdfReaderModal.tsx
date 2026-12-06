@@ -43,17 +43,40 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   courseTitle,
   coursePlatform,
 }) => {
-  const [activeTab, setActiveTab] = useState<'pdf' | 'whiteboard' | 'text'>('pdf');
+  const [tabState, setTabState] = useState<{ docId?: string; tab: 'pdf' | 'whiteboard' | 'text' }>({
+    docId: doc?.id,
+    tab: 'pdf',
+  });
   const [isSplitView, setIsSplitView] = useState(false);
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [fetchState, setFetchState] = useState<{
+    key: string;
+    blobUrl: string | null;
+    error: string | null;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedWord, setSelectedWord] = useState('');
   const [pdfViewerMode, setPdfViewerMode] = useState<'interactive' | 'native'>('interactive');
   const [floatingCard, setFloatingCard] = useState<{ word: string; context?: string; position: SelectedTextPosition | null } | null>(null);
   const [mindsEyeTarget, setMindsEyeTarget] = useState<{ content: string; context?: string } | null>(null);
+
+  const fileUrl = useMemo(() => (doc ? api.getDocumentFileUrl(doc.courseId, doc.id, false) : ''), [doc]);
+  const downloadUrl = useMemo(() => (doc ? api.getDocumentFileUrl(doc.courseId, doc.id, true) : ''), [doc]);
+  const fetchKey = isOpen && doc && fileUrl ? `${doc.id}:${fileUrl}` : '';
+  const activeFetch = fetchKey && fetchState?.key === fetchKey ? fetchState : null;
+  const blobUrl = activeFetch?.blobUrl ?? null;
+  const fetchError = activeFetch?.error ?? null;
+  const isLoading = Boolean(fetchKey && !activeFetch);
+  const activeTab =
+    tabState.docId === doc?.id
+      ? tabState.tab
+      : fetchError && doc?.extractedText
+      ? 'text'
+      : 'pdf';
+  const setActiveTab = useCallback(
+    (tab: 'pdf' | 'whiteboard' | 'text') => setTabState({ docId: doc?.id, tab }),
+    [doc?.id]
+  );
 
   const { activeKey: copiedNotes, copy } = useClipboardFeedback<boolean>(2000);
 
@@ -102,19 +125,11 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   const handleCloseMindsEye = useCallback(() => setMindsEyeTarget(null), []);
   const handleCloseSplit = useCallback(() => setIsSplitView(false), []);
 
-  const fileUrl = useMemo(() => (doc ? api.getDocumentFileUrl(doc.courseId, doc.id, false) : ''), [doc]);
-  const downloadUrl = useMemo(() => (doc ? api.getDocumentFileUrl(doc.courseId, doc.id, true) : ''), [doc]);
-
   useEffect(() => {
-    if (!isOpen || !doc || !fileUrl) {
-      setBlobUrl(null);
-      return;
-    }
+    if (!fetchKey) return;
 
     let isMounted = true;
     let createdUrl: string | null = null;
-    setIsLoading(true);
-    setFetchError(null);
 
     fetch(fileUrl)
       .then(async (res) => {
@@ -128,15 +143,12 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
           createdUrl = null;
           return;
         }
-        setBlobUrl(createdUrl);
-        setIsLoading(false);
+        setFetchState({ key: fetchKey, blobUrl: createdUrl, error: null });
       })
       .catch((err) => {
         if (!isMounted) return;
         console.warn('Failed to fetch PDF blob, will offer fallback text mode:', err);
-        setFetchError(err.message || 'Failed to load PDF');
-        setIsLoading(false);
-        if (doc.extractedText) setActiveTab('text');
+        setFetchState({ key: fetchKey, blobUrl: null, error: err.message || 'Failed to load PDF' });
       });
 
     return () => {
@@ -145,9 +157,8 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
         URL.revokeObjectURL(createdUrl);
         createdUrl = null;
       }
-      setBlobUrl(null);
     };
-  }, [isOpen, doc, fileUrl]);
+  }, [fetchKey, fileUrl]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

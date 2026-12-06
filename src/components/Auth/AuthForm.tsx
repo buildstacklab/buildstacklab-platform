@@ -1,6 +1,6 @@
 import React, { useState, FormEvent } from 'react';
 import { Mail, Lock, User, Eye, EyeOff, AlertCircle, ArrowRight, Loader2 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 
 interface AuthFormProps {
   mode: 'login' | 'signup';

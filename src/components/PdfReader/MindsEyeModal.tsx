@@ -54,13 +54,11 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   onClose,
   onOpenCodeEditor,
 }) => {
-  const [currentStep, setCurrentStep] = useState<'1' | '2' | '3'>('1');
-  const [activeContent, setActiveContent] = useState<string>(selectedContent);
-  const [activeContext, setActiveContext] = useState<string>(contextText);
-  const [isSelectingTopic, setIsSelectingTopic] = useState<boolean>(!selectedContent.trim());
+  const autoKey = isOpen && selectedContent.trim() ? `${documentTitle || ''}\0${selectedContent}\0${contextText}` : '';
+  const [autoResult, setAutoResult] = useState<{ key: string; model: SpatialMentalModelDto | null } | null>(null);
+  const [manualTopic, setManualTopic] = useState<{ content: string; context: string; isSelecting: boolean; model: SpatialMentalModelDto | null; loading: boolean } | null>(null);
   const [topicSearchQuery, setTopicSearchQuery] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [model, setModel] = useState<SpatialMentalModelDto | null>(null);
+  const [currentStep, setCurrentStep] = useState<'1' | '2' | '3'>('1');
   const [showContextScope, setShowContextScope] = useState(false);
   const [showRegeneratePanel, setShowRegeneratePanel] = useState(false);
   const [regenGuidance, setRegenGuidance] = useState<RegenerateGuidanceValues>(EMPTY_REGENERATE_GUIDANCE);
@@ -74,6 +72,21 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   const requestSeqRef = useRef(0);
   const fw = useFloatingWindow({ centered: true, minWidth: 480, minHeight: 380 });
   const feedback = useClipboardFeedback<'story' | 'code' | number>(2000);
+
+  const isSelectingTopic = manualTopic ? manualTopic.isSelecting : !selectedContent.trim();
+  const activeContent = manualTopic ? manualTopic.content : selectedContent;
+  const activeContext = manualTopic ? manualTopic.context : contextText;
+  const model = manualTopic ? manualTopic.model : (autoResult?.key === autoKey ? autoResult.model : null);
+  const loading = manualTopic ? manualTopic.loading : Boolean(autoKey && autoResult?.key !== autoKey);
+
+  const setIsSelectingTopic = (selecting: boolean) =>
+    setManualTopic((prev) => ({
+      content: prev?.content ?? activeContent,
+      context: prev?.context ?? activeContext,
+      isSelecting: selecting,
+      model: prev?.model ?? model,
+      loading: false,
+    }));
 
   const detectedTopics = useMemo(() => extractTopicsFromDocument(documentText, documentTitle), [documentText, documentTitle]);
   const filteredTopics = useMemo(() => {
@@ -90,16 +103,19 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
       guidance?: RegenerateGuidanceValues
     ) => {
       const seq = ++requestSeqRef.current;
-      setLoading(true);
       setShowRegeneratePanel(false);
       setCurrentStep('1');
       setActiveStageIdx(0);
       setIsAutoPlaying(false);
       setSelectedOption(null);
       setHasAnsweredProbe(false);
-      setIsSelectingTopic(false);
-      setActiveContent(topicTitle);
-      setActiveContext(topicContext || '');
+      setManualTopic({
+        content: topicTitle,
+        context: topicContext || '',
+        isSelecting: false,
+        model: null,
+        loading: true,
+      });
 
       const req: SpatialMentalModelRequest = {
         content: topicTitle,
@@ -120,13 +136,24 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
         .getSpatialMentalModel(req)
         .then((data) => {
           if (requestSeqRef.current !== seq) return;
-          if (data) setModel(data);
-          setLoading(false);
+          setManualTopic((prev) => ({
+            content: topicTitle,
+            context: topicContext || '',
+            isSelecting: false,
+            model: data ?? prev?.model ?? null,
+            loading: false,
+          }));
         })
         .catch((err) => {
           if (requestSeqRef.current !== seq) return;
           console.warn('Mental model load error:', err);
-          setLoading(false);
+          setManualTopic((prev) => ({
+            content: topicTitle,
+            context: topicContext || '',
+            isSelecting: false,
+            model: prev?.model ?? null,
+            loading: false,
+          }));
         });
     },
     [documentTitle]
@@ -135,13 +162,29 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   const stages = useMemo(() => model?.audioScript?.stages ?? [], [model]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    if (selectedContent.trim()) {
-      loadModelForTopic(selectedContent, contextText);
-    } else {
-      setIsSelectingTopic(true);
-    }
-  }, [isOpen, selectedContent, contextText, loadModelForTopic]);
+    if (!autoKey) return;
+    let cancelled = false;
+    const seq = ++requestSeqRef.current;
+    api
+      .getSpatialMentalModel({
+        content: selectedContent,
+        context: contextText || '',
+        documentTitle,
+        forceRegenerate: false,
+      })
+      .then((data) => {
+        if (cancelled || requestSeqRef.current !== seq) return;
+        setAutoResult({ key: autoKey, model: data ?? null });
+      })
+      .catch((err) => {
+        if (cancelled || requestSeqRef.current !== seq) return;
+        console.warn('Mental model load error:', err);
+        setAutoResult({ key: autoKey, model: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoKey, selectedContent, contextText, documentTitle]);
 
   const effectiveAutoPlay =
     isOpen && isAutoPlaying && currentStep === '1' && !showAllScenes && stages.length > 1 && activeStageIdx < stages.length - 1;

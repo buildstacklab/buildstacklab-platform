@@ -1,6 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 import { BuildStackLabLogo } from '../Brand/BuildStackLabLogo';
 import ModalShell from '../Modal/ModalShell';
 import AuthForm from './AuthForm';

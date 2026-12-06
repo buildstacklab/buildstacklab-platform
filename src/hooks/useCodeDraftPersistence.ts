@@ -164,35 +164,77 @@ export function useCodeDraftPersistence<T extends { id: string }>({
     [storageScope, userPrefix]
   );
 
-  const [language, setLanguage] = useState<string>(() => {
-    try {
-      return localStorage.getItem(globalLangKey) || defaultLanguage;
-    } catch {
-      return defaultLanguage;
-    }
-  });
-  const languageRef = useRef(language);
-  useEffect(() => {
-    languageRef.current = language;
-  }, [language]);
+  const [editorState, setEditorState] = useState<{
+    itemId: string;
+    language: string;
+    code: string;
+  }>(() => ({
+    itemId: '',
+    language: (() => {
+      try {
+        return localStorage.getItem(globalLangKey) || defaultLanguage;
+      } catch {
+        return defaultLanguage;
+      }
+    })(),
+    code: '',
+  }));
 
-  const [code, setCode] = useState<string>('');
+  const [explicitLangState, setExplicitLangState] = useState<{ itemId: string; lang: string } | null>(null);
+  const [memDrafts, setMemDrafts] = useState<Record<string, StoredDraft>>({});
   const codeDraftsRef = useRef<Record<string, StoredDraft>>({});
   const getStarterRef = useRef(getStarterTemplate);
   useEffect(() => {
     getStarterRef.current = getStarterTemplate;
   }, [getStarterTemplate]);
 
+  const itemId = item?.id || '';
+  const explicitLang = explicitLangState?.itemId === itemId ? explicitLangState.lang : undefined;
+
+  const syncResolved = (() => {
+    if (!item) {
+      return { language: editorState.language, code: '', source: 'starter' as const };
+    }
+    const itemSubs = submissions.filter((s) => !s.problemId || s.problemId === itemId);
+    const savedLastLang = readScopedLastLang(storageScope, userPrefix, allowLegacy, itemId);
+    const localDraftsByLang: Record<string, StoredDraft | null> = {};
+    const langs = explicitLang ? [explicitLang] : supportedLanguages;
+    for (const lang of langs) {
+      const mem = memDrafts[`${itemId}:${lang}`] || null;
+      const stored = readScopedStoredDraft(storageScope, userPrefix, allowLegacy, itemId, lang);
+      localDraftsByLang[lang] = mem && (!stored || mem.updatedAt >= stored.updatedAt) ? mem : stored;
+    }
+    return resolveLatestProblemCode({
+      problem: item,
+      languages: supportedLanguages,
+      explicitLang,
+      savedLastLang,
+      fallbackLang: editorState.language || defaultLanguage,
+      localDraftsByLang,
+      submissions: itemSubs,
+      getStarterTemplate,
+      onPurgeInvalidLocal: (lang) => removeDraftKeys(storageScope, userPrefix, itemId, lang),
+    });
+  })();
+
+  const language = item && editorState.itemId === itemId ? editorState.language : syncResolved.language;
+  const code = item && editorState.itemId === itemId ? editorState.code : syncResolved.code;
+
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
+
   const handleCloudSaved = useCallback(
     (saved: CodeDraftDto) => {
       const mem = codeDraftsRef.current[`${saved.problemId}:${saved.language}`];
-      if (mem && mem.code === saved.code) {
-        codeDraftsRef.current[`${saved.problemId}:${saved.language}`] = {
-          code: saved.code,
-          updatedAt: parseTimestampMs(saved.updatedAt) || mem.updatedAt || Date.now(),
-          synced: true,
-        };
-      }
+      const nextEntry: StoredDraft = {
+        code: saved.code,
+        updatedAt: parseTimestampMs(saved.updatedAt) || mem?.updatedAt || Date.now(),
+        synced: true,
+      };
+      codeDraftsRef.current[`${saved.problemId}:${saved.language}`] = nextEntry;
+      setMemDrafts((prev) => ({ ...prev, [`${saved.problemId}:${saved.language}`]: nextEntry }));
       markStoredDraftSynced(getDraftKey(saved.problemId, saved.language), saved.code, saved.updatedAt);
     },
     [getDraftKey]
@@ -208,97 +250,24 @@ export function useCodeDraftPersistence<T extends { id: string }>({
     flushPendingDraft,
     scheduleDraftSave,
     clearPendingDraft,
-  } = useCloudDraftFlush(item?.id || '', language, handleCloudSaved);
-
-  const prevItemIdRef = useRef<string>('');
-  const explicitLangRef = useRef<string | null>(null);
-  const [langSwitchTick, setLangSwitchTick] = useState<number>(0);
+  } = useCloudDraftFlush(itemId, language, handleCloudSaved);
 
   useEffect(() => {
-    syncActiveEditor(item?.id || '', language);
-  }, [item?.id, language, syncActiveEditor]);
-
-  const collectLocalDrafts = useCallback(
-    (itemId: string, targetLang?: string): Record<string, StoredDraft | null> => {
-      const result: Record<string, StoredDraft | null> = {};
-      const langs = targetLang ? [targetLang] : supportedLanguages;
-      for (const lang of langs) {
-        const mem = codeDraftsRef.current[`${itemId}:${lang}`] || null;
-        const stored = readScopedStoredDraft(storageScope, userPrefix, allowLegacy, itemId, lang);
-        if (mem && (!stored || mem.updatedAt >= stored.updatedAt)) {
-          result[lang] = mem;
-        } else {
-          result[lang] = stored;
-        }
-      }
-      return result;
-    },
-    [storageScope, userPrefix, allowLegacy, supportedLanguages]
-  );
+    syncActiveEditor(itemId, language);
+  }, [itemId, language, syncActiveEditor]);
 
   useEffect(() => {
-    if (!item) {
-      prevItemIdRef.current = '';
-      explicitLangRef.current = null;
-      hasEditedCurrentRef.current = false;
-      setCode('');
-      return;
-    }
-
-    const isItemSwitch = prevItemIdRef.current !== item.id;
-    if (isItemSwitch) {
-      prevItemIdRef.current = item.id;
-      explicitLangRef.current = null;
-      hasEditedCurrentRef.current = false;
-    }
-
+    if (!item || !itemId) return;
     let subscribed = true;
-    const itemId = item.id;
-    const explicitLang = explicitLangRef.current || undefined;
     const itemSubs = submissions.filter((s) => !s.problemId || s.problemId === itemId);
     const savedLastLang = readScopedLastLang(storageScope, userPrefix, allowLegacy, itemId);
-    const localDraftsByLang = collectLocalDrafts(itemId, explicitLang);
-
-    const applyResolved = (cloudDraft?: CodeDraftDto | null) => {
-      const resolved = resolveLatestProblemCode({
-        problem: item,
-        languages: supportedLanguages,
-        explicitLang,
-        savedLastLang,
-        fallbackLang: languageRef.current || defaultLanguage,
-        localDraftsByLang,
-        cloudDraft,
-        submissions: itemSubs,
-        getStarterTemplate: (it, lang) => getStarterRef.current(it, lang),
-        onPurgeInvalidLocal: (lang) => {
-          delete codeDraftsRef.current[`${itemId}:${lang}`];
-          removeDraftKeys(storageScope, userPrefix, itemId, lang);
-        },
-        onPurgeInvalidCloud: (lang) => {
-          api.deleteCodeDraft(itemId, lang).catch(() => {});
-        },
-      });
-
-      if (resolved.language !== languageRef.current) {
-        syncActiveEditor(itemId, resolved.language);
-        setLanguage(resolved.language);
-      }
-      setCode(resolved.code);
-      setEditorSaveStatus('Saved');
-
-      if (resolved.source === 'cloud' && cloudDraft) {
-        const syncedEntry: StoredDraft = {
-          code: resolved.code,
-          updatedAt: parseTimestampMs(cloudDraft.updatedAt) || Date.now(),
-          synced: true,
-        };
-        codeDraftsRef.current[`${itemId}:${resolved.language}`] = syncedEntry;
-        writeStoredDraft(getDraftKey(itemId, resolved.language), resolved.code, syncedEntry);
-      }
-    };
-
-    // Show immediate local/submission/starter state while validating against cloud draft
-    applyResolved(null);
+    const langs = explicitLang ? [explicitLang] : supportedLanguages;
+    const localDraftsByLang: Record<string, StoredDraft | null> = {};
+    for (const lang of langs) {
+      const mem = codeDraftsRef.current[`${itemId}:${lang}`] || null;
+      const stored = readScopedStoredDraft(storageScope, userPrefix, allowLegacy, itemId, lang);
+      localDraftsByLang[lang] = mem && (!stored || mem.updatedAt >= stored.updatedAt) ? mem : stored;
+    }
 
     api
       .getCodeDraft(itemId, explicitLang)
@@ -309,8 +278,40 @@ export function useCodeDraftPersistence<T extends { id: string }>({
         if (explicitLang && activeEditorRef.current.language !== explicitLang) {
           return;
         }
-        if (cloudDraft?.code?.trim()) {
-          applyResolved(cloudDraft);
+        if (!cloudDraft?.code?.trim()) return;
+
+        const resolved = resolveLatestProblemCode({
+          problem: item,
+          languages: supportedLanguages,
+          explicitLang,
+          savedLastLang,
+          fallbackLang: languageRef.current || defaultLanguage,
+          localDraftsByLang,
+          cloudDraft,
+          submissions: itemSubs,
+          getStarterTemplate: (it, lang) => getStarterRef.current(it, lang),
+          onPurgeInvalidLocal: (lang) => {
+            delete codeDraftsRef.current[`${itemId}:${lang}`];
+            removeDraftKeys(storageScope, userPrefix, itemId, lang);
+          },
+          onPurgeInvalidCloud: (lang) => {
+            api.deleteCodeDraft(itemId, lang).catch(() => {});
+          },
+        });
+
+        syncActiveEditor(itemId, resolved.language);
+        setEditorState({ itemId, language: resolved.language, code: resolved.code });
+        setEditorSaveStatus('Saved');
+
+        if (resolved.source === 'cloud') {
+          const syncedEntry: StoredDraft = {
+            code: resolved.code,
+            updatedAt: parseTimestampMs(cloudDraft.updatedAt) || Date.now(),
+            synced: true,
+          };
+          codeDraftsRef.current[`${itemId}:${resolved.language}`] = syncedEntry;
+          setMemDrafts((prev) => ({ ...prev, [`${itemId}:${resolved.language}`]: syncedEntry }));
+          writeStoredDraft(getDraftKey(itemId, resolved.language), resolved.code, syncedEntry);
         }
       })
       .catch(() => {});
@@ -320,14 +321,14 @@ export function useCodeDraftPersistence<T extends { id: string }>({
     };
   }, [
     item,
-    langSwitchTick,
+    itemId,
+    explicitLang,
     submissions,
     storageScope,
     userPrefix,
     allowLegacy,
     defaultLanguage,
     supportedLanguages,
-    collectLocalDrafts,
     getDraftKey,
     syncActiveEditor,
     activeEditorRef,
@@ -338,27 +339,31 @@ export function useCodeDraftPersistence<T extends { id: string }>({
   const handleCodeChange = useCallback(
     (newCode: string) => {
       hasEditedCurrentRef.current = true;
-      setCode(newCode);
-      if (!item?.id) return;
+      setEditorState({ itemId, language, code: newCode });
+      if (!itemId) return;
       const now = Date.now();
+      const entry: StoredDraft = { code: newCode, updatedAt: now, synced: false };
       setEditorSaveStatus('Saving...');
-      codeDraftsRef.current[`${item.id}:${language}`] = { code: newCode, updatedAt: now, synced: false };
-      writeStoredDraft(getDraftKey(item.id, language), newCode, { updatedAt: now, synced: false });
-      safeStorageSet(getLangKey(item.id), language);
+      codeDraftsRef.current[`${itemId}:${language}`] = entry;
+      setMemDrafts((prev) => ({ ...prev, [`${itemId}:${language}`]: entry }));
+      writeStoredDraft(getDraftKey(itemId, language), newCode, { updatedAt: now, synced: false });
+      safeStorageSet(getLangKey(itemId), language);
       if (!userId) {
-        writeStoredDraft(getLegacyKey(item.id, language), newCode, { updatedAt: now, synced: false });
-        safeStorageSet(getLegacyLangKey(storageScope, item.id), language);
+        writeStoredDraft(getLegacyKey(itemId, language), newCode, { updatedAt: now, synced: false });
+        safeStorageSet(getLegacyLangKey(storageScope, itemId), language);
       }
-      scheduleDraftSave(item.id, language, newCode);
+      scheduleDraftSave(itemId, language, newCode);
     },
-    [item?.id, language, userId, storageScope, getDraftKey, getLangKey, getLegacyKey, scheduleDraftSave, hasEditedCurrentRef, setEditorSaveStatus]
+    [itemId, language, userId, storageScope, getDraftKey, getLangKey, getLegacyKey, scheduleDraftSave, hasEditedCurrentRef, setEditorSaveStatus]
   );
 
   const handleLanguageChange = useCallback(
     (newLang: string) => {
       if (item && code && hasEditedCurrentRef.current && !isGenericDummyTemplate(code)) {
         const now = Date.now();
-        codeDraftsRef.current[`${item.id}:${language}`] = { code, updatedAt: now, synced: false };
+        const entry: StoredDraft = { code, updatedAt: now, synced: false };
+        codeDraftsRef.current[`${item.id}:${language}`] = entry;
+        setMemDrafts((prev) => ({ ...prev, [`${item.id}:${language}`]: entry }));
         writeStoredDraft(getDraftKey(item.id, language), code, { updatedAt: now, synced: false });
         if (!userId) writeStoredDraft(getLegacyKey(item.id, language), code, { updatedAt: now, synced: false });
         pendingDraftRef.current = { problemId: item.id, language, code };
@@ -366,10 +371,24 @@ export function useCodeDraftPersistence<T extends { id: string }>({
       flushPendingDraft(false);
 
       hasEditedCurrentRef.current = false;
-      explicitLangRef.current = newLang;
+      setExplicitLangState({ itemId: item?.id || '', lang: newLang });
       syncActiveEditor(item?.id || '', newLang);
-      setLanguage(newLang);
-      setLangSwitchTick((t) => t + 1);
+      const nextResolved = item
+        ? resolveLatestProblemCode({
+            problem: item,
+            languages: supportedLanguages,
+            explicitLang: newLang,
+            localDraftsByLang: {
+              [newLang]:
+                codeDraftsRef.current[`${item.id}:${newLang}`] ||
+                readScopedStoredDraft(storageScope, userPrefix, allowLegacy, item.id, newLang),
+            },
+            submissions: submissions.filter((s) => !s.problemId || s.problemId === item.id),
+            getStarterTemplate: (it, lang) => getStarterRef.current(it, lang),
+          })
+        : { language: newLang, code: '', source: 'starter' as const };
+      setEditorState({ itemId: item?.id || '', language: newLang, code: nextResolved.code });
+      setEditorSaveStatus('Saved');
       safeStorageSet(globalLangKey, newLang);
       if (item) {
         safeStorageSet(getLangKey(item.id), newLang);
@@ -381,6 +400,10 @@ export function useCodeDraftPersistence<T extends { id: string }>({
       code,
       language,
       userId,
+      userPrefix,
+      allowLegacy,
+      supportedLanguages,
+      submissions,
       storageScope,
       globalLangKey,
       getDraftKey,
@@ -390,6 +413,7 @@ export function useCodeDraftPersistence<T extends { id: string }>({
       syncActiveEditor,
       pendingDraftRef,
       hasEditedCurrentRef,
+      setEditorSaveStatus,
     ]
   );
 
@@ -398,9 +422,14 @@ export function useCodeDraftPersistence<T extends { id: string }>({
     clearPendingDraft(item.id, language);
     hasEditedCurrentRef.current = false;
     const template = getStarterRef.current(item, language);
-    setCode(template);
+    setEditorState({ itemId: item.id, language, code: template });
     setEditorSaveStatus('Reset');
     delete codeDraftsRef.current[`${item.id}:${language}`];
+    setMemDrafts((prev) => {
+      const next = { ...prev };
+      delete next[`${item.id}:${language}`];
+      return next;
+    });
     removeDraftKeys(storageScope, userPrefix, item.id, language);
     api.deleteCodeDraft(item.id, language).catch(() => {});
   }, [item, language, storageScope, userPrefix, clearPendingDraft, hasEditedCurrentRef, setEditorSaveStatus]);
@@ -409,17 +438,17 @@ export function useCodeDraftPersistence<T extends { id: string }>({
     (restoredCode: string, restoredLang?: string) => {
       const targetLang = restoredLang || language;
       if (restoredLang && restoredLang !== language) {
-        explicitLangRef.current = restoredLang;
-        setLanguage(restoredLang);
-        setLangSwitchTick((t) => t + 1);
+        setExplicitLangState({ itemId: item?.id || '', lang: restoredLang });
         safeStorageSet(globalLangKey, restoredLang);
       }
       hasEditedCurrentRef.current = false;
-      setCode(restoredCode);
+      setEditorState({ itemId: item?.id || '', language: targetLang, code: restoredCode });
       setEditorSaveStatus('Saving...');
       if (item) {
         const now = Date.now();
-        codeDraftsRef.current[`${item.id}:${targetLang}`] = { code: restoredCode, updatedAt: now, synced: false };
+        const entry: StoredDraft = { code: restoredCode, updatedAt: now, synced: false };
+        codeDraftsRef.current[`${item.id}:${targetLang}`] = entry;
+        setMemDrafts((prev) => ({ ...prev, [`${item.id}:${targetLang}`]: entry }));
         writeStoredDraft(getDraftKey(item.id, targetLang), restoredCode, { updatedAt: now, synced: false });
         safeStorageSet(getLangKey(item.id), targetLang);
         if (!userId) writeStoredDraft(getLegacyKey(item.id, targetLang), restoredCode, { updatedAt: now, synced: false });

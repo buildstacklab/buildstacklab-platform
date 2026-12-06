@@ -49,16 +49,29 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
   documentTitle,
   documentId,
 }) => {
-  const [pdfDoc, setPdfDoc] = useState<any>(null);
-  const [numPages, setNumPages] = useState(0);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [docState, setDocState] = useState<{
+    blobUrl: string;
+    pdfDoc: any;
+    numPages: number;
+    error: string | null;
+  } | null>(null);
+  const [pageState, setPageState] = useState<{ blobUrl: string; page: number }>({ blobUrl, page: 1 });
   const [scale, setScale] = useState(1.2);
   const [rotation, setRotation] = useState(0);
   const [viewMode, setViewMode] = useState<'continuous' | 'single'>('continuous');
   const [showThumbnails, setShowThumbnails] = useState(true);
-  const [isLoadingPdf, setIsLoadingPdf] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [floatingSelection, setFloatingSelection] = useState<FloatingSelectionState | null>(null);
+
+  const activeDoc = docState?.blobUrl === blobUrl ? docState : null;
+  const pdfDoc = activeDoc?.pdfDoc ?? null;
+  const numPages = activeDoc?.numPages ?? 0;
+  const error = activeDoc?.error ?? null;
+  const isLoadingPdf = Boolean(blobUrl && !activeDoc);
+  const currentPage = pageState.blobUrl === blobUrl ? pageState.page : 1;
+  const setCurrentPage = useCallback(
+    (page: number) => setPageState({ blobUrl, page }),
+    [blobUrl]
+  );
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -91,8 +104,6 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
   useEffect(() => {
     if (!blobUrl) return;
     let isMounted = true;
-    setIsLoadingPdf(true);
-    setError(null);
 
     const loadingTask = pdfjsLib.getDocument({
       url: blobUrl,
@@ -103,16 +114,13 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
     loadingTask.promise
       .then((doc) => {
         if (!isMounted) return;
-        setPdfDoc(doc);
-        setNumPages(doc.numPages);
-        setCurrentPage(1);
-        setIsLoadingPdf(false);
+        setDocState({ blobUrl, pdfDoc: doc, numPages: doc.numPages, error: null });
+        setPageState({ blobUrl, page: 1 });
       })
       .catch((err) => {
         if (!isMounted) return;
         console.warn('Failed to parse PDF document:', err);
-        setError(err.message || 'Failed to load PDF');
-        setIsLoadingPdf(false);
+        setDocState({ blobUrl, pdfDoc: null, numPages: 0, error: err.message || 'Failed to load PDF' });
       });
 
     return () => {
@@ -142,7 +150,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
         }
       }
     });
-  }, [viewMode]);
+  }, [viewMode, setCurrentPage]);
 
   const scrollToPage = useCallback(
     (pageNum: number) => {
@@ -155,7 +163,7 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
         }
       }
     },
-    [numPages, viewMode]
+    [numPages, viewMode, setCurrentPage]
   );
 
   const registerPageRef = useCallback((pageNum: number, el: HTMLDivElement | null) => {
