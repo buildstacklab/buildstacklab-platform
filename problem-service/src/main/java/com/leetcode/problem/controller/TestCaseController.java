@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@CrossOrigin(origins = "*")
 public class TestCaseController {
     private final TestCaseService testCaseService;
     private final AiProblemGeneratorService aiProblemGeneratorService;

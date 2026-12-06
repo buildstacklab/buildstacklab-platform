@@ -15,7 +15,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/problems/{problemId}/illustrations")
-@CrossOrigin(origins = "*")
 public class ProblemIllustrationController {
 
     private final ProblemIllustrationService illustrationService;

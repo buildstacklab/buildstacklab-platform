@@ -26,7 +26,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/problems")
-@CrossOrigin(origins = "*")
 public class ProblemController {
     private final ProblemService problemService;
     private final CodeDraftService codeDraftService;
