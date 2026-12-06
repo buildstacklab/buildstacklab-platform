@@ -485,3 +485,45 @@ export type UserTagsSnapshot = {
   availableTags: string[];
   systemTags?: string[];
 };
+
+export interface TeachingBoardRequest {
+  title?: string;
+  content: string;
+  topic?: string;
+  targetMinutes?: number;
+}
+
+export interface TeachingBoardElementDto {
+  type?: string;
+  text?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  x2?: number;
+  y2?: number;
+  color?: string;
+  items?: string[];
+}
+
+export interface TeachingBoardStepDto {
+  stepNumber?: number;
+  heading?: string;
+  narration?: string;
+  durationSec?: number;
+  elements?: TeachingBoardElementDto[];
+}
+
+export interface TeachingBoardLessonDto {
+  title?: string;
+  topic?: string;
+  summary?: string;
+  estimatedMinutes?: number;
+  sourceMode?: string;
+  steps?: TeachingBoardStepDto[];
+}
+
+export interface TeachingVoiceRequest {
+  text: string;
+  voiceId?: string;
+}

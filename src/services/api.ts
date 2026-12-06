@@ -24,6 +24,9 @@ import type {
   SpatialMentalModelRequest,
   SubmissionRecordDto,
   SubmissionResponseDto,
+  TeachingBoardLessonDto,
+  TeachingBoardRequest,
+  TeachingVoiceRequest,
   TestCaseDto,
   UserDto,
   UserStatsDto,
@@ -279,6 +282,12 @@ export const api = {
 
   getSpatialMentalModel: (req: SpatialMentalModelRequest): Promise<SpatialMentalModelDto | null> =>
     sdkClient.tryCall(async () => await sdkClient.ai.generateMentalModel({ spatialMentalModelRequest: req }), null),
+
+  generateTeachingBoardLesson: (req: TeachingBoardRequest): Promise<TeachingBoardLessonDto | null> =>
+    sdkClient.tryCall(async () => await sdkClient.teachingBoard.generateTeachingBoardLesson({ teachingBoardRequest: req }), null),
+
+  synthesizeTeachingVoice: (req: TeachingVoiceRequest): Promise<Blob | null> =>
+    sdkClient.tryCall(async () => (await sdkClient.teachingBoard.synthesizeTeachingVoice({ teachingVoiceRequest: req })) ?? null, null),
 
   // OpenAPI Contract Spec
   getOpenApiSpec: (): Promise<Record<string, unknown> | null> => sdkClient.getOpenApiSpec(),

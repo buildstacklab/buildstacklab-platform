@@ -401,6 +401,46 @@ paths:
       responses:
         "200":
           description: OK
+  /api/teaching-board/voice:
+    post:
+      tags:
+      - teaching-board-controller
+      operationId: synthesizeTeachingVoice
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeachingVoiceRequest"
+        required: true
+      responses:
+        "200":
+          description: Synthesized MP3 audio narration clip
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
+  /api/teaching-board/lesson:
+    post:
+      tags:
+      - teaching-board-controller
+      operationId: generateTeachingBoardLesson
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeachingBoardRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeachingBoardLessonDto"
   /api/submissions:
     get:
       tags:
@@ -855,6 +895,32 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthResponse"
+  /api/auth/refresh:
+    post:
+      tags:
+      - auth-controller
+      operationId: refreshToken
+      parameters:
+      - name: Authorization
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+  /api/auth/logout:
+    post:
+      tags:
+      - auth-controller
+      operationId: logout
+      responses:
+        "200":
+          description: OK
   /api/auth/login:
     post:
       tags:
@@ -1028,6 +1094,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemIllustrationDto"
+  /api/admin/users/{userId}/role:
+    patch:
+      tags:
+      - admin-user-controller
+      operationId: updateUserRole
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleUpdateRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserDto"
   /api/users/{userId}/stats:
     get:
       tags:
@@ -1232,6 +1322,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserTagsSnapshotDto"
+  /api/health:
+    get:
+      tags:
+      - health-controller
+      operationId: health
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
   /api/courses/{id}/problems:
     get:
       tags:
@@ -1346,6 +1450,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserDto"
+  /api/admin/users:
+    get:
+      tags:
+      - admin-user-controller
+      operationId: listUsers
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserDto"
 components:
   schemas:
     TestCase:
@@ -1517,6 +1635,126 @@ components:
         problemCount:
           type: integer
           format: int32
+    TeachingVoiceRequest:
+      required:
+      - text
+      type: object
+      properties:
+        text:
+          maxLength: 2500
+          minLength: 0
+          type: string
+        voiceId:
+          type: string
+          description: Optional ElevenLabs voice ID override
+      description: Text-to-speech synthesis request for a single whiteboard teaching
+        step
+    TeachingBoardRequest:
+      required:
+      - content
+      type: object
+      properties:
+        title:
+          type: string
+          description: Document or lesson title
+        content:
+          type: string
+          description: Extracted PDF text or study notes to teach
+        topic:
+          type: string
+          description: Optional specific topic or chapter focus within the PDF
+        targetMinutes:
+          maximum: 10
+          minimum: 2
+          type: integer
+          description: Target lesson length in minutes (2 to 10)
+          format: int32
+          default: 6
+      description: Request to generate a narrated interactive whiteboard teaching
+        lesson from PDF content or a topic
+    TeachingBoardElementDto:
+      type: object
+      properties:
+        type:
+          type: string
+          description: "Primitive kind: heading | bullet | box | arrow | code | highlight"
+          example: box
+        text:
+          type: string
+          description: "Primary label, sentence, or code snippet"
+        x:
+          type: number
+          description: Canvas X coordinate (relative to 1120px board width)
+          format: double
+        "y":
+          type: number
+          description: Canvas Y coordinate (relative to the step's vertical section)
+          format: double
+        width:
+          type: number
+          description: Element width for boxes/code/highlights
+          format: double
+        height:
+          type: number
+          description: Element height for boxes/code/highlights
+          format: double
+        x2:
+          type: number
+          description: Arrow end X coordinate
+          format: double
+        y2:
+          type: number
+          description: Arrow end Y coordinate
+          format: double
+        color:
+          type: string
+          description: "Semantic stroke/accent color name: slate | blue | green |\
+            \ amber | red | violet"
+        items:
+          type: array
+          description: Optional sub-items rendered inside a box or list
+          items:
+            type: string
+            description: Optional sub-items rendered inside a box or list
+      description: Single progressive drawing primitive rendered onto the teaching
+        whiteboard canvas
+    TeachingBoardLessonDto:
+      type: object
+      properties:
+        title:
+          type: string
+        topic:
+          type: string
+        summary:
+          type: string
+        estimatedMinutes:
+          type: integer
+          format: int32
+        sourceMode:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeachingBoardStepDto"
+      description: Complete narrated multi-step whiteboard lesson storyboard
+    TeachingBoardStepDto:
+      type: object
+      properties:
+        stepNumber:
+          type: integer
+          format: int32
+        heading:
+          type: string
+        narration:
+          type: string
+        durationSec:
+          type: integer
+          format: int32
+        elements:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeachingBoardElementDto"
+      description: One timed step inside a narrated whiteboard lesson
     SubmitCodeRequest:
       required:
       - code
@@ -2267,6 +2505,11 @@ components:
       type: object
       properties:
         title:
+          type: string
+    RoleUpdateRequest:
+      type: object
+      properties:
+        role:
           type: string
     UserStatsDto:
       type: object
