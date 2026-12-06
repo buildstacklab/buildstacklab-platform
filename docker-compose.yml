@@ -16,6 +16,18 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:h2:file:/app/data/leetcode_db;AUTO_SERVER=TRUE
       - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME:-sa}
       - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD:-}
+      - SANDBOX_MODE=${SANDBOX_MODE:-AUTO}
+      - SANDBOX_MAX_CPU_SECONDS=${SANDBOX_MAX_CPU_SECONDS:-10}
+      - SANDBOX_MAX_MEMORY_MB=${SANDBOX_MAX_MEMORY_MB:-256}
+      - SANDBOX_MAX_FILE_BYTES=${SANDBOX_MAX_FILE_BYTES:-10485760}
+      - SANDBOX_MAX_PIDS=${SANDBOX_MAX_PIDS:-64}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 1536m
+    cpus: "2.0"
     volumes:
       - backend-data:/app/data
     networks:

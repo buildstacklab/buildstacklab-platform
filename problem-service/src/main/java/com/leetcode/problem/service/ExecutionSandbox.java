@@ -14,6 +14,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Wraps untrusted compilation and execution commands with Linux namespace isolation (bwrap),
@@ -63,6 +65,7 @@ public class ExecutionSandbox {
     private static final List<String> RO_SYSTEM_PATHS = List.of(
             "/usr", "/lib", "/lib64", "/bin", "/etc/alternatives", "/etc/ld.so.cache"
     );
+    private static final ConcurrentHashMap<String, Boolean> BWRAP_PROBE_CACHE = new ConcurrentHashMap<>();
 
     private final SandboxPolicy policy;
     private final String bwrapBin;
@@ -95,7 +98,7 @@ public class ExecutionSandbox {
         this.policy = policy;
         this.bwrapBin = bwrapCandidate;
         this.prlimitBin = prlimitCandidate;
-        this.bwrapAvailable = isLinux() && isExecutableFile(bwrapCandidate);
+        this.bwrapAvailable = isLinux() && isExecutableFile(bwrapCandidate) && probeBwrap(bwrapCandidate);
         this.prlimitAvailable = isLinux() && isExecutableFile(prlimitCandidate);
         this.jdkRoot = detectToolchainRoot("java");
         this.nodeRoot = detectToolchainRoot("node");
@@ -336,6 +339,39 @@ public class ExecutionSandbox {
             cmd.add(src);
             cmd.add(dst);
         }
+    }
+
+    private static boolean probeBwrap(String candidate) {
+        return BWRAP_PROBE_CACHE.computeIfAbsent(candidate, bin -> {
+            try {
+                List<String> cmd = new ArrayList<>();
+                cmd.add(bin);
+                cmd.add("--unshare-all");
+                cmd.add("--new-session");
+                cmd.add("--die-with-parent");
+                cmd.add("--tmpfs");
+                cmd.add("/");
+                for (String sysPath : RO_SYSTEM_PATHS) {
+                    addRoBindIfExists(cmd, sysPath, sysPath);
+                }
+                cmd.add("/bin/sh");
+                cmd.add("-c");
+                cmd.add("true");
+                Process p = new ProcessBuilder(cmd).start();
+                if (!p.waitFor(3, TimeUnit.SECONDS)) {
+                    p.destroyForcibly();
+                    return false;
+                }
+                if (p.exitValue() != 0) {
+                    log.warn("Bubblewrap probe exited {} for {}, falling back in AUTO mode", p.exitValue(), bin);
+                    return false;
+                }
+                return true;
+            } catch (Exception e) {
+                log.warn("Bubblewrap probe failed ({}): {}", bin, e.getMessage());
+                return false;
+            }
+        });
     }
 
     private static boolean isExecutableFile(String path) {

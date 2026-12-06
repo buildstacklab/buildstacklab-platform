@@ -168,12 +168,13 @@ public class SystemDesignLldJudge {
         }
         sb.append("    };\n\n");
 
-        sb.append("""
-            private static void emitJson(String testId, boolean passed, String actualOutput, double ms) {
-                String cleanOutput = actualOutput.replace("\\\\", "\\\\\\\\").replace("\"", "\\\\\"").replace("\\n", " ");
-                System.out.println("{\\"testId\\":\\"" + testId + "\\",\\"passed\\":" + passed + ",\\"actualOutput\\":\\"" + cleanOutput + "\\",\\"executionTimeMs\\":" + ms + "}");
-            }
-
+        sb.append("            private static void emitJson(String testId, boolean passed, String actualOutput, double ms) {\n")
+          .append("                String cleanOutput = actualOutput.replace(\"\\\\\", \"\\\\\\\\\")\n")
+          .append("                        .replace(\"\\\"\", \"\\\\\\\"\")\n")
+          .append("                        .replace(\"\\n\", \" \");\n")
+          .append("                System.out.println(\"{\\\"testId\\\":\\\"\" + testId + \"\\\",\\\"passed\\\":\" + passed + \",\\\"actualOutput\\\":\\\"\" + cleanOutput + \"\\\",\\\"executionTimeMs\\\":\" + ms + \"}\");\n")
+          .append("            }\n\n")
+          .append("""
             public static void main(String[] args) {
                 try {
         """);
