@@ -1,6 +1,9 @@
 package com.leetcode.problem.security;
 
+import com.leetcode.problem.model.UserRole;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 public final class SecurityUtils {
@@ -22,10 +25,43 @@ public final class SecurityUtils {
         return "guest_user";
     }
 
-    /**
-     * Checks if the current request is from an authenticated user (not guest).
-     */
+    /** Returns authenticated user ID or fails closed with {@link AccessDeniedException}. */
+    public static String requireCurrentUserId() {
+        String userId = getCurrentUserId();
+        if ("guest_user".equals(userId)) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        return userId;
+    }
+
+    /** Checks if the current request is from an authenticated user (not guest). */
     public static boolean isAuthenticated() {
         return !"guest_user".equals(getCurrentUserId());
+    }
+
+    /** Returns true when current SecurityContext carries the requested {@link UserRole}. */
+    public static boolean hasRole(UserRole role) {
+        if (role == null) {
+            return false;
+        }
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return false;
+        }
+        String expected = "ROLE_" + role.name();
+        for (GrantedAuthority authority : authentication.getAuthorities()) {
+            if (expected.equalsIgnoreCase(authority.getAuthority())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isAdmin() {
+        return hasRole(UserRole.ADMIN);
+    }
+
+    public static boolean isInstructorOrAdmin() {
+        return hasRole(UserRole.INSTRUCTOR) || hasRole(UserRole.ADMIN);
     }
 }

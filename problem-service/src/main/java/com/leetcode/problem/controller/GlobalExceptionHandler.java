@@ -1,8 +1,10 @@
 package com.leetcode.problem.controller;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -13,6 +15,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
 import java.time.Instant;
 import java.util.NoSuchElementException;
 
@@ -30,6 +35,13 @@ public class GlobalExceptionHandler {
                 status.getReasonPhrase(),
                 message
         );
+    }
+
+    public static void writeJsonError(
+            ObjectMapper mapper, HttpServletResponse res, HttpStatus status, String message) throws IOException {
+        res.setStatus(status.value());
+        res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        mapper.writeValue(res.getWriter(), errorBody(status, message));
     }
 
     private ResponseEntity<ApiErrorResponse> buildError(HttpStatus status, String message) {

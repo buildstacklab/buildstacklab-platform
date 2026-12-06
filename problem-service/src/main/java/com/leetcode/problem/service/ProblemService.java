@@ -16,6 +16,7 @@ import com.leetcode.problem.repository.ProblemRepository;
 import com.leetcode.problem.repository.SubmissionRepository;
 import com.leetcode.problem.repository.TestCaseRepository;
 import com.leetcode.problem.repository.UserProblemTagRepository;
+import com.leetcode.problem.security.ResourceAccessPolicy;
 import com.leetcode.problem.security.SecurityUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +35,7 @@ public class ProblemService {
     private final CodeDraftRepository codeDraftRepository;
     private final GameIntuitionService gameIntuitionService;
     private final UserProblemTagRepository userProblemTagRepository;
+    private final ResourceAccessPolicy accessPolicy;
 
     public ProblemService(ProblemRepository problemRepository,
                           TestCaseRepository testCaseRepository,
@@ -42,7 +44,8 @@ public class ProblemService {
                           CourseRepository courseRepository,
                           CodeDraftRepository codeDraftRepository,
                           GameIntuitionService gameIntuitionService,
-                          UserProblemTagRepository userProblemTagRepository) {
+                          UserProblemTagRepository userProblemTagRepository,
+                          ResourceAccessPolicy accessPolicy) {
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
         this.submissionRepository = submissionRepository;
@@ -51,6 +54,7 @@ public class ProblemService {
         this.codeDraftRepository = codeDraftRepository;
         this.gameIntuitionService = gameIntuitionService;
         this.userProblemTagRepository = userProblemTagRepository;
+        this.accessPolicy = accessPolicy;
     }
 
     @Transactional(readOnly = true)
@@ -69,18 +73,12 @@ public class ProblemService {
         boolean isAuth = SecurityUtils.isAuthenticated();
 
         // If a specific courseId was passed, verify user access
-        if (courseId != null && !courseId.isBlank()) {
-            if (isAuth) {
-                Optional<Course> courseOpt = courseRepository.findById(courseId);
-                if (courseOpt.isPresent()) {
-                    Course c = courseOpt.get();
-                    if (c.getUserId() != null && !c.getUserId().equals(currentUserId)) {
-                        return Collections.emptyList();
-                    }
-                } else {
-                    return Collections.emptyList();
-                }
+        if (courseId != null && !courseId.isBlank() && isAuth) {
+            Course c = courseRepository.findById(courseId).orElse(null);
+            if (c == null) {
+                return Collections.emptyList();
             }
+            accessPolicy.requireCanReadCourse(c);
         }
 
         List<Problem> list;
@@ -101,6 +99,8 @@ public class ProblemService {
         final Set<String> allowedCourseIds;
         if (courseId != null && !courseId.isBlank()) {
             allowedCourseIds = Collections.singleton(courseId);
+        } else if (SecurityUtils.isAdmin()) {
+            allowedCourseIds = courseRepository.findAll().stream().map(Course::getId).collect(Collectors.toSet());
         } else if (isAuth) {
             List<Course> userCourses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(currentUserId);
             allowedCourseIds = userCourses.stream().map(Course::getId).collect(Collectors.toSet());
@@ -204,16 +204,7 @@ public class ProblemService {
     public Problem getProblemById(String id) {
         Problem problem = problemRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Problem not found with id: " + id));
-        if (problem.getCourseId() != null && SecurityUtils.isAuthenticated()) {
-            String currentUserId = SecurityUtils.getCurrentUserId();
-            Optional<Course> courseOpt = courseRepository.findById(problem.getCourseId());
-            if (courseOpt.isPresent()) {
-                Course c = courseOpt.get();
-                if (c.getUserId() != null && !c.getUserId().equals(currentUserId)) {
-                    throw new NoSuchElementException("Problem not found with id: " + id);
-                }
-            }
-        }
+        accessPolicy.requireCanReadProblem(problem);
         enrichProblemWithStats(problem);
         return problem;
     }
@@ -266,6 +257,7 @@ public class ProblemService {
     }
 
     public Problem createProblem(Problem problem) {
+        accessPolicy.requireCanManageProblem(problem);
         if (problem.getTitle() == null || problem.getTitle().isBlank()) {
             throw new IllegalArgumentException("Problem title cannot be empty");
         }
@@ -314,6 +306,7 @@ public class ProblemService {
 
     public Problem updateProblem(String id, Problem updated) {
         Problem existing = getProblemById(id);
+        accessPolicy.requireCanManageProblem(existing);
         if (updated.getTitle() != null && !updated.getTitle().isBlank()) {
             existing.setTitle(updated.getTitle());
         }
@@ -354,6 +347,7 @@ public class ProblemService {
 
     public void deleteProblem(String id) {
         Problem existing = getProblemById(id);
+        accessPolicy.requireCanManageProblem(existing);
         testCaseRepository.deleteByProblemId(id);
         submissionRepository.deleteByProblemId(id);
         codeDraftRepository.deleteByProblemId(id);

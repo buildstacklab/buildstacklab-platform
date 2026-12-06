@@ -10,6 +10,7 @@ import com.leetcode.problem.model.Submission;
 import com.leetcode.problem.model.SubmissionStatus;
 import com.leetcode.problem.model.TestCase;
 import com.leetcode.problem.repository.SubmissionRepository;
+import com.leetcode.problem.security.ResourceAccessPolicy;
 import com.leetcode.problem.security.SecurityUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,17 +30,20 @@ public class SubmissionService {
     private final TestCaseService testCaseService;
     private final CodeExecutionJudge codeExecutionJudge;
     private final EphemeralTestCaseGenerator ephemeralTestCaseGenerator;
+    private final ResourceAccessPolicy accessPolicy;
 
     public SubmissionService(SubmissionRepository submissionRepository,
                              ProblemService problemService,
                              TestCaseService testCaseService,
                              CodeExecutionJudge codeExecutionJudge,
-                             EphemeralTestCaseGenerator ephemeralTestCaseGenerator) {
+                             EphemeralTestCaseGenerator ephemeralTestCaseGenerator,
+                             ResourceAccessPolicy accessPolicy) {
         this.submissionRepository = submissionRepository;
         this.problemService = problemService;
         this.testCaseService = testCaseService;
         this.codeExecutionJudge = codeExecutionJudge;
         this.ephemeralTestCaseGenerator = ephemeralTestCaseGenerator;
+        this.accessPolicy = accessPolicy;
     }
 
     public SubmissionResponse submitCode(SubmitCodeRequest request) {
@@ -68,9 +72,7 @@ public class SubmissionService {
         submission.setId("sub_" + System.currentTimeMillis() + "_" + (int)(Math.random() * 1000));
         submission.setProblemId(problem.getId());
 
-        String effectiveUserId = (request.getUserId() != null && !request.getUserId().isBlank() && !"guest_user".equals(request.getUserId()))
-                ? request.getUserId().trim()
-                : SecurityUtils.getCurrentUserId();
+        String effectiveUserId = accessPolicy.resolveScopedUserId(request.getUserId());
         submission.setUserId(effectiveUserId);
 
         submission.setLanguage(request.getLanguage());
@@ -127,8 +129,10 @@ public class SubmissionService {
 
     @Transactional(readOnly = true)
     public Submission getSubmissionById(String id) {
-        return submissionRepository.findById(id)
+        Submission submission = submissionRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Submission not found with id: " + id));
+        accessPolicy.requireOwnerOrAdmin(submission.getUserId());
+        return submission;
     }
 
     @Transactional(readOnly = true)
@@ -138,10 +142,7 @@ public class SubmissionService {
 
     @Transactional(readOnly = true)
     public List<Submission> getSubmissionsByProblemId(String problemId, String userId) {
-        String effectiveUserId = (userId != null && !userId.isBlank() && !"guest_user".equals(userId))
-                ? userId.trim()
-                : SecurityUtils.getCurrentUserId();
-
+        String effectiveUserId = accessPolicy.resolveScopedUserId(userId);
         if (effectiveUserId != null && !effectiveUserId.equalsIgnoreCase("guest_user")) {
             return submissionRepository.findByProblemIdAndUserIdOrderBySubmittedAtDesc(problemId, effectiveUserId);
         }
@@ -150,14 +151,15 @@ public class SubmissionService {
 
     @Transactional(readOnly = true)
     public List<Submission> getAllSubmissions() {
-        return submissionRepository.findAllByOrderBySubmittedAtDesc();
+        if (SecurityUtils.isAdmin() || !SecurityUtils.isAuthenticated()) {
+            return submissionRepository.findAllByOrderBySubmittedAtDesc();
+        }
+        return submissionRepository.findByUserIdOrderBySubmittedAtDesc(SecurityUtils.requireCurrentUserId());
     }
 
     @Transactional(readOnly = true)
     public UserStatsDto getUserStats(String userId) {
-        String effectiveUserId = (userId != null && !userId.isBlank() && !"guest_user".equals(userId))
-                ? userId.trim()
-                : SecurityUtils.getCurrentUserId();
+        String effectiveUserId = accessPolicy.resolveScopedUserId(userId);
 
         List<Submission> userSubmissions = submissionRepository.findByUserIdOrderBySubmittedAtDesc(effectiveUserId);
         List<Problem> allProblems = problemService.getAllProblems(null, null, null);

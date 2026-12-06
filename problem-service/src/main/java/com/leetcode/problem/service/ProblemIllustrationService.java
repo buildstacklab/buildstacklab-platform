@@ -3,6 +3,7 @@ package com.leetcode.problem.service;
 import com.leetcode.problem.dto.ProblemIllustrationDto;
 import com.leetcode.problem.model.ProblemIllustration;
 import com.leetcode.problem.repository.ProblemIllustrationRepository;
+import com.leetcode.problem.security.ResourceAccessPolicy;
 import com.leetcode.problem.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,12 +28,15 @@ public class ProblemIllustrationService {
 
     private final ProblemIllustrationRepository illustrationRepository;
     private final CloudStorageService cloudStorageService;
+    private final ResourceAccessPolicy accessPolicy;
 
     public ProblemIllustrationService(
             ProblemIllustrationRepository illustrationRepository,
-            CloudStorageService cloudStorageService) {
+            CloudStorageService cloudStorageService,
+            ResourceAccessPolicy accessPolicy) {
         this.illustrationRepository = illustrationRepository;
         this.cloudStorageService = cloudStorageService;
+        this.accessPolicy = accessPolicy;
     }
 
     @Transactional(readOnly = true)
@@ -169,6 +173,7 @@ public class ProblemIllustrationService {
     public ProblemIllustrationDto updateTitle(String problemId, String illustrationId, String newTitle) {
         ProblemIllustration entity = illustrationRepository.findByIdAndProblemId(illustrationId, problemId)
                 .orElseThrow(() -> new NoSuchElementException("Illustration not found with id: " + illustrationId));
+        accessPolicy.requireOwnerOrAdmin(entity.getUserId());
 
         if (newTitle != null && !newTitle.isBlank()) {
             entity.setTitle(newTitle.trim());
@@ -181,6 +186,7 @@ public class ProblemIllustrationService {
     public void deleteIllustration(String problemId, String illustrationId) {
         ProblemIllustration entity = illustrationRepository.findByIdAndProblemId(illustrationId, problemId)
                 .orElseThrow(() -> new NoSuchElementException("Illustration not found with id: " + illustrationId));
+        accessPolicy.requireOwnerOrAdmin(entity.getUserId());
 
         // 1. Delete from Backblaze B2 Cloud Object Storage
         if (entity.getS3Key() != null && cloudStorageService != null && cloudStorageService.isConfigured()) {

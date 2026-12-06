@@ -20,6 +20,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -89,32 +90,38 @@ public class ProblemController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("@accessPolicy.canReadProblem(#id)")
     public ResponseEntity<Problem> getProblemById(@PathVariable String id) {
         return ResponseEntity.ok(problemService.getProblemById(id));
     }
 
     @GetMapping("/{id}/game-intuition")
+    @PreAuthorize("@accessPolicy.canReadProblem(#id)")
     public ResponseEntity<GameIntuitionDto> getGameIntuition(@PathVariable String id) {
         return ResponseEntity.ok(problemService.getGameIntuitionDto(id));
     }
 
     @PostMapping("/{id}/game-intuition/regenerate")
+    @PreAuthorize("@accessPolicy.canManageProblem(#id)")
     public ResponseEntity<GameIntuitionDto> regenerateGameIntuition(@PathVariable String id) {
         return ResponseEntity.ok(problemService.regenerateGameIntuitionDto(id));
     }
 
     @PostMapping
+    @PreAuthorize("@accessPolicy.canCreateProblemInCourse(#problem?.courseId)")
     public ResponseEntity<Problem> createProblem(@RequestBody Problem problem) {
         Problem created = problemService.createProblem(problem);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("@accessPolicy.canManageProblem(#id)")
     public ResponseEntity<Problem> updateProblem(@PathVariable String id, @RequestBody Problem problem) {
         return ResponseEntity.ok(problemService.updateProblem(id, problem));
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("@accessPolicy.canManageProblem(#id)")
     public ResponseEntity<Void> deleteProblem(@PathVariable String id) {
         problemService.deleteProblem(id);
         return ResponseEntity.noContent().build();
@@ -126,6 +133,7 @@ public class ProblemController {
      * Does NOT write to the submissions table in SQL.
      */
     @PostMapping("/{id}/run")
+    @PreAuthorize("@accessPolicy.canReadProblem(#id)")
     public ResponseEntity<RunCodeResponse> runCode(
             @PathVariable String id,
             @Valid @RequestBody RunCodeRequest request) {

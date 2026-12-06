@@ -3,13 +3,11 @@ package com.leetcode.problem.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leetcode.problem.controller.GlobalExceptionHandler;
 import com.leetcode.problem.security.JwtAuthenticationFilter;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -23,7 +21,6 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
@@ -77,9 +74,9 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint((req, res, authEx) ->
-                        writeSecurityError(res, HttpStatus.UNAUTHORIZED, "Authentication required"))
+                        GlobalExceptionHandler.writeJsonError(objectMapper, res, HttpStatus.UNAUTHORIZED, "Authentication required"))
                 .accessDeniedHandler((req, res, deniedEx) ->
-                        writeSecurityError(res, HttpStatus.FORBIDDEN, "Insufficient permissions"))
+                        GlobalExceptionHandler.writeJsonError(objectMapper, res, HttpStatus.FORBIDDEN, "Insufficient permissions"))
             )
             .authorizeHttpRequests(auth -> {
                 auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
@@ -104,12 +101,6 @@ public class SecurityConfig {
             });
 
         return http.build();
-    }
-
-    private void writeSecurityError(HttpServletResponse res, HttpStatus status, String message) throws IOException {
-        res.setStatus(status.value());
-        res.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        objectMapper.writeValue(res.getWriter(), GlobalExceptionHandler.errorBody(status, message));
     }
 
     private static List<String> parseAllowedOrigins(String raw) {

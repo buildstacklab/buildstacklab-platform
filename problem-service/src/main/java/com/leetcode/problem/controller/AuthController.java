@@ -36,11 +36,35 @@ public class AuthController {
     public ResponseEntity<UserDto> getCurrentUser(
             @RequestHeader(value = "Authorization", required = false) String authHeader
     ) {
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+        String token = extractBearerToken(authHeader);
+        if (token == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
+        return ResponseEntity.ok(authService.getCurrentUser(token));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthResponse> refreshToken(
+            @RequestHeader(value = "Authorization", required = false) String authHeader
+    ) {
+        String token = extractBearerToken(authHeader);
+        if (token == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(authService.refreshToken(token));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout() {
+        authService.logoutCurrentUser();
+        return ResponseEntity.noContent().build();
+    }
+
+    private static String extractBearerToken(String authHeader) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            return null;
+        }
         String token = authHeader.substring(7).trim();
-        UserDto user = authService.getCurrentUser(token);
-        return ResponseEntity.ok(user);
+        return token.isEmpty() ? null : token;
     }
 }
