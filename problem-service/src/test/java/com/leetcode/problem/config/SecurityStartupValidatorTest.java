@@ -50,5 +50,15 @@ class SecurityStartupValidatorTest {
         assertDoesNotThrow(() ->
                 new SecurityStartupValidator(prodEnv, strongJwt, false, "https://app.example.com", "REMOTE", "prod_worker_secret_0123456789abcdef")
                         .validateSecurityConfiguration());
+
+        assertThrows(IllegalStateException.class, () ->
+                new SecurityStartupValidator(prodEnv, strongJwt, false, "https://app.example.com", "REMOTE", "prod_worker_secret_0123456789abcdef",
+                        "jdbc:h2:file:/app/data/db", "validate")
+                        .validateSecurityConfiguration());
+
+        assertThrows(IllegalStateException.class, () ->
+                new SecurityStartupValidator(prodEnv, strongJwt, false, "https://app.example.com", "REMOTE", "prod_worker_secret_0123456789abcdef",
+                        "jdbc:postgresql://postgres:5432/buildstacklab", "update")
+                        .validateSecurityConfiguration());
     }
 }
