@@ -2,6 +2,8 @@ package com.leetcode.problem.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 
 @Entity
@@ -39,9 +41,9 @@ public class ProblemIllustration {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    @Lob
+    @JdbcTypeCode(SqlTypes.VARBINARY)
     @Basic(fetch = FetchType.LAZY)
-    @Column(name = "file_data")
+    @Column(name = "file_data", length = 67108864)
     @JsonIgnore
     private byte[] fileData;
 

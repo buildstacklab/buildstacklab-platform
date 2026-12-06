@@ -1,0 +1,115 @@
+package com.leetcode.problem.config;
+
+import com.leetcode.problem.model.Course;
+import com.leetcode.problem.model.CourseDocument;
+import com.leetcode.problem.model.ProblemIllustration;
+import com.leetcode.problem.model.TrackType;
+import com.leetcode.problem.repository.CourseDocumentRepository;
+import com.leetcode.problem.repository.CourseRepository;
+import com.leetcode.problem.repository.ProblemIllustrationRepository;
+import com.leetcode.problem.repository.ProblemRepository;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Verifies Flyway baseline migration, Hibernate validate schema compliance,
+ * SDK curriculum seeding, and raw binary storage across H2 and PostgreSQL.
+ */
+@SpringBootTest
+class FlywaySchemaGovernanceTest {
+
+    @DynamicPropertySource
+    static void datasourceProperties(DynamicPropertyRegistry registry) {
+        String customUrl = System.getProperty("flyway.test.url", "");
+        if (!customUrl.isBlank()) {
+            registry.add("spring.datasource.url", () -> customUrl);
+            registry.add("spring.datasource.username", () -> System.getProperty("flyway.test.username", "buildstacklab"));
+            registry.add("spring.datasource.password", () -> System.getProperty("flyway.test.password", "buildstacklab"));
+        } else {
+            registry.add("spring.datasource.url", () -> "jdbc:h2:mem:flyway_gov_db;DB_CLOSE_DELAY=-1");
+            registry.add("spring.datasource.username", () -> "sa");
+            registry.add("spring.datasource.password", () -> "");
+        }
+        registry.add("spring.flyway.enabled", () -> "true");
+        registry.add("spring.flyway.locations", () -> "classpath:db/migration/{vendor}");
+        registry.add("spring.flyway.baseline-on-migrate", () -> "false");
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+    }
+
+    @Autowired private Flyway flyway;
+    @Autowired private ProblemRepository problemRepository;
+    @Autowired private CourseRepository courseRepository;
+    @Autowired private CourseDocumentRepository courseDocumentRepository;
+    @Autowired private ProblemIllustrationRepository illustrationRepository;
+    @Autowired private TransactionTemplate transactionTemplate;
+
+    @Test
+    void flywayBaselineSchemaMatchesEntitiesAndPersistsBinaryPayloads() {
+        flyway.validate();
+        MigrationInfo[] applied = flyway.info().applied();
+        assertEquals(1, applied.length, "Expected V1 baseline migration to be applied");
+        assertEquals("1", applied[0].getVersion().toString());
+
+        assertEquals(6, problemRepository.findByTrack(TrackType.SDK).size(),
+                "SdkCurriculumSeeder should seed all 6 TypeScript SDK labs against Flyway schema");
+
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String courseId = "course_gov_" + suffix;
+        String docId = "doc_gov_" + suffix;
+        String nullDocId = "doc_gov_null_" + suffix;
+        String illId = "ill_gov_" + suffix;
+
+        byte[] binaryPayload = new byte[512];
+        for (int i = 0; i < binaryPayload.length; i++) {
+            binaryPayload[i] = (byte) (i & 0xFF);
+        }
+
+        try {
+            transactionTemplate.executeWithoutResult(status -> {
+                courseRepository.save(new Course(courseId, "Governance Course", "BuildStackLab", "Flyway check"));
+
+                CourseDocument doc = new CourseDocument(docId, courseId, "Binary Spec", "spec.pdf", (long) binaryPayload.length);
+                doc.setContentType("application/pdf");
+                doc.setFileData(binaryPayload);
+                courseDocumentRepository.save(doc);
+
+                CourseDocument metadataOnlyDoc = new CourseDocument(nullDocId, courseId, "Metadata Only", "meta.pdf", 0L);
+                metadataOnlyDoc.setFileData(null);
+                courseDocumentRepository.save(metadataOnlyDoc);
+
+                ProblemIllustration ill = new ProblemIllustration(
+                        illId, "1", "usr_gov", "Diagram", "diagram.png", "image/png",
+                        (long) binaryPayload.length, null, binaryPayload);
+                illustrationRepository.save(ill);
+            });
+
+            transactionTemplate.executeWithoutResult(status -> {
+                CourseDocument reloadedDoc = courseDocumentRepository.findById(docId).orElseThrow();
+                assertArrayEquals(binaryPayload, reloadedDoc.getFileData(),
+                        "CourseDocument binary fileData must survive storage without OID/LOB corruption");
+
+                CourseDocument reloadedNullDoc = courseDocumentRepository.findById(nullDocId).orElseThrow();
+                assertNull(reloadedNullDoc.getFileData(), "Nullable fileData should persist cleanly as SQL NULL");
+
+                ProblemIllustration reloadedIll = illustrationRepository.findById(illId).orElseThrow();
+                assertArrayEquals(binaryPayload, reloadedIll.getFileData(),
+                        "ProblemIllustration binary fileData must survive storage without OID/LOB corruption");
+            });
+        } finally {
+            illustrationRepository.deleteById(illId);
+            courseDocumentRepository.deleteById(docId);
+            courseDocumentRepository.deleteById(nullDocId);
+            courseRepository.deleteById(courseId);
+        }
+    }
+}

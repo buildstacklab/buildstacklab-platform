@@ -1,10 +1,12 @@
 package com.leetcode.problem.controller;
 
+import com.leetcode.problem.config.SecurityStartupValidator;
 import com.leetcode.problem.security.JwtTokenProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
@@ -32,6 +34,8 @@ class RateLimitAndProdProfileSecurityTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtTokenProvider jwtTokenProvider;
+    // Allow this in-memory H2 WebMvc test to boot with the prod profile while keeping prod validation strict elsewhere.
+    @MockBean private SecurityStartupValidator securityStartupValidator;
 
     @Test
     void prodProfileDisablesH2ConsoleAndOpenApiDocs() throws Exception {
