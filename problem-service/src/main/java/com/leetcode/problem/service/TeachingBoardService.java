@@ -504,78 +504,90 @@ public class TeachingBoardService {
 
     TeachingBoardLessonDto buildDeterministicFallbackLesson(String title, String topic, int targetMinutes, String content) {
         List<String> snippets = extractReadableChunks(content);
+        String c1 = !snippets.isEmpty() ? snippets.get(0) : "Define clear state boundaries and invariants before coding";
+        String c2 = snippets.size() > 1 ? snippets.get(1) : "Separate redundant scans from structured state transitions";
         String c3 = snippets.size() > 2 ? snippets.get(2) : "Check empty, duplicate, and worst-case boundary paths";
 
         List<String> traceCells = extractSampleArrayTokens(content);
-        String exampleLabel = "Example trace [" + String.join(", ", traceCells) + "]";
+        boolean hasSampleArray = !traceCells.isEmpty();
+        String exampleLabel = hasSampleArray
+                ? "Example trace [" + String.join(", ", traceCells) + "]"
+                : abbreviate(title, 44);
         String lowerContent = (title + " " + topic + " " + content).toLowerCase(Locale.ROOT);
         boolean isMathOrMl = lowerContent.contains("neural") || lowerContent.contains("regression")
                 || lowerContent.contains("relu") || lowerContent.contains("gradient")
-                || lowerContent.contains("model") || lowerContent.contains("sigmoid");
+                || lowerContent.contains("sigmoid");
 
-        TeachingBoardElementDto s1PlotOrArray;
+        TeachingBoardElementDto s1Visual;
         if (isMathOrMl) {
-            s1PlotOrArray = studioEl("plot", "Model Response", 56, 100, 440, 260, "blue", "sample", "sketch", List.of(), List.of());
-            s1PlotOrArray.setId("s1_main");
-            s1PlotOrArray.setXLabel("Input x");
-            s1PlotOrArray.setYLabel("Output y");
-            s1PlotOrArray.setCurve(lowerContent.contains("sigmoid") ? "sigmoid" : "relu");
+            s1Visual = studioEl("plot", "Model Response", 56, 100, 440, 260, "blue", "problem", "sketch", List.of(), List.of());
+            s1Visual.setId("s1_main");
+            s1Visual.setXLabel("Input x");
+            s1Visual.setYLabel("Output y");
+            s1Visual.setCurve(lowerContent.contains("sigmoid") ? "sigmoid" : "relu");
+        } else if (hasSampleArray) {
+            s1Visual = studioEl("worked_array", exampleLabel, 56, 100, 460, 150, "blue", "problem", "trace", traceCells, List.of(0, 1));
+            s1Visual.setId("s1_main");
         } else {
-            s1PlotOrArray = studioEl("worked_array", exampleLabel, 56, 100, 460, 150, "blue", "sample", "trace", traceCells, List.of(0, 1));
-            s1PlotOrArray.setId("s1_main");
+            s1Visual = studioEl("table", abbreviate(title, 34), 56, 102, 460, 220, "blue", "problem", "sketch",
+                    List.of("Concept | Focus", "Subject | " + abbreviate(topic, 26), "Key Rule | " + abbreviate(c1, 26)),
+                    List.of(1));
+            s1Visual.setId("s1_main");
         }
 
-        TeachingBoardElementDto s1Note = studioEl("handwrite",
-                isMathOrMl ? "max(0, w*x + b) bends cleanly at zero" : "Repeated scan -> O(n^2) work per step",
-                548, 130, 440, 82, "red", "bottleneck", "write", List.of(), List.of());
+        TeachingBoardElementDto s1Note = studioEl("handwrite", abbreviate(c1, 86),
+                548, 130, 440, 88, "red", "bottleneck", "write", List.of(), List.of());
         s1Note.setId("s1_note");
         TeachingBoardElementDto s1Circle = studioEl("pen_circle", "", 548, 130, 220, 56, "red", "bottleneck", "circle", List.of(), List.of());
         s1Circle.setTargetId("s1_note");
 
         TeachingBoardStepDto s1 = new TeachingBoardStepDto(
                 1,
-                "1. Why the Naive Approach Hits a Wall",
-                "Hold on before writing any code. Look at our concrete sample: " + String.join(", ", traceCells)
-                        + ". A naive approach wastes repeated work or diverges, creating a real bottleneck as inputs grow.",
+                "1. Framing " + abbreviate(topic, 34),
+                "Look closely at the core problem in " + title + ". " + c1 + ". Before jumping into implementation, let's isolate why a naive approach creates a bottleneck.",
                 38,
                 List.of(
-                        studioEl("heading", "Core Intuition & Bottleneck", 48, 26, 0, 0, "slate", "", "reveal", List.of(), List.of()),
-                        s1PlotOrArray,
+                        studioEl("heading", abbreviate(title, 42) + ": Core Framing", 48, 26, 0, 0, "slate", "", "reveal", List.of(), List.of()),
+                        s1Visual,
                         s1Note,
                         s1Circle
                 )
         );
-        s1.setTakeaway("Spot the bottleneck on a tiny concrete input first.");
+        s1.setTakeaway(abbreviate(c1, 90));
         s1.setWorkedExample(exampleLabel);
-        s1.setCueWords(List.of("sample", "bottleneck", "grow"));
+        s1.setCueWords(List.of("problem", "bottleneck", "core"));
+
+        TeachingBoardElementDto s2Visual = hasSampleArray
+                ? studioEl("worked_array", "State Trace", 56, 104, 420, 148, "blue", "transition", "trace", traceCells, List.of(1))
+                : studioEl("flow", "Core Transition", 56, 108, 455, 170, "blue", "transition", "sketch",
+                        List.of(abbreviate(topic, 18), abbreviate(c2, 20), "Optimal State"), List.of(1));
+        s2Visual.setId("s2_left");
 
         TeachingBoardElementDto s2Right = isMathOrMl
                 ? studioEl("network_graph", "Stacked Neurons", 530, 100, 480, 250, "blue", "remember", "sketch", List.of(), List.of(0, 1))
-                : studioEl("handwrite", "Cache seen state -> O(1) lookup per step", 548, 140, 450, 80, "blue", "remember", "write", List.of(), List.of());
+                : studioEl("handwrite", abbreviate(c2, 86), 548, 140, 450, 88, "blue", "remember", "write", List.of(), List.of());
         if (isMathOrMl) {
             s2Right.setLayers(List.of("x1,x2,x3", "h1,h2", "y"));
         }
         s2Right.setId("s2_right");
-        TeachingBoardElementDto s2Underline = studioEl("pen_underline", "", 548, 198, 280, 12, "amber", "constant", "underline", List.of(), List.of());
+        TeachingBoardElementDto s2Underline = studioEl("pen_underline", "", 548, 198, 280, 12, "amber", "invariant", "underline", List.of(), List.of());
         s2Underline.setTargetId("s2_right");
 
         TeachingBoardStepDto s2 = new TeachingBoardStepDto(
                 2,
-                "2. The Breakthrough State Transition",
-                "Now keep that left picture in mind as we extend it on the right. Instead of scanning blindly, remember intermediate features for constant lookup.",
+                "2. Core Mechanism & State Transition",
+                "Now trace the key transition in " + topic + ". " + c2 + ". Remember this intermediate invariant rather than recomputing earlier work.",
                 42,
                 List.of(
-                        studioEl("heading", "Building the Solution Step-by-Step", 48, 26, 0, 0, "blue", "", "reveal", List.of(), List.of()),
-                        studioEl("worked_array", "Active Window / Features", 56, 104, 420, 148, "blue", "picture", "trace", traceCells, List.of(1)),
-                        studioEl("arrow", "transforms", 486, 178, 524, 178, "green", "remember", "reveal", List.of(), List.of()),
+                        studioEl("heading", "Core State Transition", 48, 26, 0, 0, "blue", "", "reveal", List.of(), List.of()),
+                        s2Visual,
                         s2Right,
                         s2Underline
                 )
         );
-        s2.setTakeaway("Reuse earlier computation rather than recomputing from scratch.");
+        s2.setTakeaway(abbreviate(c2, 90));
         s2.setWorkedExample(exampleLabel);
-        s2.setKeepPrevious(true);
-        s2.setCueWords(List.of("picture", "remember", "constant"));
+        s2.setCueWords(List.of("transition", "remember", "invariant"));
 
         TeachingBoardStepDto s3 = new TeachingBoardStepDto(
                 3,
@@ -585,11 +597,11 @@ public class TeachingBoardService {
                 List.of(
                         studioEl("heading", "Clean Execution & Boundary Checks", 48, 28, 0, 0, "violet", "", "reveal", List.of(), List.of()),
                         studioEl("code_spotlight",
-                                "for (int i = 0; i < items.length; i++) {\n"
-                                        + "  if (seen.containsKey(need(items[i]))) return match(i);\n"
-                                        + "  seen.put(items[i], i);\n"
-                                        + "}",
-                                48, 96, 1012, 196, "violet", "invariant", "spotlight", List.of(), List.of(1)),
+                                "// Verify base constraints before applying transition\n"
+                                        + "if (!isValidBoundary(state)) return baseResult;\n"
+                                        + "state = applyCoreTransition(state, input);\n"
+                                        + "verifyInvariant(state);",
+                                48, 96, 1012, 196, "violet", "invariant", "spotlight", List.of(), List.of(2)),
                         studioEl("pen_circle", "", 84, 154, 420, 44, "amber", "middle", "circle", List.of(), List.of()),
                         studioEl("highlight", "Edge Watch-Out: " + abbreviate(c3, 76),
                                 48, 326, 1012, 86, "red", "empty", "reveal", List.of(), List.of())
@@ -609,7 +621,7 @@ public class TeachingBoardService {
                         studioEl("box", "Carry-Away Checklist", 48, 100, 1012, 236, "green", "picture", "reveal",
                                 List.of(
                                         "1. Spot the repeated work on a tiny concrete input",
-                                        "2. Cache seen state so each step checks invariants in O(1)",
+                                        "2. Trace " + abbreviate(topic, 34) + " step transitions by hand",
                                         "3. Guard empty, duplicate, and boundary cases before updating"
                                 ), List.of()),
                         studioEl("pen_underline", "", 72, 316, 460, 12, "green", "sandbox", "underline", List.of(), List.of())
@@ -659,7 +671,7 @@ public class TeachingBoardService {
                 if (parsed.size() >= 2) return parsed;
             }
         }
-        return List.of("2", "7", "11", "15");
+        return List.of();
     }
 
     private static void cleanPlanNarrations(PedagogyPlan plan) {

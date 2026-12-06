@@ -20,7 +20,7 @@ import { mapValues } from '../runtime';
  */
 export interface TeachingBoardElementDto {
     /**
-     * Primitive kind: heading | handwrite | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout | box | arrow | code | highlight | bullet
+     * Primitive kind: heading | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout | box | arrow | code | highlight | bullet
      * @type {string}
      * @memberof TeachingBoardElementDto
      */

@@ -133,14 +133,14 @@ paths:
         schema:
           type: string
       responses:
+        "204":
+          description: No whiteboard saved yet
         "200":
           description: Saved whiteboard found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemWhiteboardDto"
-        "204":
-          description: No whiteboard saved yet
     put:
       tags:
       - problem-controller
@@ -357,14 +357,14 @@ paths:
         schema:
           type: string
       responses:
+        "204":
+          description: No document whiteboard saved yet
         "200":
           description: Saved document whiteboard found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemWhiteboardDto"
-        "204":
-          description: No document whiteboard saved yet
     put:
       tags:
       - course-controller
@@ -413,9 +413,6 @@ paths:
               $ref: "#/components/schemas/TeachingVoiceRequest"
         required: true
       responses:
-        "204":
-          description: Voice provider unconfigured or unavailable; client should use
-            browser speech synthesis
         "200":
           description: Synthesized MP3 audio narration clip
           content:
@@ -423,6 +420,9 @@ paths:
               schema:
                 type: string
                 format: binary
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
   /api/teaching-board/voice-aligned:
     post:
       tags:
@@ -435,9 +435,6 @@ paths:
               $ref: "#/components/schemas/TeachingVoiceRequest"
         required: true
       responses:
-        "204":
-          description: Voice provider unconfigured or unavailable; client should use
-            browser speech synthesis
         "200":
           description: Synthesized MP3 audio clip (base64) with word-level alignment
             timestamps
@@ -445,6 +442,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeachingVoiceAlignedDto"
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
   /api/teaching-board/lesson:
     post:
       tags:
@@ -1729,9 +1729,10 @@ components:
       properties:
         type:
           type: string
-          description: "Primitive kind: heading | handwrite | plot | network_graph\
-            \ | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle |\
-            \ pen_underline | callout | box | arrow | code | highlight | bullet"
+          description: "Primitive kind: heading | handwrite | table | flow | plot\
+            \ | network_graph | brace | worked_array | code_spotlight | pdf_excerpt\
+            \ | pen_circle | pen_underline | callout | box | arrow | code | highlight\
+            \ | bullet"
           example: handwrite
         text:
           type: string

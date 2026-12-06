@@ -271,6 +271,25 @@ class TeachingBoardServiceTest {
     }
 
     @Test
+    void fallbackDoesNotLeakHardcodedArrayIntoProseOrDpDocuments() {
+        GroqChatClient disabledGroq = Mockito.mock(GroqChatClient.class);
+        when(disabledGroq.isConfigured()).thenReturn(false);
+        TeachingBoardService service = new TeachingBoardService(disabledGroq, objectMapper);
+
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "0/1 Knapsack Dynamic Programming",
+                "Dynamic programming chooses items under capacity constraints without greedy mistakes. Each state compares including or excluding an item across subproblems.",
+                "Knapsack State Transition",
+                5
+        ));
+
+        String serialized = lesson.getSteps().toString();
+        assertFalse(serialized.contains("15"), "Must not invent unrelated [2,7,11,15] array when PDF has no array");
+        assertTrue(lesson.getSteps().get(0).getElements().stream().anyMatch(e -> "table".equals(e.getType())));
+        assertTrue(lesson.getSteps().get(1).getElements().stream().anyMatch(e -> "flow".equals(e.getType())));
+    }
+
+    @Test
     void separatesOverlappingContentBoxesWhilePreservingInkOverlays() {
         GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
         when(mockGroq.isConfigured()).thenReturn(false);
