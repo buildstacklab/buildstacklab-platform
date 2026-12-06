@@ -205,7 +205,7 @@ class TeachingBoardServiceTest {
                       "keepPrevious": true,
                       "elements": [
                         { "id": "h2", "type": "heading", "text": "Layered Network", "x": 48, "y": 26, "color": "blue", "triggerWord": "", "gesture": "reveal" },
-                        { "id": "net", "type": "network_graph", "layers": ["Size,Bedrooms,Zip", "h1,h2", "Price"], "x": 420, "y": 110, "width": 520, "height": 260, "color": "blue", "triggerWord": "stacked", "gesture": "sketch" }
+                        { "id": "net", "type": "network_graph", "layers": ["Size,Bedrooms,Zip", "h1,h2", "Price"], "x": 480, "y": 110, "width": 520, "height": 260, "color": "blue", "triggerWord": "stacked", "gesture": "sketch" }
                       ]
                     }
                   ]
@@ -232,6 +232,42 @@ class TeachingBoardServiceTest {
         assertTrue(s2.isKeepPrevious());
         assertEquals("network_graph", s2.getElements().get(1).getType());
         assertEquals(3, s2.getElements().get(1).getLayers().size());
+    }
+
+    @Test
+    void convertsMisappliedNetworkAndPlotAndSplitsCollapsedArrayItems() {
+        GroqChatClient disabledGroq = Mockito.mock(GroqChatClient.class);
+        when(disabledGroq.isConfigured()).thenReturn(false);
+        TeachingBoardService service = new TeachingBoardService(disabledGroq, objectMapper);
+
+        TeachingBoardElementDto collapsed = new TeachingBoardElementDto(
+                "worked_array", "DP Row", 56, 100, 460, 148, 0, 0, "blue",
+                List.of("dp[0]=0, dp[1]=0, dp[2]=3, dp[3]=4"));
+        TeachingBoardElementDto proseNet = new TeachingBoardElementDto(
+                "network_graph", "Swap Pipeline", 56, 260, 460, 160, 0, 0, "green", List.of());
+        proseNet.setLayers(List.of("Positions (i,j)", "Swap Operation", "Result String"));
+        TeachingBoardElementDto wrongPlot = new TeachingBoardElementDto(
+                "plot", "Item index vs Capacity table", 530, 100, 440, 240, 0, 0, "blue", List.of());
+        wrongPlot.setXLabel("Capacity");
+        wrongPlot.setYLabel("Value");
+        wrongPlot.setCurve("relu");
+
+        TeachingBoardStepDto step = new TeachingBoardStepDto(
+                1, "DP Knapsack", "Watch the DP row and table cleanly.", 30,
+                List.of(collapsed, proseNet, wrongPlot));
+        step.setKeepPrevious(true);
+
+        TeachingBoardLessonDto lesson = new TeachingBoardLessonDto(
+                "DP Knapsack Optimization", "0/1 Knapsack", "Summary", 5, "AI", List.of(step));
+        service.normalizeLesson(lesson, "DP Knapsack Optimization", "0/1 Knapsack", 5, "AI");
+
+        TeachingBoardStepDto out = lesson.getSteps().get(0);
+        assertFalse(out.isKeepPrevious(), "Step with left-half element must clear keepPrevious to prevent ghost overlap");
+        assertEquals(4, out.getElements().get(0).getItems().size(), "Collapsed comma-separated array items must split cleanly");
+        assertEquals("dp[0]=0", out.getElements().get(0).getItems().get(0));
+        assertEquals("flow", out.getElements().get(1).getType(), "Single-node prose network must become horizontal flow");
+        assertEquals(3, out.getElements().get(1).getItems().size());
+        assertEquals("table", out.getElements().get(2).getType(), "Discrete DP/table plot must become hand-sketched table");
     }
 
     @Test

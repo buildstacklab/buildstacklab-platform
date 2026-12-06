@@ -395,6 +395,25 @@ function clampRatio(p: number, start: number, span: number): number {
   return Math.max(0, Math.min(1, (p - start) / Math.max(0.01, span)));
 }
 
+function splitTopLevelCommas(raw: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
 function drawNetworkGraphPrimitive(
   ctx: CanvasRenderingContext2D,
   el: TeachingBoardElementDto,
@@ -408,16 +427,10 @@ function drawNetworkGraphPrimitive(
 ): { box: MeasuredBox; tip: { x: number; y: number } | null } {
   const gen = getSharedRoughGenerator();
   const rawLayers = el.layers && el.layers.length >= 2 ? el.layers : ['x1,x2,x3', 'h1,h2', 'y'];
-  const parsedLayers = rawLayers.slice(0, 4).map((l) =>
-    l
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 4)
-  );
+  const parsedLayers = rawLayers.slice(0, 4).map((l) => splitTopLevelCommas(l).slice(0, 4));
   const colCount = parsedLayers.length;
   const colSpacing = w / Math.max(1, colCount);
-  const radius = Math.min(24, Math.max(15, h / 11));
+  const radius = Math.min(24, Math.max(16, h / 11));
   const seed = stableHash(`net_${rawLayers.join('|')}_${x}_${y}`);
   const activeSet = new Set(el.activeIndices || []);
 
@@ -576,6 +589,182 @@ function drawBracePrimitive(
   };
 }
 
+function drawTablePrimitive(
+  ctx: CanvasRenderingContext2D,
+  el: TeachingBoardElementDto,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  p: number,
+  accent: AccentStyle,
+  palette: Palette
+): { box: MeasuredBox; tip: { x: number; y: number } | null } {
+  const gen = getSharedRoughGenerator();
+  const rawRows = el.items && el.items.length > 0 ? el.items : ['Key | Value', 'a | 3', 'b | 1'];
+  const rows = rawRows.slice(0, 6).map((r) => r.split('|').map((c) => c.trim()));
+  const colCount = Math.max(1, Math.max(...rows.map((r) => r.length)));
+  const topOffset = el.text ? 34 : 8;
+  let tip: { x: number; y: number } | null = null;
+
+  if (el.text) {
+    const titleRes = drawHandwrittenText(ctx, el.text, x + 6, y + 2, Math.min(1, p * 2), {
+      color: accent.text,
+      fontSize: 16,
+      maxWidth: w - 12,
+    });
+    if (titleRes.tip) tip = titleRes.tip;
+  }
+
+  const gridY = y + topOffset;
+  const rowH = Math.min(44, Math.max(30, Math.floor((h - topOffset - 8) / rows.length)));
+  const colW = Math.floor(w / colCount);
+  const totalH = rows.length * rowH;
+  const seed = stableHash(`tbl_${rows.join('_')}_${x}_${y}`);
+  const activeSet = new Set(el.activeIndices || []);
+
+  // Horizontal & vertical hand-drawn grid lines
+  rows.forEach((_, rIdx) => {
+    const lineStart = 0.08 + (rIdx / Math.max(1, rows.length)) * 0.3;
+    const ly = gridY + rIdx * rowH;
+    if (rIdx === 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, p * 2.5);
+      ctx.fillStyle = accent.fill;
+      ctx.fillRect(x, ly, colCount * colW, rowH);
+      ctx.restore();
+    } else if (activeSet.has(rIdx) && p > 0.35) {
+      ctx.save();
+      ctx.fillStyle = palette.accents.amber.fill;
+      ctx.fillRect(x, ly, colCount * colW, rowH);
+      ctx.restore();
+    }
+    if (p > lineStart && rIdx > 0) {
+      const hLine = getCachedDrawable(`tbl_h_${seed}_${rIdx}`, () =>
+        gen.line(x, ly, x + colCount * colW, ly, { roughness: 0.9, seed: seed + rIdx })
+      );
+      const t = drawRoughDrawableProgressively(ctx, hLine, clampRatio(p, lineStart, 0.25), palette.textSecondary, 1.4);
+      if (t) tip = t;
+    }
+  });
+
+  for (let c = 1; c < colCount; c++) {
+    const cx = x + c * colW;
+    const vLine = getCachedDrawable(`tbl_v_${seed}_${c}`, () =>
+      gen.line(cx, gridY, cx, gridY + totalH, { roughness: 0.9, seed: seed + 40 + c })
+    );
+    const t = drawRoughDrawableProgressively(ctx, vLine, clampRatio(p, 0.14, 0.28), palette.textSecondary, 1.4);
+    if (t) tip = t;
+  }
+
+  // Cell text
+  rows.forEach((row, rIdx) => {
+    const cellStart = 0.2 + (rIdx / Math.max(1, rows.length)) * 0.45;
+    if (p < cellStart) return;
+    row.forEach((cell, cIdx) => {
+      if (!cell) return;
+      const hw = drawHandwrittenText(ctx, cell, x + cIdx * colW + 10, gridY + rIdx * rowH + 6, clampRatio(p, cellStart, 0.28), {
+        color: rIdx === 0 ? accent.text : palette.textPrimary,
+        fontSize: rIdx === 0 ? 15 : 15,
+        maxWidth: Math.max(48, colW - 16),
+        penWidth: rIdx === 0 ? 2.2 : 1.8,
+      });
+      if (hw.tip) tip = hw.tip;
+    });
+  });
+
+  return { box: { x, y, width: colCount * colW, height: topOffset + totalH }, tip };
+}
+
+function drawFlowPrimitive(
+  ctx: CanvasRenderingContext2D,
+  el: TeachingBoardElementDto,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  p: number,
+  accent: AccentStyle,
+  palette: Palette
+): { box: MeasuredBox; tip: { x: number; y: number } | null } {
+  const gen = getSharedRoughGenerator();
+  const stages = (el.items && el.items.length > 0 ? el.items : el.layers && el.layers.length > 0 ? el.layers : ['Input', 'Transform', 'Output']).slice(0, 4);
+  const topOffset = el.text ? 34 : 8;
+  let tip: { x: number; y: number } | null = null;
+
+  if (el.text) {
+    const titleRes = drawHandwrittenText(ctx, el.text, x + 6, y + 2, Math.min(1, p * 2), {
+      color: accent.text,
+      fontSize: 16,
+      maxWidth: w - 12,
+    });
+    if (titleRes.tip) tip = titleRes.tip;
+  }
+
+  const n = stages.length;
+  const gap = 34;
+  const boxW = Math.max(88, Math.floor((w - gap * (n - 1)) / n));
+  const boxH = Math.min(92, Math.max(60, h - topOffset - 16));
+  const boxY = y + topOffset + Math.max(4, Math.floor((h - topOffset - boxH) / 2));
+  const seed = stableHash(`flow_${stages.join('|')}_${x}_${y}`);
+  const activeSet = new Set(el.activeIndices || []);
+
+  stages.forEach((label, idx) => {
+    const start = (idx / Math.max(1, n)) * 0.65;
+    if (p < start) return;
+    const local = clampRatio(p, start, 0.28);
+    const bx = x + idx * (boxW + gap);
+    const highlighted = activeSet.has(idx);
+
+    const rect = getCachedDrawable(`fl_b_${seed}_${idx}`, () =>
+      gen.rectangle(bx, boxY, boxW, boxH, { roughness: 1.15, seed: seed + idx })
+    );
+    if (highlighted) {
+      ctx.save();
+      ctx.fillStyle = accent.fill;
+      ctx.fillRect(bx + 2, boxY + 2, boxW - 4, boxH - 4);
+      ctx.restore();
+    }
+    const bTip = drawRoughDrawableProgressively(ctx, rect, local, highlighted ? accent.stroke : palette.textPrimary, highlighted ? 2.4 : 1.7);
+    if (bTip) tip = bTip;
+
+    if (local > 0.2) {
+      const hw = drawHandwrittenText(ctx, label, bx + 10, boxY + 14, clampRatio(p, start + 0.06, 0.24), {
+        color: highlighted ? accent.text : palette.textPrimary,
+        fontSize: 15,
+        maxWidth: boxW - 18,
+      });
+      if (hw.tip) tip = hw.tip;
+    }
+
+    if (idx < n - 1 && p > start + 0.14) {
+      const ax1 = bx + boxW + 4;
+      const ax2 = bx + boxW + gap - 4;
+      const ay = boxY + boxH / 2;
+      const arr = getCachedDrawable(`fl_a_${seed}_${idx}`, () =>
+        gen.line(ax1, ay, ax2, ay, { roughness: 0.9, seed: seed + 20 + idx })
+      );
+      const aProg = clampRatio(p, start + 0.14, 0.18);
+      const aTip = drawRoughDrawableProgressively(ctx, arr, aProg, accent.stroke, 2.2);
+      if (aTip) tip = aTip;
+      if (aProg > 0.7) {
+        ctx.save();
+        ctx.strokeStyle = accent.stroke;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(ax2, ay);
+        ctx.lineTo(ax2 - 7, ay - 5);
+        ctx.moveTo(ax2, ay);
+        ctx.lineTo(ax2 - 7, ay + 5);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  });
+
+  return { box: { x, y, width: w, height: h }, tip };
+}
+
 function drawWorkedArray(
   ctx: CanvasRenderingContext2D,
   el: TeachingBoardElementDto,
@@ -615,33 +804,37 @@ function drawWorkedArray(
   const cells = el.items && el.items.length > 0 ? el.items : ['2', '7', '11', '15'];
   const activeSet = new Set(el.activeIndices || []);
   const cellCount = cells.length;
-  const gap = 10;
-  const innerW = w - 24;
-  const cellW = Math.min(82, Math.max(46, (innerW - gap * (cellCount - 1)) / cellCount));
+  const gap = 8;
+  const innerW = w - 20;
+  const cellW = Math.min(86, Math.max(40, (innerW - gap * (cellCount - 1)) / cellCount));
   const totalRowW = cellCount * cellW + (cellCount - 1) * gap;
-  const startX = x + Math.max(12, (w - totalRowW) / 2);
+  const startX = x + Math.max(10, (w - totalRowW) / 2);
   const cellY = y + 48;
   const cellH = Math.min(54, Math.max(40, h - 78));
   const gen = getSharedRoughGenerator();
 
-  cells.forEach((val, idx) => {
+  cells.forEach((rawCell, idx) => {
     const enterThreshold = (idx / Math.max(1, cellCount)) * 0.45;
     if (p < enterThreshold) return;
     const cellProg = Math.min(1, (p - enterThreshold) * 3.5);
     const cx = startX + idx * (cellW + gap);
     const isHighlighted = activeSet.has(idx) && p > 0.35;
 
+    const eqIdx = rawCell.includes('=') ? rawCell.indexOf('=') : rawCell.indexOf(':');
+    const topHeader = eqIdx > 0 ? rawCell.slice(0, eqIdx).trim() : `[${idx}]`;
+    const val = eqIdx > 0 ? rawCell.slice(eqIdx + 1).trim() : rawCell;
+
     ctx.save();
     ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillStyle = isHighlighted ? accent.text : palette.textSecondary;
     ctx.textAlign = 'center';
-    ctx.fillText(`[${idx}]`, cx + cellW / 2, cellY - 6);
+    ctx.fillText(topHeader, cx + cellW / 2, cellY - 6, cellW + 4);
 
     if (palette.isPaper) {
-      const cellDrawable = getCachedDrawable(`arr_${Math.round(cx)}_${Math.round(cellY)}_${val}`, () =>
+      const cellDrawable = getCachedDrawable(`arr_${Math.round(cx)}_${Math.round(cellY)}_${rawCell}`, () =>
         gen.rectangle(cx, cellY, cellW, cellH, {
           roughness: 1.1,
-          seed: stableHash(`${cx}_${val}`),
+          seed: stableHash(`${cx}_${rawCell}`),
         })
       );
       if (isHighlighted) {
@@ -771,6 +964,14 @@ function drawStepElement(
     activeTip = res.tip;
   } else if (type === 'network_graph') {
     const res = drawNetworkGraphPrimitive(ctx, el, x, y, w, h, p, accent, palette);
+    resultBox = res.box;
+    activeTip = res.tip;
+  } else if (type === 'table') {
+    const res = drawTablePrimitive(ctx, el, x, y, w, h, p, accent, palette);
+    resultBox = res.box;
+    activeTip = res.tip;
+  } else if (type === 'flow') {
+    const res = drawFlowPrimitive(ctx, el, x, y, w, h, p, accent, palette);
     resultBox = res.box;
     activeTip = res.tip;
   } else if (type === 'brace') {

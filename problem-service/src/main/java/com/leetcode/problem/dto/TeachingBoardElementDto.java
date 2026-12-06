@@ -9,7 +9,7 @@ import java.util.List;
 @Schema(description = "Single progressive drawing primitive rendered onto the teaching whiteboard canvas")
 public class TeachingBoardElementDto {
 
-    @Schema(description = "Primitive kind: heading | handwrite | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout | box | arrow | code | highlight | bullet", example = "handwrite")
+    @Schema(description = "Primitive kind: heading | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout | box | arrow | code | highlight | bullet", example = "handwrite")
     private String type;
 
     @Schema(description = "Primary label, sentence, or code snippet")

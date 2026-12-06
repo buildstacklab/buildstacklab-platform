@@ -56,9 +56,15 @@ function clamp(v: number, min: number, max: number): number {
 
 function normalizeInkText(raw: string): string {
   return raw
+    .replace(/\u2194/g, '<->')
     .replace(/\u2192|\u27F6/g, '->')
     .replace(/\u2190/g, '<-')
-    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u03A3/g, 'Sum ')
+    .replace(/\u00B7|\u22C5/g, '*')
+    .replace(/\u2208/g, ' in ')
+    .replace(/\u221E/g, 'inf')
+    .replace(/\u2248/g, '~')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/\u2264/g, '<=')
@@ -67,6 +73,7 @@ function normalizeInkText(raw: string): string {
     .replace(/\u00D7/g, '*')
     .replace(/\u2026/g, '...')
     .replace(/\u2713|\u2714/g, 'v')
+    .replace(/[\u202F\u00A0]/g, ' ')
     .replace(/[^\x20-\x7E\n]/g, ' ');
 }
 

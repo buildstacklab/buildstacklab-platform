@@ -45,7 +45,7 @@ public class TeachingBoardService {
     private static final Set<String> ALLOWED_TYPES = Set.of(
             "heading", "bullet", "box", "arrow", "code", "highlight",
             "worked_array", "code_spotlight", "pdf_excerpt", "pen_circle", "pen_underline", "callout",
-            "handwrite", "plot", "network_graph", "brace"
+            "handwrite", "table", "flow", "plot", "network_graph", "brace"
     );
     private static final Set<String> ALLOWED_COLORS = Set.of("slate", "blue", "green", "amber", "red", "violet");
     private static final Set<String> ALLOWED_GESTURES = Set.of(
@@ -146,13 +146,40 @@ public class TeachingBoardService {
 
     private VisualDirectorPlan runPass2VisualDirector(PedagogyPlan plan) {
         try {
-            String compactPlanJson = objectMapper.writeValueAsString(plan);
+            // Omit full multi-sentence narration prose from Pass 2 input to stay well under Groq's 8k TPM cap
+            PedagogyPlan slim = new PedagogyPlan();
+            slim.title = plan.title;
+            slim.topic = plan.topic;
+            slim.concreteExample = plan.concreteExample;
+            for (PedagogyStepPlan src : plan.steps) {
+                if (src == null) continue;
+                PedagogyStepPlan cp = new PedagogyStepPlan();
+                cp.stepNumber = src.stepNumber;
+                cp.heading = src.heading;
+                cp.visualKind = src.visualKind;
+                cp.workedState = src.workedState;
+                cp.traceItems = src.traceItems;
+                cp.tableRows = src.tableRows;
+                cp.flowSteps = src.flowSteps;
+                cp.xLabel = src.xLabel;
+                cp.yLabel = src.yLabel;
+                cp.curve = src.curve;
+                cp.networkLayers = src.networkLayers;
+                cp.activeIndices = src.activeIndices;
+                cp.codeSnippet = src.codeSnippet;
+                cp.handwrittenNote = src.handwrittenNote;
+                cp.takeaway = src.takeaway;
+                cp.cueWords = src.cueWords;
+                cp.keepPrevious = src.keepPrevious;
+                slim.steps.add(cp);
+            }
+            String compactPlanJson = objectMapper.writeValueAsString(slim);
             String systemPrompt = loadPrompt(PASS2_PROMPT_RESOURCE, LEGACY_PROMPT_RESOURCE);
             GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofText(
-                    0.22, 3400, 35, "BuildStackLab-TeachingVisualDirector/2.0");
+                    0.22, 3000, 35, "BuildStackLab-TeachingVisualDirector/2.0");
             List<GroqChatClient.ChatMessage> messages = List.of(
                     new GroqChatClient.ChatMessage("system", systemPrompt),
-                    new GroqChatClient.ChatMessage("user", "Direct studio slides for:\n" + compactPlanJson)
+                    new GroqChatClient.ChatMessage("user", "Direct slides for:\n" + compactPlanJson)
             );
 
             for (String model : groqChatClient.modelChain()) {
@@ -230,37 +257,58 @@ public class TeachingBoardService {
                 48, 26, 0, 0, "slate", "", "reveal", List.of(), List.of()));
 
         String primaryTargetId = "main_anchor";
-        if ("network".equalsIgnoreCase(planStep.visualKind)
-                || (planStep.networkLayers != null && !planStep.networkLayers.isEmpty())) {
-            TeachingBoardElementDto net = studioEl("network_graph", nonBlankOr(planStep.workedState, "Signal Flow"),
-                    56, 102, 460, 260, "blue", cue1, "sketch", List.of(),
+        String kind = planStep.visualKind != null ? planStep.visualKind.trim().toLowerCase(Locale.ROOT) : "";
+
+        if ("table".equals(kind) || (planStep.tableRows != null && !planStep.tableRows.isEmpty())) {
+            List<String> rows = (planStep.tableRows != null && !planStep.tableRows.isEmpty())
+                    ? planStep.tableRows
+                    : List.of("State | Detail", nonBlankOr(planStep.workedState, concreteExample) + " | Active");
+            TeachingBoardElementDto tbl = studioEl("table", nonBlankOr(planStep.workedState, "State Table"),
+                    56, 102, 460, 230, "blue", cue1, "sketch", rows,
+                    planStep.activeIndices != null ? planStep.activeIndices : List.of(1));
+            tbl.setId(primaryTargetId);
+            elements.add(tbl);
+        } else if ("flow".equals(kind) || (planStep.flowSteps != null && !planStep.flowSteps.isEmpty())) {
+            List<String> steps = (planStep.flowSteps != null && !planStep.flowSteps.isEmpty())
+                    ? planStep.flowSteps
+                    : splitFlowFallback(nonBlankOr(planStep.workedState, concreteExample));
+            TeachingBoardElementDto flow = studioEl("flow", nonBlankOr(planStep.heading, "Step Flow"),
+                    56, 108, 460, 170, "blue", cue1, "sketch", steps,
+                    planStep.activeIndices != null ? planStep.activeIndices : List.of(1));
+            flow.setId(primaryTargetId);
+            elements.add(flow);
+        } else if ("network".equals(kind) && hasMultiNodeLayer(planStep.networkLayers)) {
+            TeachingBoardElementDto net = studioEl("network_graph", nonBlankOr(planStep.workedState, "Layered Network"),
+                    56, 102, 460, 250, "blue", cue1, "sketch", List.of(),
                     planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
             net.setId(primaryTargetId);
-            net.setLayers(planStep.networkLayers != null && !planStep.networkLayers.isEmpty()
-                    ? planStep.networkLayers
-                    : List.of("x1,x2,x3", "h1,h2", "y"));
+            net.setLayers(planStep.networkLayers);
             elements.add(net);
-        } else if ("plot".equalsIgnoreCase(planStep.visualKind)
-                || (planStep.curve != null && !planStep.curve.isBlank())) {
-            TeachingBoardElementDto plot = studioEl("plot", nonBlankOr(planStep.workedState, "Function Fit"),
-                    56, 102, 450, 265, "blue", cue1, "sketch", List.of(), List.of());
+        } else if ("plot".equals(kind) && planStep.curve != null && !planStep.curve.isBlank()) {
+            TeachingBoardElementDto plot = studioEl("plot", nonBlankOr(planStep.workedState, "Response Curve"),
+                    56, 102, 450, 260, "blue", cue1, "sketch", List.of(), List.of());
             plot.setId(primaryTargetId);
             plot.setXLabel(nonBlankOr(planStep.xLabel, "Input x"));
             plot.setYLabel(nonBlankOr(planStep.yLabel, "Output y"));
-            plot.setCurve(nonBlankOr(planStep.curve, "relu"));
+            plot.setCurve(planStep.curve);
             elements.add(plot);
         } else if (planStep.traceItems != null && !planStep.traceItems.isEmpty()) {
             TeachingBoardElementDto arr = studioEl("worked_array",
-                    nonBlankOr(concreteExample, "Worked Trace"),
-                    56, 102, 465, 148, "blue", cue1, "trace",
+                    nonBlankOr(planStep.workedState, concreteExample),
+                    56, 102, 465, 150, "blue", cue1, "trace",
                     planStep.traceItems,
                     planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
             arr.setId(primaryTargetId);
             elements.add(arr);
+        } else if (planStep.workedState != null && !planStep.workedState.isBlank()) {
+            TeachingBoardElementDto hwLeft = studioEl("handwrite", abbreviate(planStep.workedState, 90),
+                    56, 118, 450, 88, "slate", cue1, "write", List.of(), List.of());
+            hwLeft.setId(primaryTargetId);
+            elements.add(hwLeft);
         }
 
         String noteText = nonBlankOr(planStep.handwrittenNote,
-                nonBlankOr(planStep.pdfExcerpt, nonBlankOr(planStep.workedState, concreteExample)));
+                nonBlankOr(planStep.pdfExcerpt, nonBlankOr(planStep.takeaway, concreteExample)));
         if (!noteText.isBlank()) {
             TeachingBoardElementDto hw = studioEl("handwrite", abbreviate(noteText, 92),
                     560, 128, 460, 88, "blue", cue2, "write", List.of(), List.of());
@@ -313,13 +361,16 @@ public class TeachingBoardService {
             if ((step.getTakeaway() == null || step.getTakeaway().isBlank()) && lesson.getSummary() != null) {
                 step.setTakeaway(abbreviate(lesson.getSummary(), 96));
             }
-            normalizeElements(step);
+            normalizeElements(step, (lesson.getTitle() + " " + lesson.getTopic()).toLowerCase(Locale.ROOT));
+            if (step.isKeepPrevious() && hasLeftHalfElement(step)) {
+                step.setKeepPrevious(false);
+            }
             cleaned.add(step);
         }
         lesson.setSteps(cleaned);
     }
 
-    private void normalizeElements(TeachingBoardStepDto step) {
+    private void normalizeElements(TeachingBoardStepDto step, String lessonContextLower) {
         if (step.getElements() == null) {
             step.setElements(new ArrayList<>());
         }
@@ -342,6 +393,9 @@ public class TeachingBoardService {
                 t = "bullet";
             }
             el.setType(t);
+            sanitizeDomainVisualType(el, lessonContextLower);
+            t = el.getType();
+            splitCollapsedArrayItems(el);
 
             String c = el.getColor() == null ? "slate" : el.getColor().trim().toLowerCase(Locale.ROOT);
             if (!ALLOWED_COLORS.contains(c)) {
@@ -396,9 +450,9 @@ public class TeachingBoardService {
                 el.setHeight(h);
                 occupiedBoxes.add(new double[]{el.getX(), y, w, h});
             } else if (!"bullet".equals(t)) {
-                boolean isDiagram = "plot".equals(t) || "network_graph".equals(t);
-                double defaultW = isDiagram ? 450 : 380;
-                double defaultH = isDiagram ? 255 : 140;
+                boolean isDiagram = "plot".equals(t) || "network_graph".equals(t) || "table".equals(t);
+                double defaultW = isDiagram ? 450 : "flow".equals(t) ? 460 : 380;
+                double defaultH = isDiagram ? 245 : "flow".equals(t) ? 160 : 140;
                 double maxH = isDiagram ? 320 : 210;
                 double w = clamp(el.getWidth() > 0 ? el.getWidth() : defaultW, 180, 1020);
                 double h = clamp(el.getHeight() > 0 ? el.getHeight() : defaultH, 56, maxH);
@@ -662,9 +716,107 @@ public class TeachingBoardService {
             case "code_spotlight" -> "spotlight";
             case "worked_array" -> "trace";
             case "handwrite" -> "write";
-            case "plot", "network_graph", "brace" -> "sketch";
+            case "plot", "network_graph", "brace", "table", "flow" -> "sketch";
             default -> "reveal";
         };
+    }
+
+    private static boolean hasLeftHalfElement(TeachingBoardStepDto step) {
+        for (TeachingBoardElementDto el : step.getElements()) {
+            String t = el.getType() != null ? el.getType() : "";
+            if ("heading".equals(t) || OVERLAY_TYPES.contains(t)) continue;
+            if (el.getX() < 460) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasMultiNodeLayer(List<String> layers) {
+        if (layers == null || layers.size() < 2) return false;
+        for (String layer : layers) {
+            if (layer != null && splitTopLevelCommasJava(layer).size() >= 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void sanitizeDomainVisualType(TeachingBoardElementDto el, String lessonCtx) {
+        String t = el.getType();
+        if ("network_graph".equals(t) && !hasMultiNodeLayer(el.getLayers())) {
+            el.setType("flow");
+            el.setGesture("sketch");
+            if (el.getLayers() != null && !el.getLayers().isEmpty()) {
+                el.setItems(el.getLayers());
+            }
+            return;
+        }
+        if ("plot".equals(t)) {
+            String labelTxt = ((el.getText() != null ? el.getText() : "") + " "
+                    + (el.getXLabel() != null ? el.getXLabel() : "") + " "
+                    + (el.getYLabel() != null ? el.getYLabel() : "")).toLowerCase(Locale.ROOT);
+            boolean isCurveDomain = lessonCtx.contains("neural") || lessonCtx.contains("regression")
+                    || lessonCtx.contains("relu") || lessonCtx.contains("sigmoid")
+                    || lessonCtx.contains("loss") || lessonCtx.contains("gradient")
+                    || lessonCtx.contains("curve") || lessonCtx.contains("complexity");
+            boolean isDiscreteMisuse = labelTxt.contains("table") || labelTxt.contains("dp")
+                    || labelTxt.contains("string") || labelTxt.contains("swap")
+                    || labelTxt.contains("freq") || labelTxt.contains("knapsack")
+                    || labelTxt.contains("capacity");
+            if (!isCurveDomain || isDiscreteMisuse) {
+                el.setType("table");
+                el.setGesture("sketch");
+                el.setItems(List.of(
+                        nonBlankOr(el.getXLabel(), "Input") + " | " + nonBlankOr(el.getYLabel(), "Result"),
+                        abbreviate(nonBlankOr(el.getText(), "State Transition"), 32) + " | Active"
+                ));
+                el.setActiveIndices(List.of(1));
+            }
+        }
+    }
+
+    private static void splitCollapsedArrayItems(TeachingBoardElementDto el) {
+        if (!"worked_array".equals(el.getType()) && !"flow".equals(el.getType())) return;
+        List<String> items = el.getItems();
+        if (items == null || items.size() != 1) return;
+        String only = items.get(0);
+        if (only == null || !only.contains(",")) return;
+        List<String> split = splitTopLevelCommasJava(only);
+        if (split.size() >= 2) {
+            el.setItems(split.subList(0, Math.min(8, split.size())));
+        }
+    }
+
+    private static List<String> splitTopLevelCommasJava(String raw) {
+        List<String> out = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        int depth = 0;
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch == '(' || ch == '[' || ch == '{') depth++;
+            else if (ch == ')' || ch == ']' || ch == '}') depth = Math.max(0, depth - 1);
+            if (ch == ',' && depth == 0) {
+                String tok = cur.toString().trim();
+                if (!tok.isEmpty()) out.add(tok);
+                cur.setLength(0);
+            } else {
+                cur.append(ch);
+            }
+        }
+        String tail = cur.toString().trim();
+        if (!tail.isEmpty()) out.add(tail);
+        return out;
+    }
+
+    private static List<String> splitFlowFallback(String text) {
+        if (text == null || text.isBlank()) return List.of("Input", "Transform", "Result");
+        String[] parts = text.split("\\s*(?:->|=>|,|\\|)\\s*");
+        List<String> out = new ArrayList<>();
+        for (String p : parts) {
+            String trimmed = p.trim();
+            if (!trimmed.isEmpty()) out.add(abbreviate(trimmed, 24));
+            if (out.size() >= 4) break;
+        }
+        return out.size() >= 2 ? out : List.of(abbreviate(text, 24), "Next State");
     }
 
     private static double clamp(double val, double min, double max) {
@@ -729,6 +881,8 @@ public class TeachingBoardService {
         public String curve;
         public List<String> networkLayers = new ArrayList<>();
         public List<String> traceItems = new ArrayList<>();
+        public List<String> tableRows = new ArrayList<>();
+        public List<String> flowSteps = new ArrayList<>();
         public List<Integer> activeIndices = new ArrayList<>();
         public String codeSnippet;
         public String pdfExcerpt;
