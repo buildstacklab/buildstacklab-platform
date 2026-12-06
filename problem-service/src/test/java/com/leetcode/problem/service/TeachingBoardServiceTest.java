@@ -271,7 +271,7 @@ class TeachingBoardServiceTest {
     }
 
     @Test
-    void fallbackDoesNotLeakHardcodedArrayIntoProseOrDpDocuments() {
+    void fallbackDoesNotLeakHardcodedArrayIntoProseOrDpDocuments() throws Exception {
         GroqChatClient disabledGroq = Mockito.mock(GroqChatClient.class);
         when(disabledGroq.isConfigured()).thenReturn(false);
         TeachingBoardService service = new TeachingBoardService(disabledGroq, objectMapper);
@@ -283,8 +283,11 @@ class TeachingBoardServiceTest {
                 5
         ));
 
-        String serialized = lesson.getSteps().toString();
-        assertFalse(serialized.contains("15"), "Must not invent unrelated [2,7,11,15] array when PDF has no array");
+        String json = objectMapper.writeValueAsString(lesson);
+        assertFalse(json.contains("7, 11"), "Must not invent unrelated [2,7,11,15] array when PDF has no array");
+        assertTrue(lesson.getSteps().stream()
+                .flatMap(s -> s.getElements().stream())
+                .noneMatch(e -> "worked_array".equals(e.getType())));
         assertTrue(lesson.getSteps().get(0).getElements().stream().anyMatch(e -> "table".equals(e.getType())));
         assertTrue(lesson.getSteps().get(1).getElements().stream().anyMatch(e -> "flow".equals(e.getType())));
     }

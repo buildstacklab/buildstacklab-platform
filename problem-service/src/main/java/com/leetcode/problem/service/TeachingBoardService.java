@@ -789,13 +789,23 @@ public class TeachingBoardService {
     private static void splitCollapsedArrayItems(TeachingBoardElementDto el) {
         if (!"worked_array".equals(el.getType()) && !"flow".equals(el.getType())) return;
         List<String> items = el.getItems();
-        if (items == null || items.size() != 1) return;
-        String only = items.get(0);
-        if (only == null || !only.contains(",")) return;
-        List<String> split = splitTopLevelCommasJava(only);
-        if (split.size() >= 2) {
-            el.setItems(split.subList(0, Math.min(8, split.size())));
+        if (items == null) return;
+        if (items.size() == 1) {
+            String only = items.get(0);
+            if (only != null && only.contains(",")) {
+                List<String> split = splitTopLevelCommasJava(only);
+                if (split.size() >= 2) {
+                    items = split;
+                }
+            }
         }
+        if ("worked_array".equals(el.getType()) && items.size() > 8) {
+            List<String> compacted = new ArrayList<>(items.subList(0, 4));
+            compacted.add("...");
+            compacted.addAll(items.subList(items.size() - 3, items.size()));
+            items = compacted;
+        }
+        el.setItems(items);
     }
 
     private static List<String> splitTopLevelCommasJava(String raw) {

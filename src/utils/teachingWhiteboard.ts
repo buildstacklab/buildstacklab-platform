@@ -801,12 +801,13 @@ function drawWorkedArray(
     }
   }
 
-  const cells = el.items && el.items.length > 0 ? el.items : ['2', '7', '11', '15'];
+  const rawCells = el.items && el.items.length > 0 ? el.items : ['2', '7', '11', '15'];
+  const cells = rawCells.length > 8 ? [...rawCells.slice(0, 4), '...', ...rawCells.slice(-3)] : rawCells;
   const activeSet = new Set(el.activeIndices || []);
   const cellCount = cells.length;
   const gap = 8;
   const innerW = w - 20;
-  const cellW = Math.min(86, Math.max(40, (innerW - gap * (cellCount - 1)) / cellCount));
+  const cellW = Math.min(84, Math.max(30, (innerW - gap * (cellCount - 1)) / cellCount));
   const totalRowW = cellCount * cellW + (cellCount - 1) * gap;
   const startX = x + Math.max(10, (w - totalRowW) / 2);
   const cellY = y + 48;
