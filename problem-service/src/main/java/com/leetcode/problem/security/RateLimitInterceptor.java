@@ -61,7 +61,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         }
         String path = request.getRequestURI();
         boolean isUpload = path != null && path.endsWith("/documents") && "POST".equalsIgnoreCase(request.getMethod());
-        boolean isAi = path != null && (path.startsWith("/api/ai/") || path.endsWith("/regenerate"));
+        boolean isAi = path != null && (path.startsWith("/api/ai/") || path.startsWith("/api/teaching-board/") || path.endsWith("/regenerate"));
         if (!isUpload && !isAi) {
             return true;
         }
@@ -110,7 +110,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         @Override
         public void addInterceptors(InterceptorRegistry registry) {
             registry.addInterceptor(interceptor)
-                    .addPathPatterns("/api/ai/**", "/api/courses/**", "/api/problems/**");
+                    .addPathPatterns("/api/ai/**", "/api/teaching-board/**", "/api/courses/**", "/api/problems/**");
         }
     }
 }

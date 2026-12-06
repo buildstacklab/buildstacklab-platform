@@ -1,0 +1,137 @@
+package com.leetcode.problem.dto;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+
+import java.util.ArrayList;
+import java.util.List;
+
+@Schema(description = "Single progressive drawing primitive rendered onto the teaching whiteboard canvas")
+public class TeachingBoardElementDto {
+
+    @Schema(description = "Primitive kind: heading | bullet | box | arrow | code | highlight", example = "box")
+    private String type;
+
+    @Schema(description = "Primary label, sentence, or code snippet")
+    private String text;
+
+    @Schema(description = "Canvas X coordinate (relative to 1120px board width)")
+    private double x;
+
+    @Schema(description = "Canvas Y coordinate (relative to the step's vertical section)")
+    private double y;
+
+    @Schema(description = "Element width for boxes/code/highlights")
+    private double width;
+
+    @Schema(description = "Element height for boxes/code/highlights")
+    private double height;
+
+    @Schema(description = "Arrow end X coordinate")
+    private double x2;
+
+    @Schema(description = "Arrow end Y coordinate")
+    private double y2;
+
+    @Schema(description = "Semantic stroke/accent color name: slate | blue | green | amber | red | violet")
+    private String color;
+
+    @Schema(description = "Optional sub-items rendered inside a box or list")
+    private List<String> items = new ArrayList<>();
+
+    public TeachingBoardElementDto() {}
+
+    public TeachingBoardElementDto(String type, String text, double x, double y,
+                                   double width, double height, double x2, double y2,
+                                   String color, List<String> items) {
+        this.type = type;
+        this.text = text;
+        this.x = x;
+        this.y = y;
+        this.width = width;
+        this.height = height;
+        this.x2 = x2;
+        this.y2 = y2;
+        this.color = color;
+        this.items = items != null ? items : new ArrayList<>();
+    }
+
+    public String getType() {
+        return type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
+    }
+
+    public String getText() {
+        return text;
+    }
+
+    public void setText(String text) {
+        this.text = text;
+    }
+
+    public double getX() {
+        return x;
+    }
+
+    public void setX(double x) {
+        this.x = x;
+    }
+
+    public double getY() {
+        return y;
+    }
+
+    public void setY(double y) {
+        this.y = y;
+    }
+
+    public double getWidth() {
+        return width;
+    }
+
+    public void setWidth(double width) {
+        this.width = width;
+    }
+
+    public double getHeight() {
+        return height;
+    }
+
+    public void setHeight(double height) {
+        this.height = height;
+    }
+
+    public double getX2() {
+        return x2;
+    }
+
+    public void setX2(double x2) {
+        this.x2 = x2;
+    }
+
+    public double getY2() {
+        return y2;
+    }
+
+    public void setY2(double y2) {
+        this.y2 = y2;
+    }
+
+    public String getColor() {
+        return color;
+    }
+
+    public void setColor(String color) {
+        this.color = color;
+    }
+
+    public List<String> getItems() {
+        return items;
+    }
+
+    public void setItems(List<String> items) {
+        this.items = items != null ? items : new ArrayList<>();
+    }
+}
