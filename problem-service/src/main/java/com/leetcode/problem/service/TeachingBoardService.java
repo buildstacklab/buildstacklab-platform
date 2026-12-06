@@ -122,8 +122,8 @@ public class TeachingBoardService {
                 + "Target Duration: " + targetMinutes + " min (" + targetSteps + " scenes)\n\n"
                 + "Source Material:\n" + content;
 
-        GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofJson(
-                0.35, 2200, 35, "BuildStackLab-TeachingStudio/2.0");
+        GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofText(
+                0.35, 3400, 35, "BuildStackLab-TeachingStudio/2.0");
         List<GroqChatClient.ChatMessage> messages = List.of(
                 new GroqChatClient.ChatMessage("system", systemPrompt),
                 new GroqChatClient.ChatMessage("user", userPrompt)
@@ -148,8 +148,8 @@ public class TeachingBoardService {
         try {
             String compactPlanJson = objectMapper.writeValueAsString(plan);
             String systemPrompt = loadPrompt(PASS2_PROMPT_RESOURCE, LEGACY_PROMPT_RESOURCE);
-            GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofJson(
-                    0.22, 2400, 35, "BuildStackLab-TeachingVisualDirector/2.0");
+            GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofText(
+                    0.22, 3400, 35, "BuildStackLab-TeachingVisualDirector/2.0");
             List<GroqChatClient.ChatMessage> messages = List.of(
                     new GroqChatClient.ChatMessage("system", systemPrompt),
                     new GroqChatClient.ChatMessage("user", "Direct studio slides for:\n" + compactPlanJson)
