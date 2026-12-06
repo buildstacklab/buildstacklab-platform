@@ -2,6 +2,7 @@ package com.leetcode.problem.controller;
 
 import com.leetcode.problem.dto.TeachingBoardLessonDto;
 import com.leetcode.problem.dto.TeachingBoardRequest;
+import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
 import com.leetcode.problem.dto.TeachingVoiceRequest;
 import com.leetcode.problem.service.TeachingBoardService;
 import com.leetcode.problem.service.VoiceSynthesisService;
@@ -62,5 +63,25 @@ public class TeachingBoardController {
                 .header(HttpHeaders.CONTENT_TYPE, "audio/mpeg")
                 .header("X-Content-Type-Options", "nosniff")
                 .body(audio.get());
+    }
+
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Synthesized MP3 audio clip (base64) with word-level alignment timestamps",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = TeachingVoiceAlignedDto.class))
+            ),
+            @ApiResponse(
+                    responseCode = "204",
+                    description = "Voice provider unconfigured or unavailable; client should use browser speech synthesis",
+                    content = @Content
+            )
+    })
+    @PostMapping(value = "/voice-aligned", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<TeachingVoiceAlignedDto> synthesizeAlignedTeachingVoice(
+            @Valid @RequestBody TeachingVoiceRequest request) {
+        return voiceSynthesisService.synthesizeAlignedSpeech(request.getText(), request.getVoiceId())
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 }

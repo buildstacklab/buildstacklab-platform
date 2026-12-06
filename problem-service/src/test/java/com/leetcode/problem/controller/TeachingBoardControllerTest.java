@@ -60,5 +60,16 @@ class TeachingBoardControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"text\":\"Hello learners, welcome to the chalkboard.\"}"))
                 .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/teaching-board/voice-aligned")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Hello learners\"}"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/teaching-board/voice-aligned")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Hello learners, welcome to the chalkboard.\"}"))
+                .andExpect(status().isNoContent());
     }
 }
