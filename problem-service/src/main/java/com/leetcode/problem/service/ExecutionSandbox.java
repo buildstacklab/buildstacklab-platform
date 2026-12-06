@@ -64,14 +64,34 @@ public class ExecutionSandbox {
         public static SandboxPolicy defaults() {
             return new SandboxPolicy(
                     Mode.parse(System.getenv("SANDBOX_MODE")),
-                    10,
-                    256,
-                    10L * 1024 * 1024,
-                    64,
-                    128,
+                    parseIntEnv("SANDBOX_MAX_CPU_SECONDS", 10),
+                    parseIntEnv("SANDBOX_MAX_MEMORY_MB", 256),
+                    parseLongEnv("SANDBOX_MAX_FILE_BYTES", 10L * 1024 * 1024),
+                    parseIntEnv("SANDBOX_MAX_PIDS", 64),
+                    parseIntEnv("SANDBOX_MAX_OPEN_FILES", 128),
                     orEmpty(System.getenv("SANDBOX_WORKER_URL")),
                     orEmpty(System.getenv("SANDBOX_WORKER_TOKEN"))
             );
+        }
+
+        static int parseIntEnv(String name, int fallback) {
+            String raw = System.getenv(name);
+            if (raw == null || raw.isBlank()) return fallback;
+            try {
+                return Integer.parseInt(raw.trim());
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
+
+        private static long parseLongEnv(String name, long fallback) {
+            String raw = System.getenv(name);
+            if (raw == null || raw.isBlank()) return fallback;
+            try {
+                return Long.parseLong(raw.trim());
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
         }
 
         private static String orEmpty(String v) {
@@ -279,13 +299,7 @@ public class ExecutionSandbox {
     }
 
     private List<String> wrapWithBwrap(List<String> innerCmd, File workDir) {
-        List<String> cmd = new ArrayList<>(48 + innerCmd.size());
-        cmd.add(bwrapBin);
-        cmd.add("--unshare-all");
-        cmd.add("--new-session");
-        cmd.add("--die-with-parent");
-        cmd.add("--tmpfs");
-        cmd.add("/");
+        List<String> cmd = initBaseBwrapCmd(bwrapBin, 48 + innerCmd.size());
         cmd.add("--proc");
         cmd.add("/proc");
         cmd.add("--dev");
@@ -295,9 +309,6 @@ public class ExecutionSandbox {
         cmd.add("--tmpfs");
         cmd.add("/tmp");
 
-        for (String sysPath : RO_SYSTEM_PATHS) {
-            addRoBindIfExists(cmd, sysPath, sysPath);
-        }
         if (jdkRoot != null) {
             addRoBindIfExists(cmd, jdkRoot.toString(), "/opt/jdk");
         }
@@ -412,19 +423,24 @@ public class ExecutionSandbox {
         }
     }
 
+    private static List<String> initBaseBwrapCmd(String bwrapExecutable, int initialCapacity) {
+        List<String> cmd = new ArrayList<>(initialCapacity);
+        cmd.add(bwrapExecutable);
+        cmd.add("--unshare-all");
+        cmd.add("--new-session");
+        cmd.add("--die-with-parent");
+        cmd.add("--tmpfs");
+        cmd.add("/");
+        for (String sysPath : RO_SYSTEM_PATHS) {
+            addRoBindIfExists(cmd, sysPath, sysPath);
+        }
+        return cmd;
+    }
+
     private static boolean probeBwrap(String candidate) {
         return BWRAP_PROBE_CACHE.computeIfAbsent(candidate, bin -> {
             try {
-                List<String> cmd = new ArrayList<>();
-                cmd.add(bin);
-                cmd.add("--unshare-all");
-                cmd.add("--new-session");
-                cmd.add("--die-with-parent");
-                cmd.add("--tmpfs");
-                cmd.add("/");
-                for (String sysPath : RO_SYSTEM_PATHS) {
-                    addRoBindIfExists(cmd, sysPath, sysPath);
-                }
+                List<String> cmd = initBaseBwrapCmd(bin, 24);
                 cmd.add("/bin/sh");
                 cmd.add("-c");
                 cmd.add("true");

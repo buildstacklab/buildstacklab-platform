@@ -51,12 +51,13 @@ public final class SandboxWorkerServer implements AutoCloseable {
 
     private final HttpServer server;
     private final ExecutorService executor;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper;
     private final JudgeProcessRunner runner;
     private final byte[] tokenBytes;
 
     public SandboxWorkerServer(int port, String sharedToken, JudgeProcessRunner runner) throws IOException {
         this.runner = runner;
+        this.mapper = runner.getObjectMapper();
         this.tokenBytes = (sharedToken == null || sharedToken.isBlank())
                 ? null
                 : sharedToken.getBytes(StandardCharsets.UTF_8);
@@ -87,26 +88,23 @@ public final class SandboxWorkerServer implements AutoCloseable {
 
     /** Launches worker entrypoint from container/CLI environment and blocks until JVM shutdown. */
     public static void startFromEnv() throws Exception {
-        int port = parseIntEnv("SANDBOX_WORKER_PORT", 8090);
-        String token = System.getenv("SANDBOX_WORKER_TOKEN");
-        ExecutionSandbox.Mode mode = ExecutionSandbox.Mode.parse(System.getenv("SANDBOX_MODE"));
-        if (mode == ExecutionSandbox.Mode.REMOTE) {
-            mode = ExecutionSandbox.Mode.AUTO;
-        }
+        ExecutionSandbox.SandboxPolicy base = ExecutionSandbox.SandboxPolicy.defaults();
+        int port = ExecutionSandbox.SandboxPolicy.parseIntEnv("SANDBOX_WORKER_PORT", 8090);
+        ExecutionSandbox.Mode workerMode = base.mode() == ExecutionSandbox.Mode.REMOTE
+                ? ExecutionSandbox.Mode.AUTO
+                : base.mode();
         ExecutionSandbox.SandboxPolicy policy = new ExecutionSandbox.SandboxPolicy(
-                mode,
-                parseIntEnv("SANDBOX_MAX_CPU_SECONDS", 10),
-                parseIntEnv("SANDBOX_MAX_MEMORY_MB", 256),
-                parseLongEnv("SANDBOX_MAX_FILE_BYTES", 10L * 1024 * 1024),
-                parseIntEnv("SANDBOX_MAX_PIDS", 64),
-                parseIntEnv("SANDBOX_MAX_OPEN_FILES", 128),
-                "",
-                ""
+                workerMode,
+                base.maxCpuSeconds(),
+                base.maxMemoryMb(),
+                base.maxFileBytes(),
+                base.maxPids(),
+                base.maxOpenFiles()
         );
         ExecutionSandbox sandbox = new ExecutionSandbox(policy,
                 JudgeUtils.resolveBinaryPath("bwrap"),
                 JudgeUtils.resolveBinaryPath("prlimit"));
-        SandboxWorkerServer worker = new SandboxWorkerServer(port, token, new JudgeProcessRunner(sandbox));
+        SandboxWorkerServer worker = new SandboxWorkerServer(port, base.workerToken(), new JudgeProcessRunner(sandbox));
         worker.start();
 
         CountDownLatch stopLatch = new CountDownLatch(1);
@@ -240,25 +238,5 @@ public final class SandboxWorkerServer implements AutoCloseable {
     private static byte[] readBoundedBody(InputStream in) throws IOException {
         byte[] buf = in.readNBytes(MAX_BODY_BYTES + 1);
         return buf.length > MAX_BODY_BYTES ? null : buf;
-    }
-
-    private static int parseIntEnv(String name, int fallback) {
-        String raw = System.getenv(name);
-        if (raw == null || raw.isBlank()) return fallback;
-        try {
-            return Integer.parseInt(raw.trim());
-        } catch (NumberFormatException ignored) {
-            return fallback;
-        }
-    }
-
-    private static long parseLongEnv(String name, long fallback) {
-        String raw = System.getenv(name);
-        if (raw == null || raw.isBlank()) return fallback;
-        try {
-            return Long.parseLong(raw.trim());
-        } catch (NumberFormatException ignored) {
-            return fallback;
-        }
     }
 }

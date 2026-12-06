@@ -195,16 +195,7 @@ public class NodeHarnessRunner {
             Files.writeString(new File(tempDir, "solution.py").toPath(), userCode, StandardCharsets.UTF_8);
             JudgeProcessRunner.ProcessOutcome outcome = processRunner.runProcess(
                     List.of("python3", "-m", "py_compile", "solution.py"), tempDir, 5);
-            if (outcome.timedOut()) {
-                result.setStatus(SubmissionStatus.TIME_LIMIT_EXCEEDED);
-                JudgeUtils.markAllTimeout(testCases, result);
-                return false;
-            }
-            if (outcome.exitCode() != 0) {
-                markCompilationError(outcome.stderr(), testCases, result);
-                return false;
-            }
-            return true;
+            return handleCompileOutcome(outcome, outcome.stderr(), testCases, result);
         } finally {
             JudgeUtils.deleteRecursively(tempDir);
         }
@@ -219,27 +210,30 @@ public class NodeHarnessRunner {
         try {
             Matcher cm = JAVA_CLASS_NAME.matcher(userCode);
             String className = cm.find() ? cm.group(1) : defaultClassName;
-            StringBuilder sb = new StringBuilder("import java.util.*;\nimport java.net.http.*;\nimport java.net.URI;\n\n");
-            for (String line : userCode.split("\n")) {
-                if (!line.trim().startsWith("package ")) sb.append(line).append("\n");
-            }
-            Files.writeString(new File(tempDir, className + ".java").toPath(), sb.toString(), StandardCharsets.UTF_8);
+            String src = processRunner.prependJavaImports(userCode, "import java.util.*;\nimport java.net.http.*;\nimport java.net.URI;\n\n");
+            Files.writeString(new File(tempDir, className + ".java").toPath(), src, StandardCharsets.UTF_8);
 
             JudgeProcessRunner.ProcessOutcome outcome = processRunner.runProcess(
                     List.of("javac", className + ".java"), tempDir, 8);
-            if (outcome.timedOut()) {
-                result.setStatus(SubmissionStatus.TIME_LIMIT_EXCEEDED);
-                JudgeUtils.markAllTimeout(testCases, result);
-                return false;
-            }
-            if (outcome.exitCode() != 0) {
-                markCompilationError(JudgeUtils.cleanJavaCompilerOutput(outcome.stderr(), 4), testCases, result);
-                return false;
-            }
-            return true;
+            return handleCompileOutcome(
+                    outcome, JudgeUtils.cleanJavaCompilerOutput(outcome.stderr(), 4), testCases, result);
         } finally {
             JudgeUtils.deleteRecursively(tempDir);
         }
+    }
+
+    private boolean handleCompileOutcome(JudgeProcessRunner.ProcessOutcome outcome, String errorMessage,
+                                         List<TestCase> testCases, CodeExecutionJudge.JudgeResult result) {
+        if (outcome.timedOut()) {
+            result.setStatus(SubmissionStatus.TIME_LIMIT_EXCEEDED);
+            JudgeUtils.markAllTimeout(testCases, result);
+            return false;
+        }
+        if (outcome.exitCode() != 0) {
+            markCompilationError(errorMessage, testCases, result);
+            return false;
+        }
+        return true;
     }
 
     private static final String TS_SYNTAX_CHECK_SCRIPT =
