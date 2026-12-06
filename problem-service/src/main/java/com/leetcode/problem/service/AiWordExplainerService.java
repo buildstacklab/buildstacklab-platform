@@ -28,7 +28,7 @@ public class AiWordExplainerService {
 
     private static final Logger log = LoggerFactory.getLogger(AiWordExplainerService.class);
 
-    @Value("${groq.api.key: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}")
+    @Value("${groq.api.key:}")
     private String groqApiKey;
 
     @Value("${groq.api.url:https://api.groq.com/openai/v1/chat/completions}")
@@ -139,6 +139,9 @@ public class AiWordExplainerService {
     }
 
     private String callGroqChat(String word, String context, String docTitle, String question, List<ChatMessageDto> history, String model) throws Exception {
+        if (groqApiKey == null || groqApiKey.isBlank()) {
+            throw new IllegalStateException("Groq API key not configured");
+        }
         ObjectNode reqBody = objectMapper.createObjectNode();
         reqBody.put("model", model);
         reqBody.put("temperature", 0.4);
@@ -215,6 +218,9 @@ public class AiWordExplainerService {
     }
 
     private AiWordExplanationDto callGroq(String word, String context, String docTitle, String model) throws Exception {
+        if (groqApiKey == null || groqApiKey.isBlank()) {
+            throw new IllegalStateException("Groq API key not configured");
+        }
         ObjectNode reqBody = objectMapper.createObjectNode();
         reqBody.put("model", model);
         reqBody.put("temperature", 0.2);
