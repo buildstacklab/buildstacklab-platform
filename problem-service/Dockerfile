@@ -46,8 +46,8 @@ ENV SPRING_DATASOURCE_URL=jdbc:h2:file:/app/data/leetcode_db;AUTO_SERVER=TRUE
 # Declare persistent data volume
 VOLUME /app/data
 
-# Healthcheck checking the public problems endpoint
+# Healthcheck checking the public unauthenticated health endpoint
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://127.0.0.1:8080/api/problems || exit 1
+  CMD wget --quiet --tries=1 --spider http://127.0.0.1:8080/api/health || exit 1
 
 ENTRYPOINT ["java", "-XX:+UseG1GC", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]

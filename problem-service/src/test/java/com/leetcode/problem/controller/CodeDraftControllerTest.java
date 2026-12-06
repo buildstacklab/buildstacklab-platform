@@ -105,8 +105,8 @@ class CodeDraftControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.language", is("C++")));
 
-        // Unauthenticated requests get 204 No Content
+        // Unauthenticated requests are rejected with 401 Unauthorized under default-deny security
         mockMvc.perform(get("/api/problems/prob_algo_1/draft"))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isUnauthorized());
     }
 }

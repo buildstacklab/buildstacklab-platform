@@ -30,6 +30,9 @@ public class User {
     @Column(name = "role", nullable = false, length = 32)
     private UserRole role = UserRole.LEARNER;
 
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -113,6 +116,18 @@ public class User {
 
     public void setRole(UserRole role) {
         this.role = role;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void setTokenVersion(int tokenVersion) {
+        this.tokenVersion = tokenVersion;
+    }
+
+    public void incrementTokenVersion() {
+        this.tokenVersion++;
     }
 
     public Instant getCreatedAt() {

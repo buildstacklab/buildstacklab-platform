@@ -7,6 +7,8 @@ import com.leetcode.problem.model.TrackType;
 import com.leetcode.problem.repository.CourseDocumentRepository;
 import com.leetcode.problem.repository.CourseRepository;
 import com.leetcode.problem.repository.ProblemRepository;
+import com.leetcode.problem.security.ResourceAccessPolicy;
+import com.leetcode.problem.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -48,6 +50,7 @@ public class CourseService {
     private final PdfTextExtractorService pdfTextExtractorService;
     private final AiProblemGeneratorService aiProblemGeneratorService;
     private final CloudStorageService cloudStorageService;
+    private final ResourceAccessPolicy accessPolicy;
 
     public CourseService(CourseRepository courseRepository,
                          CourseDocumentRepository courseDocumentRepository,
@@ -55,7 +58,8 @@ public class CourseService {
                          ProblemService problemService,
                          PdfTextExtractorService pdfTextExtractorService,
                          AiProblemGeneratorService aiProblemGeneratorService,
-                         CloudStorageService cloudStorageService) {
+                         CloudStorageService cloudStorageService,
+                         ResourceAccessPolicy accessPolicy) {
         this.courseRepository = courseRepository;
         this.courseDocumentRepository = courseDocumentRepository;
         this.problemRepository = problemRepository;
@@ -63,14 +67,16 @@ public class CourseService {
         this.pdfTextExtractorService = pdfTextExtractorService;
         this.aiProblemGeneratorService = aiProblemGeneratorService;
         this.cloudStorageService = cloudStorageService;
+        this.accessPolicy = accessPolicy;
     }
 
     @Transactional(readOnly = true)
     public List<Course> getAllCourses() {
-        String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
         List<Course> courses;
-        if (com.leetcode.problem.security.SecurityUtils.isAuthenticated()) {
-            courses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(currentUserId);
+        if (SecurityUtils.isAdmin()) {
+            courses = courseRepository.findAll();
+        } else if (SecurityUtils.isAuthenticated()) {
+            courses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(SecurityUtils.getCurrentUserId());
         } else {
             courses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(null);
         }
@@ -82,6 +88,7 @@ public class CourseService {
     public Course getCourseById(String id) {
         Course course = courseRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Course not found with id: " + id));
+        accessPolicy.requireCanReadCourse(course);
         enrichCourseCounts(List.of(course));
         return course;
     }
@@ -104,10 +111,9 @@ public class CourseService {
         if (course.getCreatedAt() == null) {
             course.setCreatedAt(Instant.now());
         }
-        if (course.getUserId() == null || course.getUserId().isBlank()) {
-            String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
-            if (!"guest_user".equals(currentUserId)) {
-                course.setUserId(currentUserId);
+        if (SecurityUtils.isAuthenticated()) {
+            if (!SecurityUtils.isAdmin() || course.getUserId() == null || course.getUserId().isBlank()) {
+                course.setUserId(SecurityUtils.requireCurrentUserId());
             }
         }
         return courseRepository.save(course);
@@ -119,12 +125,7 @@ public class CourseService {
         }
         Course existing = courseRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Course not found with id: " + id));
-        String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
-        if (existing.getUserId() != null
-                && (!com.leetcode.problem.security.SecurityUtils.isAuthenticated()
-                || !existing.getUserId().equals(currentUserId))) {
-            throw new NoSuchElementException("Course not found with id: " + id);
-        }
+        accessPolicy.requireCanWriteCourse(existing);
 
         if (updates.getTitle() != null) {
             existing.setTitle(normalizeTitle(updates.getTitle()));
@@ -192,6 +193,7 @@ public class CourseService {
     @Transactional
     public void deleteCourse(String id) {
         Course course = getCourseById(id);
+        accessPolicy.requireCanWriteCourse(course);
 
         // 1. Delete all problems directly linked to this course (cascades to testcases & submissions)
         List<Problem> probsByCourse = problemRepository.findByCourseId(id);
@@ -259,6 +261,11 @@ public class CourseService {
 
     public void deleteDocument(String courseId, String docId) {
         CourseDocument doc = getDocumentById(docId);
+        if (courseId != null && !courseId.equals(doc.getCourseId())) {
+            throw new NoSuchElementException("Document not found in course: " + courseId);
+        }
+        Course course = getCourseById(doc.getCourseId());
+        accessPolicy.requireCanWriteCourse(course);
         // 1. Delete all problems generated by this document (cascades to testcases and submissions)
         List<Problem> probs = problemRepository.findByDocumentId(doc.getId());
         for (Problem p : probs) {
@@ -292,6 +299,10 @@ public class CourseService {
     public CourseDocument getDocumentById(String docId) {
         CourseDocument doc = courseDocumentRepository.findById(docId)
                 .orElseThrow(() -> new NoSuchElementException("Document not found with id: " + docId));
+        Course course = courseRepository.findById(doc.getCourseId()).orElse(null);
+        if (course != null) {
+            accessPolicy.requireCanReadCourse(course);
+        }
         List<Problem> probs = problemRepository.findByDocumentId(doc.getId());
         if (probs.isEmpty() && doc.getProblemIds() != null && !doc.getProblemIds().isEmpty()) {
             probs = problemRepository.findAllById(doc.getProblemIds());
@@ -311,8 +322,9 @@ public class CourseService {
 
     public CourseDocument uploadDocument(String courseId, MultipartFile file, String customTitle, String track, int easyCount, int mediumCount, int hardCount) throws IOException {
         Course course = getCourseById(courseId);
+        accessPolicy.requireCanWriteCourse(course);
 
-        String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf";
+        String filename = sanitizeFilename(file.getOriginalFilename());
         String title = (customTitle != null && !customTitle.isBlank())
                 ? customTitle.trim()
                 : filename.replaceAll("(?i)\\.(pdf|json|ya?ml|md|txt)$", "").replace("_", " ").replace("-", " ");
@@ -373,6 +385,11 @@ public class CourseService {
 
     public CourseDocument regenerateProblemsForDocument(String courseId, String docId, String track, int easyCount, int mediumCount, int hardCount) {
         CourseDocument doc = getDocumentById(docId);
+        if (courseId != null && !courseId.equals(doc.getCourseId())) {
+            throw new NoSuchElementException("Document not found in course: " + courseId);
+        }
+        Course course = getCourseById(doc.getCourseId());
+        accessPolicy.requireCanWriteCourse(course);
         String targetTrack = track != null && !track.isBlank() ? track.toUpperCase() : (doc.getTrack() != null ? doc.getTrack() : "ALGORITHMS");
         doc.setTrack(targetTrack);
 
@@ -402,12 +419,26 @@ public class CourseService {
         return courseDocumentRepository.save(doc);
     }
 
+    private static String sanitizeFilename(String rawFilename) {
+        if (rawFilename == null || rawFilename.isBlank()) {
+            return "document.pdf";
+        }
+        String base = Paths.get(rawFilename).getFileName().toString();
+        String cleaned = base.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return cleaned.isBlank() ? "document.pdf" : cleaned;
+    }
+
     private void saveFileToDisk(String docId, String filename, byte[] bytes) {
         try {
-            Path dir = Paths.get(STORAGE_DIR, docId);
+            Path dir = Paths.get(STORAGE_DIR, docId).toAbsolutePath().normalize();
+            String safeName = sanitizeFilename(filename);
+            Path target = dir.resolve(safeName).normalize();
+            if (!target.startsWith(dir)) {
+                throw new IllegalArgumentException("Invalid document filename");
+            }
             Files.createDirectories(dir);
-            Files.write(dir.resolve(filename), bytes);
-            log.info("Persisted document file to disk at: {}/{}", dir, filename);
+            Files.write(target, bytes);
+            log.info("Persisted document file to disk at: {}/{}", dir, safeName);
         } catch (Exception e) {
             log.warn("Failed to save document file to disk for {}: {}", docId, e.getMessage());
         }
@@ -417,6 +448,10 @@ public class CourseService {
     public byte[] getDocumentFileBytes(String docId) {
         CourseDocument doc = courseDocumentRepository.findById(docId)
                 .orElseThrow(() -> new NoSuchElementException("Document not found with id: " + docId));
+        Course course = courseRepository.findById(doc.getCourseId()).orElse(null);
+        if (course != null) {
+            accessPolicy.requireCanReadCourse(course);
+        }
 
         if (doc.getFileData() != null && doc.getFileData().length > 0) {
             return doc.getFileData();

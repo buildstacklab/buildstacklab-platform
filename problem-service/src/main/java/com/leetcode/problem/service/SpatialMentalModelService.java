@@ -48,8 +48,8 @@ public class SpatialMentalModelService {
             new FallbackRule("sliding-window", s -> containsAny(s, "window", "sliding"))
     );
 
-    @Value("${groq.api.key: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}")
-    private String groqApiKey = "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";
+    @Value("${groq.api.key:}")
+    private String groqApiKey = "";
 
     @Value("${groq.api.url:https://api.groq.com/openai/v1/chat/completions}")
     private String groqApiUrl = "https://api.groq.com/openai/v1/chat/completions";
@@ -213,6 +213,9 @@ public class SpatialMentalModelService {
     }
 
     private SpatialMentalModelDto callGroq(String content, String context, String docTitle, String guidanceBlock, String model) throws Exception {
+        if (groqApiKey == null || groqApiKey.isBlank()) {
+            throw new IllegalStateException("Groq API key not configured");
+        }
         ObjectNode reqBody = objectMapper.createObjectNode();
         reqBody.put("model", model);
         reqBody.put("temperature", 0.3);

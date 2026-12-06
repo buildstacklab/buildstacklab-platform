@@ -8,17 +8,23 @@ import com.leetcode.problem.model.User;
 import com.leetcode.problem.model.UserRole;
 import com.leetcode.problem.repository.UserRepository;
 import com.leetcode.problem.security.JwtTokenProvider;
+import com.leetcode.problem.security.SecurityUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
 @Service
 @Transactional
 public class AuthService {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -51,13 +57,7 @@ public class AuthService {
         );
 
         User saved = userRepository.save(user);
-
-        String token = jwtTokenProvider.generateToken(
-                saved.getId(),
-                saved.getEmail(),
-                saved.getRole().name()
-        );
-
+        String token = issueToken(saved);
         return new AuthResponse(token, toDto(saved), "Account registered successfully.");
     }
 
@@ -71,26 +71,80 @@ public class AuthService {
             throw new BadCredentialsException("Invalid email or password.");
         }
 
-        String token = jwtTokenProvider.generateToken(
-                user.getId(),
-                user.getEmail(),
-                user.getRole().name()
-        );
-
+        String token = issueToken(user);
         return new AuthResponse(token, toDto(user), "Logged in successfully.");
     }
 
     @Transactional(readOnly = true)
     public UserDto getCurrentUser(String token) {
+        User user = validateAndLoadUser(token);
+        return toDto(user);
+    }
+
+    @Transactional(readOnly = true)
+    public AuthResponse refreshToken(String token) {
+        User user = validateAndLoadUser(token);
+        return new AuthResponse(issueToken(user), toDto(user), "Token refreshed successfully.");
+    }
+
+    public void logoutCurrentUser() {
+        String currentUserId = SecurityUtils.requireCurrentUserId();
+        userRepository.findById(currentUserId).ifPresent(user -> {
+            user.incrementTokenVersion();
+            userRepository.save(user);
+            log.info("AUDIT logout: userId={} tokenVersion={}", user.getId(), user.getTokenVersion());
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserDto> listAllUsers() {
+        return userRepository.findAll().stream().map(this::toDto).toList();
+    }
+
+    public UserDto updateUserRole(String targetUserId, String rawRole) {
+        if (rawRole == null || rawRole.isBlank()) {
+            throw new IllegalArgumentException("Role is required");
+        }
+        UserRole nextRole;
+        try {
+            nextRole = UserRole.valueOf(rawRole.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid role: " + rawRole);
+        }
+
+        User target = userRepository.findById(targetUserId)
+                .orElseThrow(() -> new NoSuchElementException("User account not found: " + targetUserId));
+        UserRole previousRole = target.getRole();
+        target.setRole(nextRole);
+        target.incrementTokenVersion();
+        User saved = userRepository.save(target);
+
+        log.info("AUDIT role_change: actor={} targetUserId={} oldRole={} newRole={} tokenVersion={}",
+                SecurityUtils.getCurrentUserId(), saved.getId(), previousRole, nextRole, saved.getTokenVersion());
+        return toDto(saved);
+    }
+
+    private User validateAndLoadUser(String token) {
         if (!jwtTokenProvider.validateToken(token)) {
             throw new BadCredentialsException("Invalid or expired session token.");
         }
-
         String userId = jwtTokenProvider.extractUserId(token);
+        int tokenVer = jwtTokenProvider.extractTokenVersion(token);
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new NoSuchElementException("User account not found: " + userId));
+                .orElseThrow(() -> new BadCredentialsException("User account no longer exists."));
+        if (user.getTokenVersion() != tokenVer) {
+            throw new BadCredentialsException("Session token has been revoked.");
+        }
+        return user;
+    }
 
-        return toDto(user);
+    private String issueToken(User user) {
+        return jwtTokenProvider.generateToken(
+                user.getId(),
+                user.getEmail(),
+                user.getRole().name(),
+                user.getTokenVersion()
+        );
     }
 
     public UserDto toDto(User user) {

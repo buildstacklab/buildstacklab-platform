@@ -9,6 +9,7 @@ import com.leetcode.problem.repository.TestCaseRepository;
 import com.leetcode.problem.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -34,6 +35,15 @@ public class DataInitializer implements CommandLineRunner {
     private final SubmissionRepository submissionRepository;
     private final DataSource dataSource;
     private final SdkCurriculumSeeder sdkCurriculumSeeder;
+
+    @Value("${bootstrap.admin.email:}")
+    private String bootstrapAdminEmail;
+
+    @Value("${bootstrap.admin.password:}")
+    private String bootstrapAdminPassword;
+
+    @Value("${bootstrap.admin.name:Platform Admin}")
+    private String bootstrapAdminName;
 
     public DataInitializer(UserRepository userRepository,
                            PasswordEncoder passwordEncoder,
@@ -90,15 +100,24 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private void seedPrimaryAccounts() {
-        if (!userRepository.existsByEmail("pavangopala28@gmail.com")) {
+        if (bootstrapAdminEmail == null || bootstrapAdminEmail.isBlank()
+                || bootstrapAdminPassword == null || bootstrapAdminPassword.length() < 8) {
+            return;
+        }
+        String normalizedEmail = bootstrapAdminEmail.trim().toLowerCase(Locale.ROOT);
+        if (!userRepository.existsByEmail(normalizedEmail)) {
+            String userId = "usr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            String fullName = (bootstrapAdminName != null && !bootstrapAdminName.isBlank())
+                    ? bootstrapAdminName.trim()
+                    : "Platform Admin";
             userRepository.save(new User(
-                "usr_87096b301a98",
-                "pavangopala28@gmail.com",
-                passwordEncoder.encode("pavan2825"),
-                "pavan",
-                UserRole.LEARNER
+                    userId,
+                    normalizedEmail,
+                    passwordEncoder.encode(bootstrapAdminPassword),
+                    fullName,
+                    UserRole.ADMIN
             ));
-            log.info("Seeded primary user account pavangopala28@gmail.com");
+            log.info("Bootstrapped configured admin account {}", normalizedEmail);
         }
     }
 
