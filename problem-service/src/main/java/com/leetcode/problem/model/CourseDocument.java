@@ -1,6 +1,8 @@
 package com.leetcode.problem.model;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,7 +45,7 @@ public class CourseDocument {
     @Column(name = "uploaded_at")
     private Instant uploadedAt = Instant.now();
 
-    @Lob
+    @JdbcTypeCode(SqlTypes.LONG32VARBINARY)
     @Basic(fetch = FetchType.LAZY)
     @Column(name = "file_data")
     @com.fasterxml.jackson.annotation.JsonIgnore

@@ -70,16 +70,21 @@ public class DataInitializer implements CommandLineRunner {
      * Widens legacy H2 ENUM columns on problems.track to VARCHAR(32) so newly added TrackType values (e.g. SDK) work cleanly.
      */
     void widenLegacyTrackColumn() {
-        try (Connection conn = dataSource.getConnection();
-             Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery(
-                     "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS " +
-                             "WHERE UPPER(TABLE_NAME) = 'PROBLEMS' AND UPPER(COLUMN_NAME) = 'TRACK'")) {
-            if (rs.next()) {
-                String dataType = rs.getString(1);
-                if (dataType != null && dataType.toUpperCase(Locale.ROOT).contains("ENUM")) {
-                    st.execute("ALTER TABLE problems ALTER COLUMN track VARCHAR(32)");
-                    log.info("Migrated legacy problems.track column from {} to VARCHAR(32)", dataType);
+        try (Connection conn = dataSource.getConnection()) {
+            String url = conn.getMetaData() != null ? conn.getMetaData().getURL() : "";
+            if (url == null || !url.toLowerCase(Locale.ROOT).startsWith("jdbc:h2:")) {
+                return;
+            }
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery(
+                         "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS " +
+                                 "WHERE UPPER(TABLE_NAME) = 'PROBLEMS' AND UPPER(COLUMN_NAME) = 'TRACK'")) {
+                if (rs.next()) {
+                    String dataType = rs.getString(1);
+                    if (dataType != null && dataType.toUpperCase(Locale.ROOT).contains("ENUM")) {
+                        st.execute("ALTER TABLE problems ALTER COLUMN track VARCHAR(32)");
+                        log.info("Migrated legacy problems.track column from {} to VARCHAR(32)", dataType);
+                    }
                 }
             }
         } catch (Exception e) {
