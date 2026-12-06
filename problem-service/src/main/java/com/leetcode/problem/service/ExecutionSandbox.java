@@ -1,5 +1,6 @@
 package com.leetcode.problem.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -7,9 +8,16 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +33,7 @@ import java.util.concurrent.TimeUnit;
 public class ExecutionSandbox {
 
     public enum Mode {
-        AUTO, ENFORCE, OFF;
+        AUTO, ENFORCE, REMOTE, OFF;
 
         public static Mode parse(String raw) {
             if (raw == null || raw.isBlank()) {
@@ -33,6 +41,7 @@ public class ExecutionSandbox {
             }
             return switch (raw.trim().toUpperCase()) {
                 case "ENFORCE", "STRICT", "REQUIRED" -> ENFORCE;
+                case "REMOTE", "WORKER" -> REMOTE;
                 case "OFF", "DISABLED", "NONE" -> OFF;
                 default -> AUTO;
             };
@@ -45,8 +54,13 @@ public class ExecutionSandbox {
             int maxMemoryMb,
             long maxFileBytes,
             int maxPids,
-            int maxOpenFiles
+            int maxOpenFiles,
+            String workerUrl,
+            String workerToken
     ) {
+        public SandboxPolicy(Mode mode, int maxCpuSeconds, int maxMemoryMb, long maxFileBytes, int maxPids, int maxOpenFiles) {
+            this(mode, maxCpuSeconds, maxMemoryMb, maxFileBytes, maxPids, maxOpenFiles, "", "");
+        }
         public static SandboxPolicy defaults() {
             return new SandboxPolicy(
                     Mode.parse(System.getenv("SANDBOX_MODE")),
@@ -54,8 +68,14 @@ public class ExecutionSandbox {
                     256,
                     10L * 1024 * 1024,
                     64,
-                    128
+                    128,
+                    orEmpty(System.getenv("SANDBOX_WORKER_URL")),
+                    orEmpty(System.getenv("SANDBOX_WORKER_TOKEN"))
             );
+        }
+
+        private static String orEmpty(String v) {
+            return v == null ? "" : v.trim();
         }
     }
 
@@ -74,6 +94,10 @@ public class ExecutionSandbox {
     private final boolean prlimitAvailable;
     private final Path jdkRoot;
     private final Path nodeRoot;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
 
     public ExecutionSandbox() {
         this(SandboxPolicy.defaults(), "/usr/bin/bwrap", "/usr/bin/prlimit");
@@ -86,9 +110,13 @@ public class ExecutionSandbox {
             @Value("${sandbox.max-memory-mb:256}") int maxMemoryMb,
             @Value("${sandbox.max-file-bytes:10485760}") long maxFileBytes,
             @Value("${sandbox.max-pids:64}") int maxPids,
-            @Value("${sandbox.max-open-files:128}") int maxOpenFiles) {
+            @Value("${sandbox.max-open-files:128}") int maxOpenFiles,
+            @Value("${sandbox.worker-url:}") String workerUrl,
+            @Value("${sandbox.worker-token:}") String workerToken) {
         this(
-                new SandboxPolicy(Mode.parse(mode), maxCpuSeconds, maxMemoryMb, maxFileBytes, maxPids, maxOpenFiles),
+                new SandboxPolicy(Mode.parse(mode), maxCpuSeconds, maxMemoryMb, maxFileBytes,
+                        maxPids, maxOpenFiles, workerUrl == null ? "" : workerUrl.trim(),
+                        workerToken == null ? "" : workerToken.trim()),
                 JudgeUtils.resolveBinaryPath("bwrap"),
                 JudgeUtils.resolveBinaryPath("prlimit")
         );
@@ -106,16 +134,59 @@ public class ExecutionSandbox {
                 policy.mode(), bwrapAvailable, prlimitAvailable);
     }
 
+    public boolean isRemoteActive() {
+        return policy.mode() == Mode.REMOTE;
+    }
+
     public boolean isBwrapActive() {
-        return policy.mode() != Mode.OFF && bwrapAvailable;
+        return policy.mode() != Mode.OFF && policy.mode() != Mode.REMOTE && bwrapAvailable;
     }
 
     public boolean isPrlimitActive() {
-        return policy.mode() != Mode.OFF && prlimitAvailable;
+        return policy.mode() != Mode.OFF && policy.mode() != Mode.REMOTE && prlimitAvailable;
     }
 
     public SandboxPolicy getPolicy() {
         return policy;
+    }
+
+    /** Executes a workspace command over HTTP inside an isolated remote {@link SandboxWorkerServer}. */
+    public JudgeProcessRunner.ProcessOutcome executeRemote(
+            List<String> command, File workDir, int timeoutSeconds, byte[] stdinBytes)
+            throws IOException, InterruptedException {
+        if (policy.workerUrl() == null || policy.workerUrl().isBlank()) {
+            throw new IllegalStateException("Sandbox mode is REMOTE but sandbox.worker-url is blank");
+        }
+        Path root = workDir != null ? workDir.toPath() : null;
+        Map<String, String> files = SandboxWorkerServer.collectFilesBase64(root);
+        String stdinB64 = (stdinBytes == null || stdinBytes.length == 0)
+                ? ""
+                : Base64.getEncoder().encodeToString(stdinBytes);
+
+        String endpoint = policy.workerUrl().replaceAll("/+$", "") + "/execute";
+        byte[] payload = objectMapper.writeValueAsBytes(
+                new SandboxWorkerServer.RemoteExecRequest(command, files, timeoutSeconds, stdinB64));
+
+        HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                .uri(URI.create(endpoint))
+                .timeout(Duration.ofSeconds(Math.max(timeoutSeconds + 10, 15)))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(payload));
+        if (policy.workerToken() != null && !policy.workerToken().isBlank()) {
+            reqBuilder.header(SandboxWorkerServer.TOKEN_HEADER, policy.workerToken());
+        }
+
+        HttpResponse<byte[]> res = httpClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofByteArray());
+        if (res.statusCode() != 200) {
+            throw new IOException("Remote sandbox returned HTTP " + res.statusCode());
+        }
+        SandboxWorkerServer.RemoteExecResponse remote =
+                objectMapper.readValue(res.body(), SandboxWorkerServer.RemoteExecResponse.class);
+        if (root != null) {
+            SandboxWorkerServer.unpackFilesBase64(remote.outputFilesBase64(), root);
+        }
+        return new JudgeProcessRunner.ProcessOutcome(
+                remote.timedOut(), remote.exitCode(), remote.stdout(), remote.stderr());
     }
 
     /**

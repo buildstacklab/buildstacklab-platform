@@ -9,10 +9,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -133,5 +134,67 @@ class ExecutionSandboxSecurityTest {
 
         CodeExecutionJudge.JudgeResult cppErr = judge.evaluate(p, "C++", "class Broken { int x = ; };", cases);
         assertEquals(SubmissionStatus.COMPILATION_ERROR, cppErr.getStatus());
+    }
+
+    @Test
+    void remoteWorkerExecutesMultiStepJavaAndCppAndEnforcesAuthAndTraversalChecks() throws Exception {
+        JudgeProcessRunner localWorkerRunner = new JudgeProcessRunner(sandbox);
+        try (SandboxWorkerServer worker = new SandboxWorkerServer(0, "secret-token", localWorkerRunner)) {
+            worker.start();
+            String url = "http://127.0.0.1:" + worker.getPort();
+
+            ExecutionSandbox wrongTokenSandbox = new ExecutionSandbox(
+                    new ExecutionSandbox.SandboxPolicy(
+                            ExecutionSandbox.Mode.REMOTE, 10, 256, 10485760, 64, 128, url, "wrong-token"),
+                    "/usr/bin/bwrap", "/usr/bin/prlimit");
+            IOException authEx = assertThrows(IOException.class,
+                    () -> wrongTokenSandbox.executeRemote(List.of("python3", "-c", "print(1)"), null, 5, null));
+            assertTrue(authEx.getMessage().contains("401"));
+
+            ExecutionSandbox remoteSandbox = new ExecutionSandbox(
+                    new ExecutionSandbox.SandboxPolicy(
+                            ExecutionSandbox.Mode.REMOTE, 10, 256, 10485760, 64, 128, url, "secret-token"),
+                    "/usr/bin/bwrap", "/usr/bin/prlimit");
+            JudgeProcessRunner remoteRunner = new JudgeProcessRunner(remoteSandbox);
+
+            // Multi-step C++ compile -> ELF executable sync -> execute inside worker
+            Path cppDir = Files.createTempDirectory("remote_cpp_");
+            try {
+                Files.writeString(cppDir.resolve("app.cpp"),
+                        "#include <iostream>\nint main(){ std::cout << \"REMOTE_CPP_OK\\n\"; }\n");
+                JudgeProcessRunner.ProcessOutcome compileOut = remoteRunner.runProcess(
+                        List.of("g++", "-std=c++20", "app.cpp", "-o", "app_bin"), cppDir.toFile(), 8);
+                assertEquals(0, compileOut.exitCode(), compileOut.stderr());
+                assertTrue(Files.exists(cppDir.resolve("app_bin")));
+
+                JudgeProcessRunner.ProcessOutcome runOut = remoteRunner.runProcess(
+                        List.of("./app_bin"), cppDir.toFile(), 5);
+                assertEquals("REMOTE_CPP_OK", runOut.stdout());
+            } finally {
+                JudgeUtils.deleteRecursively(cppDir.toFile());
+            }
+
+            // Full Java AlgorithmExecutionJudge submission via REMOTE runner
+            AlgorithmExecutionJudge remoteAlgoJudge =
+                    new AlgorithmExecutionJudge(new SystemsConcurrencyJudge(remoteRunner), remoteRunner);
+            Problem p = new Problem("p_rem", "Two Sum", "two-sum", Difficulty.EASY, "Sum.");
+            p.setTrack(TrackType.ALGORITHMS);
+            p.setStarterTemplates(Map.of("Java", "class Solution { public int[] twoSum(int[] nums, int target) { return new int[0]; } }"));
+            CodeExecutionJudge.JudgeResult algoRes = remoteAlgoJudge.evaluate(
+                    p,
+                    "Java",
+                    "class Solution { public int[] twoSum(int[] nums, int target) { return new int[]{0, 1}; } }",
+                    List.of(new TestCase("tc1", "p_rem", "nums = [2, 7], target = 9", "[0, 1]", true, "Case 1")));
+            assertEquals(SubmissionStatus.ACCEPTED, algoRes.getStatus(), () -> "Results: " + algoRes.getTestCaseResults());
+
+            // Reject path traversal payloads on worker unpacking
+            Path checkDir = Files.createTempDirectory("traversal_chk_");
+            try {
+                assertThrows(IllegalArgumentException.class,
+                        () -> SandboxWorkerServer.unpackFilesBase64(Map.of("../escape.txt", "ZGF0YQ=="), checkDir));
+            } finally {
+                JudgeUtils.deleteRecursively(checkDir.toFile());
+            }
+        }
     }
 }

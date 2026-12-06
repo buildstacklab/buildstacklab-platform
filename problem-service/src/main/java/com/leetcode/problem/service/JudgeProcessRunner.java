@@ -158,6 +158,9 @@ public class JudgeProcessRunner {
     /** Executes a sandboxed subprocess with optional stdin bytes and timeout/tree cleanup protection. */
     public ProcessOutcome runProcess(List<String> command, File workDir, int timeoutSeconds, byte[] stdinBytes)
             throws IOException, InterruptedException {
+        if (executionSandbox.isRemoteActive()) {
+            return executionSandbox.executeRemote(command, workDir, timeoutSeconds, stdinBytes);
+        }
         ProcessBuilder pb = executionSandbox.buildProcessBuilder(command, workDir, timeoutSeconds);
         Process process = pb.start();
 

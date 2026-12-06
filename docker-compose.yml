@@ -1,4 +1,38 @@
 services:
+  sandbox-worker:
+    build:
+      context: ./problem-service
+      dockerfile: Dockerfile
+    container_name: buildstacklab-sandbox-worker
+    restart: unless-stopped
+    command: ["--sandbox-worker"]
+    environment:
+      - SANDBOX_WORKER_PORT=8090
+      - SANDBOX_MODE=${SANDBOX_WORKER_MODE:-AUTO}
+      - SANDBOX_WORKER_TOKEN=${SANDBOX_WORKER_TOKEN:-dev-local-sandbox-token}
+      - SANDBOX_MAX_CPU_SECONDS=${SANDBOX_MAX_CPU_SECONDS:-10}
+      - SANDBOX_MAX_MEMORY_MB=${SANDBOX_MAX_MEMORY_MB:-256}
+      - SANDBOX_MAX_FILE_BYTES=${SANDBOX_MAX_FILE_BYTES:-10485760}
+      - SANDBOX_MAX_PIDS=${SANDBOX_MAX_PIDS:-64}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: "1.0"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1:8090/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - sandbox-internal
+
   backend:
     build:
       context: ./problem-service
@@ -16,7 +50,9 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:h2:file:/app/data/leetcode_db;AUTO_SERVER=TRUE
       - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME:-sa}
       - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD:-}
-      - SANDBOX_MODE=${SANDBOX_MODE:-AUTO}
+      - SANDBOX_MODE=${SANDBOX_MODE:-REMOTE}
+      - SANDBOX_WORKER_URL=${SANDBOX_WORKER_URL:-http://sandbox-worker:8090}
+      - SANDBOX_WORKER_TOKEN=${SANDBOX_WORKER_TOKEN:-dev-local-sandbox-token}
       - SANDBOX_MAX_CPU_SECONDS=${SANDBOX_MAX_CPU_SECONDS:-10}
       - SANDBOX_MAX_MEMORY_MB=${SANDBOX_MAX_MEMORY_MB:-256}
       - SANDBOX_MAX_FILE_BYTES=${SANDBOX_MAX_FILE_BYTES:-10485760}
@@ -28,10 +64,14 @@ services:
     pids_limit: 256
     mem_limit: 1536m
     cpus: "2.0"
+    depends_on:
+      sandbox-worker:
+        condition: service_healthy
     volumes:
       - backend-data:/app/data
     networks:
       - buildstacklab-network
+      - sandbox-internal
 
   frontend:
     build:
@@ -55,3 +95,7 @@ networks:
   buildstacklab-network:
     name: buildstacklab-network
     driver: bridge
+  sandbox-internal:
+    name: buildstacklab-sandbox-internal
+    driver: bridge
+    internal: true
