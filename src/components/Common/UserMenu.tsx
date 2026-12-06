@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { LogOut } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 
 export const UserMenu: React.FC = () => {
   const { user, isAuthenticated, logout, openAuthModal } = useAuth();

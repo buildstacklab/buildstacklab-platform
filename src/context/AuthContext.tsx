@@ -1,21 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import React, { useState, useEffect, useCallback, ReactNode } from 'react';
 import api, { UserDto } from '../services/api';
 import { safeStorageSet } from '../utils/safeStorage';
-
-export interface AuthContextType {
-  user: UserDto | null;
-  token: string | null;
-  isAuthenticated: boolean;
-  isLoading: boolean; // Initial boot session check
-  isAuthenticating: boolean; // Login or Signup in-flight
-  login: (email: string, password: string) => Promise<void>;
-  signup: (fullName: string, email: string, password: string) => Promise<void>;
-  logout: () => void;
-  isAuthModalOpen: boolean;
-  authModalMode: 'login' | 'signup';
-  openAuthModal: (mode?: 'login' | 'signup') => void;
-  closeAuthModal: () => void;
-}
+import { AuthContext } from './useAuth';
 
 /**
  * Purges all user-specific draft code, last-selected problem/course keys,
@@ -50,8 +36,6 @@ const clearUserLocalCache = () => {
     console.warn('Failed to clear local storage cache:', e);
   }
 };
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [token, setToken] = useState<string | null>(() => {
@@ -190,13 +174,3 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     </AuthContext.Provider>
   );
 };
-
-export const useAuth = (): AuthContextType => {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
-};
-
-export default AuthContext;

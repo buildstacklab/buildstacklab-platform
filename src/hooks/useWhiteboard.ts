@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import type { WhiteboardDto } from '../services/api';
 import { safeStorageSet } from '../utils/safeStorage';
 import {
@@ -9,10 +9,13 @@ import {
   EraserMode,
   SaveStatus,
   parseWhiteboardPayload,
-  doesStrokeIntersectCircle,
-  getStrokeStyle,
-  renderStrokesToContext,
-  computeStrokesBounds,
+  computeContentBounds,
+  computeZoomTransform,
+  computeAutoFrameTransform,
+  eraseStrokesAlongSegment,
+  drawWhiteboardFrame,
+  drawLiveStrokePoint,
+  drawLiveStrokeSegment,
 } from '../utils/whiteboard';
 
 interface UseWhiteboardOptions {
@@ -26,6 +29,17 @@ interface UseWhiteboardOptions {
   onSyncNightMode?: (night: boolean) => void;
   showTopIndicator?: boolean;
   layoutKey?: string;
+}
+
+function readInitialLocalPayload(storageKey: string): WhiteboardStoragePayload | null {
+  try {
+    const local = localStorage.getItem(storageKey);
+    if (!local) return null;
+    const parsed = parseWhiteboardPayload(local);
+    return parsed.strokes.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 export function useWhiteboard({
@@ -45,16 +59,19 @@ export function useWhiteboard({
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
   const cursorIndicatorRef = useRef<HTMLDivElement>(null);
 
+  const [initialLocal] = useState<WhiteboardStoragePayload | null>(() => readInitialLocalPayload(storageKey));
+
   const [activeTool, setActiveTool] = useState<WhiteboardTool>('pen');
   const [eraserMode, setEraserMode] = useState<EraserMode>('area');
   const [eraserSize, setEraserSize] = useState<number>(72);
   const [selectedColor, setSelectedColor] = useState<string>(isNightMode ? '#F8FAFC' : '#191919');
   const [strokeWidth, setStrokeWidth] = useState<number>(2);
 
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const panRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState<number>(1.0);
-  const zoomRef = useRef<number>(1.0);
+  const [pan, setPan] = useState<{ x: number; y: number }>(() => initialLocal?.pan ?? { x: 0, y: 0 });
+  const panRef = useRef<{ x: number; y: number }>(initialLocal?.pan ?? { x: 0, y: 0 });
+  const [zoom, setZoom] = useState<number>(() => (typeof initialLocal?.zoom === 'number' ? initialLocal.zoom : 1.0));
+  const zoomRef = useRef<number>(typeof initialLocal?.zoom === 'number' ? initialLocal.zoom : 1.0);
+  const [viewportHeight, setViewportHeight] = useState<number>(600);
 
   const [isPanning, setIsPanning] = useState(false);
   const isPanningRef = useRef(false);
@@ -63,8 +80,8 @@ export function useWhiteboard({
   const isSpacePressedRef = useRef(false);
   const [isSpaceActive, setIsSpaceActive] = useState(false);
 
-  const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const strokesRef = useRef<Stroke[]>([]);
+  const [strokes, setStrokes] = useState<Stroke[]>(() => initialLocal?.strokes ?? []);
+  const strokesRef = useRef<Stroke[]>(initialLocal?.strokes ?? []);
   const undoStackRef = useRef<Stroke[][]>([]);
   const redoStackRef = useRef<Stroke[][]>([]);
   const [canUndo, setCanUndo] = useState(false);
@@ -107,69 +124,23 @@ export function useWhiteboard({
     setCanRedo(false);
   }, []);
 
-  const getContentBounds = useCallback(() => {
-    let maxY = 0;
-    strokesRef.current.forEach((s) => s.points.forEach((p) => { if (p.y > maxY) maxY = p.y; }));
-    const viewportHeight = containerRef.current?.clientHeight || 600;
-    const currentScrollDepth = Math.max(0, -panRef.current.y);
-    const totalContentHeight = Math.max(viewportHeight, maxY + 600, currentScrollDepth + viewportHeight + 600);
-    return { maxY, viewportHeight, totalContentHeight };
-  }, []);
+  const getContentBounds = useCallback(
+    () => computeContentBounds(strokesRef.current, containerRef.current?.clientHeight || 600, panRef.current.y),
+    []
+  );
 
   const redrawBaseCanvas = useCallback(
     (explicitStrokes?: Stroke[]) => {
       const canvas = baseCanvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) return;
-
-      const dpr = window.devicePixelRatio || 1;
-      const night = isNightRef.current;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.scale(dpr, dpr);
-
-      const cssWidth = canvas.width / dpr;
-      const cssHeight = canvas.height / dpr;
-      const currentPan = panRef.current;
-      const currentZoom = zoomRef.current;
-
-      ctx.fillStyle = night ? '#141416' : '#FFFFFF';
-      ctx.fillRect(0, 0, cssWidth, cssHeight);
-
-      const dotGap = 24 * currentZoom;
-      const offsetX = ((currentPan.x % dotGap) + dotGap) % dotGap;
-      const offsetY = ((currentPan.y % dotGap) + dotGap) % dotGap;
-      const dotR = night ? Math.max(0.75, Math.min(1.5, currentZoom)) : Math.min(currentZoom, 1.2);
-      ctx.fillStyle = night ? '#2B2B30' : '#E2E8F0';
-
-      for (let x = offsetX - dotGap; x <= cssWidth + dotGap; x += dotGap) {
-        for (let y = offsetY - dotGap; y <= cssHeight + dotGap; y += dotGap) {
-          ctx.beginPath();
-          ctx.arc(x, y, dotR, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      if (showTopIndicator && currentPan.y >= -20 && currentPan.y <= cssHeight) {
-        ctx.save();
-        ctx.strokeStyle = night ? '#2B2B30' : '#E2E8F0';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(0, currentPan.y);
-        ctx.lineTo(cssWidth, currentPan.y);
-        ctx.stroke();
-        ctx.fillStyle = '#94A3B8';
-        ctx.font = '10px sans-serif';
-        ctx.fillText('Top of Whiteboard', 14, Math.max(12, currentPan.y - 4));
-        ctx.restore();
-      }
-
-      ctx.save();
-      ctx.translate(currentPan.x, currentPan.y);
-      ctx.scale(currentZoom, currentZoom);
-      renderStrokesToContext(ctx, explicitStrokes ?? strokesRef.current, night);
-      ctx.restore();
+      if (!canvas) return;
+      drawWhiteboardFrame(
+        canvas,
+        explicitStrokes ?? strokesRef.current,
+        panRef.current,
+        zoomRef.current,
+        isNightRef.current,
+        showTopIndicator
+      );
     },
     [showTopIndicator]
   );
@@ -183,27 +154,15 @@ export function useWhiteboard({
     (strokeList: Stroke[]) => {
       const container = containerRef.current;
       if (!container || strokeList.length === 0) return;
-      const { minX, minY, maxX, maxY } = computeStrokesBounds(strokeList);
-      const width = Math.max(100, maxX - minX);
-      const height = Math.max(100, maxY - minY);
-      const padding = 60;
-      const availW = Math.max(100, container.clientWidth - padding * 2);
-      const availH = Math.max(100, container.clientHeight - padding * 2);
-
-      if (minX >= 20 && minY >= 20 && maxX <= container.clientWidth - 20 && maxY <= container.clientHeight - 20) {
+      const transform = computeAutoFrameTransform(strokeList, container.clientWidth, container.clientHeight);
+      if (!transform) {
         redrawBaseCanvas(strokeList);
         return;
       }
-
-      const fitZoom = Math.max(0.4, Math.min(1.0, Math.min(availW / width, availH / height)));
-      const nextPan = {
-        x: (container.clientWidth - width * fitZoom) / 2 - minX * fitZoom,
-        y: Math.min(40, (container.clientHeight - height * fitZoom) / 2 - minY * fitZoom),
-      };
-      zoomRef.current = fitZoom;
-      setZoom(fitZoom);
-      panRef.current = nextPan;
-      setPan(nextPan);
+      zoomRef.current = transform.zoom;
+      setZoom(transform.zoom);
+      panRef.current = transform.pan;
+      setPan(transform.pan);
       redrawBaseCanvas(strokeList);
     },
     [redrawBaseCanvas]
@@ -218,8 +177,10 @@ export function useWhiteboard({
     const resize = () => {
       const rect = container.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
+      const cssH = Math.max(Math.floor(rect.height || container.clientHeight), 300);
       const pixelW = Math.max(Math.floor(rect.width || container.clientWidth), 300) * dpr;
-      const pixelH = Math.max(Math.floor(rect.height || container.clientHeight), 300) * dpr;
+      const pixelH = cssH * dpr;
+      setViewportHeight((prev) => (prev === cssH ? prev : cssH));
 
       let changed = false;
       if (baseCanvas.width !== pixelW || baseCanvas.height !== pixelH) {
@@ -252,18 +213,18 @@ export function useWhiteboard({
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const rect = container.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
-        const prevZoom = zoomRef.current;
-        const prevPan = panRef.current;
-        const worldX = (mouseX - prevPan.x) / prevZoom;
-        const worldY = (mouseY - prevPan.y) / prevZoom;
-        const nextZoom = Math.max(0.4, Math.min(2.5, prevZoom * (1 - e.deltaY * 0.002)));
-        const nextPan = { x: mouseX - worldX * nextZoom, y: Math.min(40, mouseY - worldY * nextZoom) };
-        zoomRef.current = nextZoom;
-        setZoom(nextZoom);
-        panRef.current = nextPan;
-        setPan(nextPan);
+        const nextZoom = Math.max(0.4, Math.min(2.5, zoomRef.current * (1 - e.deltaY * 0.002)));
+        const next = computeZoomTransform(
+          e.clientX - rect.left,
+          e.clientY - rect.top,
+          panRef.current,
+          zoomRef.current,
+          nextZoom
+        );
+        zoomRef.current = next.zoom;
+        setZoom(next.zoom);
+        panRef.current = next.pan;
+        setPan(next.pan);
       } else {
         const nextPan = { x: panRef.current.x - e.deltaX, y: Math.min(40, panRef.current.y - e.deltaY) };
         panRef.current = nextPan;
@@ -290,16 +251,6 @@ export function useWhiteboard({
 
   useEffect(() => {
     let isCancelled = false;
-    undoStackRef.current = [];
-    redoStackRef.current = [];
-    setCanUndo(false);
-    setCanRedo(false);
-    panRef.current = { x: 0, y: 0 };
-    setPan({ x: 0, y: 0 });
-    zoomRef.current = 1.0;
-    setZoom(1.0);
-    strokesRef.current = [];
-    setStrokes([]);
 
     const applyPayload = (payload: WhiteboardStoragePayload, frameIfMissingPan: boolean) => {
       strokesRef.current = payload.strokes;
@@ -324,18 +275,10 @@ export function useWhiteboard({
       }
     };
 
-    try {
-      const local = localStorage.getItem(storageKey);
-      if (local) {
-        const parsed = parseWhiteboardPayload(local);
-        if (parsed.strokes.length > 0) applyPayload(parsed, false);
-        else redrawBaseCanvas([]);
-      } else {
-        redrawBaseCanvas([]);
-      }
-    } catch {
-      redrawBaseCanvas([]);
+    if (initialLocal && typeof initialLocal.isNightMode === 'boolean') {
+      onSyncNightRef.current?.(initialLocal.isNightMode);
     }
+    redrawBaseCanvas(strokesRef.current);
 
     if (canSaveRemote && onLoadRef.current) {
       onLoadRef
@@ -356,7 +299,7 @@ export function useWhiteboard({
       isCancelled = true;
       flushPendingSave();
     };
-  }, [entityKey, storageKey, canSaveRemote, redrawBaseCanvas, autoFrameStrokes, flushPendingSave]);
+  }, [entityKey, storageKey, canSaveRemote, initialLocal, redrawBaseCanvas, autoFrameStrokes, flushPendingSave]);
 
   const persistStrokes = useCallback(
     (nextStrokes: Stroke[], nightOverride?: boolean) => {
@@ -406,54 +349,6 @@ export function useWhiteboard({
     };
   };
 
-  const drawLive = (renderFn: (ctx: CanvasRenderingContext2D) => void) => {
-    const liveCanvas = liveCanvasRef.current;
-    const ctx = liveCanvas?.getContext('2d');
-    if (!liveCanvas || !ctx) return;
-    const dpr = window.devicePixelRatio || 1;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.scale(dpr, dpr);
-    ctx.translate(panRef.current.x, panRef.current.y);
-    ctx.scale(zoomRef.current, zoomRef.current);
-    renderFn(ctx);
-    ctx.restore();
-  };
-
-  const drawLivePoint = (p: StrokePoint, stroke: Pick<Stroke, 'color' | 'width' | 'isEraser' | 'isHighlighter'>) =>
-    drawLive((ctx) => {
-      const spec = getStrokeStyle(stroke, isNightRef.current);
-      ctx.fillStyle = spec.color;
-      ctx.globalAlpha = spec.alpha;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, spec.width / 2, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-  const drawLiveSegment = (
-    p1: StrokePoint,
-    p2: StrokePoint,
-    p3: StrokePoint | null,
-    stroke: Pick<Stroke, 'color' | 'width' | 'isEraser' | 'isHighlighter'>
-  ) =>
-    drawLive((ctx) => {
-      const spec = getStrokeStyle(stroke, isNightRef.current);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = spec.color;
-      ctx.lineWidth = spec.width;
-      ctx.globalAlpha = spec.alpha;
-      ctx.beginPath();
-      if (p3) {
-        ctx.moveTo((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
-        ctx.quadraticCurveTo(p2.x, p2.y, (p2.x + p3.x) / 2, (p2.y + p3.y) / 2);
-      } else {
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-      }
-      ctx.stroke();
-    });
-
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0 && e.button !== 1 && e.pointerType === 'mouse') return;
     e.preventDefault();
@@ -476,13 +371,12 @@ export function useWhiteboard({
     if (activeTool === 'eraser' && eraserMode === 'stroke') {
       gestureStartStrokesRef.current = [...strokesRef.current];
       hasErasedInGestureRef.current = false;
-      const radius = Math.max(eraserSize / 2, 10);
-      const remaining = strokesRef.current.filter((s) => !doesStrokeIntersectCircle(s, p.x, p.y, radius));
-      if (remaining.length !== strokesRef.current.length) {
-        strokesRef.current = remaining;
-        setStrokes(remaining);
+      const { nextStrokes, changed } = eraseStrokesAlongSegment(strokesRef.current, p, p, eraserSize);
+      if (changed) {
+        strokesRef.current = nextStrokes;
+        setStrokes(nextStrokes);
         hasErasedInGestureRef.current = true;
-        redrawBaseCanvas(remaining);
+        redrawBaseCanvas(nextStrokes);
       }
       return;
     }
@@ -493,7 +387,9 @@ export function useWhiteboard({
         : { points: [p], color: selectedColor, width: strokeWidth, isHighlighter: activeTool === 'highlighter', isEraser: false };
 
     currentStrokeRef.current = newStroke;
-    drawLivePoint(p, newStroke);
+    if (liveCanvasRef.current) {
+      drawLiveStrokePoint(liveCanvasRef.current, panRef.current, zoomRef.current, p, newStroke, isNightRef.current);
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -518,26 +414,12 @@ export function useWhiteboard({
 
     if (activeTool === 'eraser' && eraserMode === 'stroke') {
       const lastP = lastPointerPosRef.current || p;
-      const dist = Math.hypot(p.x - lastP.x, p.y - lastP.y);
-      const steps = Math.max(1, Math.min(Math.ceil(dist / 10), 12));
-      const radius = Math.max(eraserSize / 2, 10);
-
-      let list = strokesRef.current;
-      let changed = false;
-      for (let step = 1; step <= steps; step++) {
-        const cx = lastP.x + (p.x - lastP.x) * (step / steps);
-        const cy = lastP.y + (p.y - lastP.y) * (step / steps);
-        const remaining = list.filter((s) => !doesStrokeIntersectCircle(s, cx, cy, radius));
-        if (remaining.length !== list.length) {
-          list = remaining;
-          changed = true;
-        }
-      }
+      const { nextStrokes, changed } = eraseStrokesAlongSegment(strokesRef.current, lastP, p, eraserSize);
       if (changed) {
         hasErasedInGestureRef.current = true;
-        strokesRef.current = list;
-        setStrokes(list);
-        redrawBaseCanvas(list);
+        strokesRef.current = nextStrokes;
+        setStrokes(nextStrokes);
+        redrawBaseCanvas(nextStrokes);
       }
       lastPointerPosRef.current = p;
       return;
@@ -550,8 +432,13 @@ export function useWhiteboard({
     if (lastP && Math.hypot(p.x - lastP.x, p.y - lastP.y) < 2.0) return;
 
     pts.push(p);
-    if (pts.length >= 3) drawLiveSegment(pts[pts.length - 3], pts[pts.length - 2], p, stroke);
-    else if (pts.length === 2) drawLiveSegment(pts[0], pts[1], null, stroke);
+    if (liveCanvasRef.current) {
+      if (pts.length >= 3) {
+        drawLiveStrokeSegment(liveCanvasRef.current, panRef.current, zoomRef.current, pts[pts.length - 3], pts[pts.length - 2], p, stroke, isNightRef.current);
+      } else if (pts.length === 2) {
+        drawLiveStrokeSegment(liveCanvasRef.current, panRef.current, zoomRef.current, pts[0], pts[1], null, stroke, isNightRef.current);
+      }
+    }
     lastPointerPosRef.current = p;
   };
 
@@ -653,16 +540,17 @@ export function useWhiteboard({
 
   const applyZoomAroundCenter = (targetZoom: number) => {
     const c = containerRef.current;
-    const cx = c ? c.clientWidth / 2 : 300;
-    const cy = c ? c.clientHeight / 2 : 200;
-    const prevZoom = zoomRef.current;
-    const worldX = (cx - panRef.current.x) / prevZoom;
-    const worldY = (cy - panRef.current.y) / prevZoom;
-    const nextPan = { x: cx - worldX * targetZoom, y: Math.min(40, cy - worldY * targetZoom) };
-    zoomRef.current = targetZoom;
-    setZoom(targetZoom);
-    panRef.current = nextPan;
-    setPan(nextPan);
+    const next = computeZoomTransform(
+      c ? c.clientWidth / 2 : 300,
+      c ? c.clientHeight / 2 : 200,
+      panRef.current,
+      zoomRef.current,
+      targetZoom
+    );
+    zoomRef.current = next.zoom;
+    setZoom(next.zoom);
+    panRef.current = next.pan;
+    setPan(next.pan);
     redrawBaseCanvas();
   };
 
@@ -747,7 +635,30 @@ export function useWhiteboard({
     };
   }, [handleUndo, handleRedo]);
 
-  const { totalContentHeight, viewportHeight } = getContentBounds();
+  const handleCanvasPointerEnter = useCallback(() => {
+    if (cursorIndicatorRef.current && activeTool === 'eraser') {
+      cursorIndicatorRef.current.style.display = 'flex';
+    }
+  }, [activeTool]);
+
+  const handleCanvasPointerLeave = useCallback(() => {
+    if (cursorIndicatorRef.current) {
+      cursorIndicatorRef.current.style.display = 'none';
+    }
+  }, []);
+
+  const maxStrokeY = useMemo(() => {
+    let maxY = 0;
+    for (const s of strokes) {
+      for (const p of s.points) {
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+    return maxY;
+  }, [strokes]);
+
+  const currentScrollDepth = Math.max(0, -pan.y);
+  const totalContentHeight = Math.max(viewportHeight, maxStrokeY + 600, currentScrollDepth + viewportHeight + 600);
   const maxScroll = Math.max(0, totalContentHeight - viewportHeight);
   const trackHeight = Math.max(50, viewportHeight - 70);
   const thumbHeight = Math.max(28, (viewportHeight / totalContentHeight) * trackHeight);
@@ -783,6 +694,8 @@ export function useWhiteboard({
     thumbTop,
     canvasCursor,
     persistStrokes,
+    handleCanvasPointerEnter,
+    handleCanvasPointerLeave,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,

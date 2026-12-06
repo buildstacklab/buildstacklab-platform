@@ -37,14 +37,16 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({
     };
   }, [problem?.id]);
 
+  const problemId = problem?.id;
+
   const handleLoadRemote = useCallback(
-    () => (problem?.id ? api.getProblemWhiteboard(problem.id) : Promise.resolve(null)),
-    [problem?.id]
+    () => (problemId ? api.getProblemWhiteboard(problemId) : Promise.resolve(null)),
+    [problemId]
   );
 
   const handleSaveRemote = useCallback(
-    (json: string) => (problem?.id ? api.saveProblemWhiteboard(problem.id, json) : Promise.resolve(null)),
-    [problem?.id]
+    (json: string) => (problemId ? api.saveProblemWhiteboard(problemId, json) : Promise.resolve(null)),
+    [problemId]
   );
 
   const entityKey = problem?.id || 'scratchpad';

@@ -379,15 +379,18 @@ class ProblemServiceApplicationTests {
         assertNotNull(userRepository);
         assertNotNull(passwordEncoder);
 
-        var userOpt = userRepository.findByEmail("pavan@learning.io");
-        assertTrue(userOpt.isPresent(), "Default seeded user 'pavan@learning.io' must exist");
+        String email = "auth101_" + System.currentTimeMillis() + "@test.io";
+        authService.signup(new com.leetcode.problem.dto.SignUpRequest("Auth Test User", email, "strongpass123"));
+
+        var userOpt = userRepository.findByEmail(email);
+        assertTrue(userOpt.isPresent(), "Signed-up user must be persisted cleanly");
 
         var user = userOpt.get();
-        assertEquals("Pavan", user.getFullName());
+        assertEquals("Auth Test User", user.getFullName());
         assertEquals(com.leetcode.problem.model.UserRole.LEARNER, user.getRole());
 
         // Verify BCrypt password hashing
-        assertTrue(passwordEncoder.matches("pavan123", user.getPasswordHash()), "BCrypt must verify 'pavan123'");
+        assertTrue(passwordEncoder.matches("strongpass123", user.getPasswordHash()), "BCrypt must verify password");
         assertFalse(passwordEncoder.matches("wrongpass", user.getPasswordHash()), "BCrypt must reject invalid password");
     }
 
@@ -396,20 +399,7 @@ class ProblemServiceApplicationTests {
         assertNotNull(authService);
         assertNotNull(jwtTokenProvider);
 
-        // 1. Test Login with seeded user pavan@learning.io
-        com.leetcode.problem.dto.LoginRequest loginReq = new com.leetcode.problem.dto.LoginRequest("pavan@learning.io", "pavan123");
-        var authResp = authService.login(loginReq);
-        assertNotNull(authResp);
-        assertNotNull(authResp.getToken());
-        assertEquals("pavan@learning.io", authResp.getUser().getEmail());
-        assertTrue(jwtTokenProvider.validateToken(authResp.getToken()));
-        assertEquals(authResp.getUser().getId(), jwtTokenProvider.extractUserId(authResp.getToken()));
-
-        // 2. Test Invalid Login
-        com.leetcode.problem.dto.LoginRequest badLogin = new com.leetcode.problem.dto.LoginRequest("pavan@learning.io", "wrongpassword");
-        assertThrows(org.springframework.security.authentication.BadCredentialsException.class, () -> authService.login(badLogin));
-
-        // 3. Test Signup with a unique user
+        // 1. Signup + Login with self-service user account
         String testEmail = "learner_" + System.currentTimeMillis() + "@test.io";
         com.leetcode.problem.dto.SignUpRequest signupReq = new com.leetcode.problem.dto.SignUpRequest("Test Learner", testEmail, "securepass123");
         var signupResp = authService.signup(signupReq);
@@ -417,12 +407,24 @@ class ProblemServiceApplicationTests {
         assertNotNull(signupResp.getToken());
         assertEquals(testEmail, signupResp.getUser().getEmail());
 
-        // 4. Test getCurrentUser with token
+        com.leetcode.problem.dto.LoginRequest loginReq = new com.leetcode.problem.dto.LoginRequest(testEmail, "securepass123");
+        var authResp = authService.login(loginReq);
+        assertNotNull(authResp);
+        assertNotNull(authResp.getToken());
+        assertEquals(testEmail, authResp.getUser().getEmail());
+        assertTrue(jwtTokenProvider.validateToken(authResp.getToken()));
+        assertEquals(authResp.getUser().getId(), jwtTokenProvider.extractUserId(authResp.getToken()));
+
+        // 2. Test Invalid Login
+        com.leetcode.problem.dto.LoginRequest badLogin = new com.leetcode.problem.dto.LoginRequest(testEmail, "wrongpassword");
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class, () -> authService.login(badLogin));
+
+        // 3. Test getCurrentUser with token
         var profile = authService.getCurrentUser(signupResp.getToken());
         assertEquals(testEmail, profile.getEmail());
         assertEquals("Test Learner", profile.getFullName());
 
-        // 5. Duplicate signup should fail
+        // 4. Duplicate signup should fail
         assertThrows(IllegalArgumentException.class, () -> authService.signup(signupReq));
     }
 }

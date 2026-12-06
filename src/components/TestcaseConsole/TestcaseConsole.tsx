@@ -49,8 +49,19 @@ export const TestcaseConsole: React.FC<TestcaseConsoleProps> = ({
   isRegeneratingTestCases = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'testcase' | 'result'>('result');
+  const [prevRunning, setPrevRunning] = useState<boolean>(isRunning);
+  const [prevHasRun, setPrevHasRun] = useState<boolean>(hasRun);
   const [liveProgress, setLiveProgress] = useState<number>(0);
   const [selectedCaseIndex, setSelectedCaseIndex] = useState<number>(0);
+
+  if (isRunning !== prevRunning) {
+    setPrevRunning(isRunning);
+    if (isRunning) setActiveTab('result');
+  }
+  if (hasRun !== prevHasRun) {
+    setPrevHasRun(hasRun);
+    if (hasRun) setActiveTab('result');
+  }
 
   const activeSampleCases = useMemo(() => {
     const samples = testCases.filter((tc) => tc.sample === true || tc.isSample === true);
@@ -104,20 +115,20 @@ export const TestcaseConsole: React.FC<TestcaseConsoleProps> = ({
     !activeSampleCases.some((c) => c.id === failedResult.testCaseId || c.input === failedResult.input)
   );
 
-  useEffect(() => {
-    if (isRunning || hasRun) setActiveTab('result');
-  }, [isRunning, hasRun]);
+  const displayedProgress = isRunning ? Math.max(12, liveProgress) : 0;
 
   useEffect(() => {
-    if (!isRunning) {
-      setLiveProgress(0);
-      return;
-    }
-    setLiveProgress(12);
+    if (!isRunning) return;
     const interval = setInterval(() => {
-      setLiveProgress((prev) => (prev >= 92 ? 92 : Math.min(92, prev + Math.floor(Math.random() * 8) + 4)));
+      setLiveProgress((prev) => {
+        const base = prev < 12 ? 12 : prev;
+        return base >= 92 ? 92 : Math.min(92, base + Math.floor(Math.random() * 8) + 4);
+      });
     }, 70);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      setLiveProgress(0);
+    };
   }, [isRunning]);
 
   const renderCaseTabs = (showResultIcons: boolean) => (
@@ -220,7 +231,7 @@ export const TestcaseConsole: React.FC<TestcaseConsoleProps> = ({
                     {executionType === 'run' ? 'Compiling and evaluating against visible sample testcases...' : 'Evaluating submission against full test suite...'}
                   </div>
                   <div style={{ height: '4px', backgroundColor: '#E3E1DE', borderRadius: '2px', overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${liveProgress}%`, backgroundColor: '#000000', borderRadius: '2px', transition: 'width 70ms linear' }} />
+                    <div style={{ height: '100%', width: `${displayedProgress}%`, backgroundColor: '#000000', borderRadius: '2px', transition: 'width 70ms linear' }} />
                   </div>
                 </div>
               </div>

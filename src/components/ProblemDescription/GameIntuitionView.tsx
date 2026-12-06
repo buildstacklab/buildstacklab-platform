@@ -23,14 +23,15 @@ function getArchetypeLabel(arch?: string): string {
 }
 
 export const GameIntuitionView: React.FC<GameIntuitionViewProps> = ({ problem }) => {
+  const rawGameIntuition = problem?.gameIntuition;
   const inlineIntuition = useMemo<GameIntuitionData | null>(() => {
-    if (!problem?.gameIntuition) return null;
+    if (!rawGameIntuition) return null;
     try {
-      return JSON.parse(problem.gameIntuition) as GameIntuitionData;
+      return JSON.parse(rawGameIntuition) as GameIntuitionData;
     } catch {
       return null;
     }
-  }, [problem?.gameIntuition]);
+  }, [rawGameIntuition]);
 
   const [fetched, setFetched] = useState<{ problemId: string; data: GameIntuitionData | null } | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);

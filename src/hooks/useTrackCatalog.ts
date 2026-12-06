@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import api, { ProblemDto, UserStatsDto } from '../services/api';
 import { TrackScope } from '../utils/courseSelection';
 import { normalizeProblemTrack } from '../utils/labTracks';
@@ -37,20 +37,30 @@ export function useTrackCatalog<T extends { id: string; title: string; category:
   externalProblems,
   onProblemsMutated,
 }: UseTrackCatalogOptions<T>) {
-  const [fetchedItems, setFetchedItems] = useState<T[]>([]);
+  const catalogKey = courseId ? `${courseId}:${track}` : '';
+  const [fetchedState, setFetchedState] = useState<{ key: string; items: T[] }>({ key: '', items: [] });
+  const [manualLoading, setManualLoading] = useState<boolean>(false);
   const { selectedId, selectId, reconcileWithItems } = useCourseScopedSelection(scope, userPrefix, courseId);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const hasExternalProblems = externalProblems !== undefined;
-  const [isLoadingState, setIsLoadingState] = useState<boolean>(() => !hasExternalProblems);
   const [internalUserStats, setInternalUserStats] = useState<UserStatsDto | null>(null);
 
+  const mapProblemRef = useRef(mapProblem);
+  const reconcileRef = useRef(reconcileWithItems);
+  useEffect(() => {
+    mapProblemRef.current = mapProblem;
+    reconcileRef.current = reconcileWithItems;
+  }, [mapProblem, reconcileWithItems]);
+
   const items = useMemo(() => {
-    if (!externalProblems) return fetchedItems;
-    return externalProblems
-      .filter((p) => normalizeProblemTrack(p.track) === track)
-      .map((p) => mapProblem(p));
-  }, [externalProblems, fetchedItems, track, mapProblem]);
+    if (externalProblems) {
+      return externalProblems
+        .filter((p) => normalizeProblemTrack(p.track) === track)
+        .map((p) => mapProblem(p));
+    }
+    return catalogKey && fetchedState.key === catalogKey ? fetchedState.items : [];
+  }, [externalProblems, fetchedState, catalogKey, track, mapProblem]);
 
   const fetchItems = useCallback(async () => {
     if (hasExternalProblems) {
@@ -58,23 +68,22 @@ export function useTrackCatalog<T extends { id: string; title: string; category:
       return;
     }
     if (!courseId) {
-      setFetchedItems([]);
+      setFetchedState({ key: '', items: [] });
       reconcileWithItems([]);
-      setIsLoadingState(false);
       return;
     }
-    setIsLoadingState(true);
+    setManualLoading(true);
     try {
       const problems = await api.getCourseTrackProblems(courseId, track);
       const mapped = (problems || []).map((p) => mapProblem(p));
-      setFetchedItems(mapped);
+      setFetchedState({ key: `${courseId}:${track}`, items: mapped });
       reconcileWithItems(mapped);
     } catch (err) {
       console.warn(`Could not load ${track} problems:`, err);
-      setFetchedItems([]);
+      setFetchedState({ key: `${courseId}:${track}`, items: [] });
       reconcileWithItems([]);
     } finally {
-      setIsLoadingState(false);
+      setManualLoading(false);
     }
   }, [hasExternalProblems, onProblemsMutated, courseId, track, mapProblem, reconcileWithItems]);
 
@@ -88,15 +97,46 @@ export function useTrackCatalog<T extends { id: string; title: string; category:
   }, []);
 
   useEffect(() => {
-    if (!hasExternalProblems) void fetchItems();
-  }, [hasExternalProblems, fetchItems]);
+    if (hasExternalProblems || !courseId) return;
+    let cancelled = false;
+    const key = `${courseId}:${track}`;
+    api
+      .getCourseTrackProblems(courseId, track)
+      .then((problems) => {
+        if (cancelled) return;
+        const mapped = (problems || []).map((p) => mapProblemRef.current(p));
+        setFetchedState({ key, items: mapped });
+        reconcileRef.current(mapped);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.warn(`Could not load ${track} problems:`, err);
+        setFetchedState({ key, items: [] });
+        reconcileRef.current([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasExternalProblems, courseId, track]);
 
   useEffect(() => {
-    if (!propUserStats) void fetchUserStats();
-  }, [propUserStats, fetchUserStats]);
+    if (propUserStats) return;
+    let cancelled = false;
+    api
+      .getUserStats()
+      .then((stats) => {
+        if (!cancelled) setInternalUserStats(stats);
+      })
+      .catch((err) => {
+        console.warn('Could not load user stats:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [propUserStats]);
 
   const effectiveSelectedId = externalSelectedItemId || selectedId;
-  const isLoading = hasExternalProblems ? false : isLoadingState;
+  const isLoading = !hasExternalProblems && Boolean(courseId) && (manualLoading || fetchedState.key !== catalogKey);
 
   const currentItem = useMemo(() => {
     if (items.length === 0) return null;
@@ -111,23 +151,20 @@ export function useTrackCatalog<T extends { id: string; title: string; category:
     return ['ALL', ...Array.from(set)];
   }, [items]);
 
-  useEffect(() => {
-    if (selectedCategory !== 'ALL' && !categories.includes(selectedCategory)) {
-      setSelectedCategory('ALL');
-    }
-  }, [categories, selectedCategory]);
+  const effectiveSelectedCategory =
+    selectedCategory !== 'ALL' && !categories.includes(selectedCategory) ? 'ALL' : selectedCategory;
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const catLower = selectedCategory.toLowerCase();
+    const catLower = effectiveSelectedCategory.toLowerCase();
     return items.filter((item) => {
-      if (selectedCategory !== 'ALL' && !item.category.toLowerCase().includes(catLower)) return false;
+      if (effectiveSelectedCategory !== 'ALL' && !item.category.toLowerCase().includes(catLower)) return false;
       if (q && !item.title.toLowerCase().includes(q) && !item.description.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [items, selectedCategory, searchQuery]);
+  }, [items, effectiveSelectedCategory, searchQuery]);
 
   const docProblemCounts = useMemo(() => buildDocProblemCountMap(items), [items]);
   const currentUserStats = propUserStats || internalUserStats;
@@ -148,7 +185,7 @@ export function useTrackCatalog<T extends { id: string; title: string; category:
     isLoading,
     searchQuery,
     setSearchQuery,
-    selectedCategory,
+    selectedCategory: effectiveSelectedCategory,
     setSelectedCategory,
     categories,
     filteredItems,

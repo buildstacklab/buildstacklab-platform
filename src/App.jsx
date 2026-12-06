@@ -1,6 +1,7 @@
 import React from 'react';
 import LeetCodeLayout from './components/LeetCodeLayout';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
+import { useAuth } from './context/useAuth';
 import AuthModal from './components/Auth/AuthModal';
 import AuthGate from './components/Auth/AuthGate';
 import { BuildStackLabLogo } from './components/Brand/BuildStackLabLogo';

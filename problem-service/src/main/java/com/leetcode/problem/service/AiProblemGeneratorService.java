@@ -2,8 +2,6 @@ package com.leetcode.problem.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.leetcode.problem.model.Difficulty;
 import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.model.TestCase;
@@ -11,19 +9,13 @@ import com.leetcode.problem.model.TrackType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -146,48 +138,38 @@ public class AiProblemGeneratorService {
     private final TestCaseService testCaseService;
     private final NodeHarnessRunner nodeHarnessRunner;
     private final FallbackProblemCatalog fallbackCatalog;
+    private final GroqChatClient groqChatClient;
     private final Map<TrackType, LabTrackPlugin> trackPlugins = new EnumMap<>(TrackType.class);
     private final Map<String, String> promptCache = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    @Value("${groq.api.key:}")
-    private String groqApiKey;
-
-    @Value("${groq.api.url:https://api.groq.com/openai/v1/chat/completions}")
-    private String groqApiUrl;
-
-    @Value("${groq.api.model:openai/gpt-oss-120b}")
-    private String groqModel;
-
-    @Value("${groq.api.backup-model:openai/gpt-oss-20b}")
-    private String groqBackupModel;
-
-    @Value("${groq.api.timeout-seconds:45}")
-    private int groqTimeoutSeconds;
-
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_2)
-            .connectTimeout(Duration.ofSeconds(15))
-            .build();
-
     public AiProblemGeneratorService(ProblemService problemService, TestCaseService testCaseService) {
-        this(problemService, testCaseService, new NodeHarnessRunner(new ObjectMapper()), List.of());
+        this(problemService, testCaseService, new NodeHarnessRunner(new ObjectMapper()), List.of(), new GroqChatClient());
     }
 
     public AiProblemGeneratorService(ProblemService problemService,
                                      TestCaseService testCaseService,
                                      NodeHarnessRunner nodeHarnessRunner) {
-        this(problemService, testCaseService, nodeHarnessRunner, List.of());
+        this(problemService, testCaseService, nodeHarnessRunner, List.of(), new GroqChatClient());
+    }
+
+    public AiProblemGeneratorService(ProblemService problemService,
+                                     TestCaseService testCaseService,
+                                     NodeHarnessRunner nodeHarnessRunner,
+                                     List<LabTrackPlugin> plugins) {
+        this(problemService, testCaseService, nodeHarnessRunner, plugins, new GroqChatClient());
     }
 
     @Autowired
     public AiProblemGeneratorService(ProblemService problemService,
                                      TestCaseService testCaseService,
                                      NodeHarnessRunner nodeHarnessRunner,
-                                     List<LabTrackPlugin> plugins) {
+                                     List<LabTrackPlugin> plugins,
+                                     GroqChatClient groqChatClient) {
         this.problemService = problemService;
         this.testCaseService = testCaseService;
         this.nodeHarnessRunner = nodeHarnessRunner;
+        this.groqChatClient = groqChatClient != null ? groqChatClient : new GroqChatClient(this.objectMapper);
         this.fallbackCatalog = new FallbackProblemCatalog(this.objectMapper, problemService, testCaseService);
         if (plugins != null) {
             for (LabTrackPlugin p : plugins) {
@@ -221,11 +203,11 @@ public class AiProblemGeneratorService {
         log.info("AI Problem Generator triggered for document: '{}' (courseId: {}, track: {}) with config: {} Easy, {} Medium, {} Hard",
                 documentTitle, courseId, trackType, safeEasy, safeMedium, safeHard);
 
-        if (groqApiKey != null && !groqApiKey.isBlank()) {
+        if (groqChatClient.isConfigured()) {
             try {
                 List<Problem> groqProblems = invokeGroqLlm(courseId, documentId, documentTitle, content, trackType, safeEasy, safeMedium, safeHard);
                 if (groqProblems != null && !groqProblems.isEmpty()) {
-                    log.info("Generated {} AI problems via Groq ({}) for '{}' on track {}", groqProblems.size(), groqModel, documentTitle, trackType);
+                    log.info("Generated {} AI problems via Groq ({}) for '{}' on track {}", groqProblems.size(), groqChatClient.primaryModel(), documentTitle, trackType);
                     return groqProblems;
                 }
             } catch (Exception e) {
@@ -270,12 +252,12 @@ public class AiProblemGeneratorService {
                                          TrackType trackType, int easyCount, int mediumCount, int hardCount) throws Exception {
         String prompt = buildPromptForTrack(trackType, documentTitle, content, 8000, easyCount, mediumCount, hardCount);
         Exception lastErr = null;
-        for (String model : activeModels()) {
+        for (String model : groqChatClient.modelChain()) {
             try {
                 log.info("Sending prompt to Groq API (model: {}) for '{}' (Track: {}, {} Easy, {} Med, {} Hard)...",
                         model, documentTitle, trackType, easyCount, mediumCount, hardCount);
                 String contentText = callGroqChatJson(model, prompt, 0.2, 8192, 75);
-                return parseAndPersistGeneratedProblems(extractJsonBlock(contentText),
+                return parseAndPersistGeneratedProblems(GroqChatClient.extractJsonObject(contentText),
                         courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount);
             } catch (Exception e) {
                 lastErr = e;
@@ -285,46 +267,12 @@ public class AiProblemGeneratorService {
         throw lastErr != null ? lastErr : new RuntimeException("No Groq models configured");
     }
 
-    private List<String> activeModels() {
-        List<String> models = new ArrayList<>(2);
-        if (groqModel != null && !groqModel.isBlank()) models.add(groqModel);
-        if (groqBackupModel != null && !groqBackupModel.isBlank() && !groqBackupModel.equals(groqModel)) {
-            models.add(groqBackupModel);
-        }
-        return models;
-    }
-
     private String callGroqChatJson(String model, String prompt, double temperature, int maxTokens, int minTimeoutSeconds) throws Exception {
-        ObjectNode reqBody = objectMapper.createObjectNode();
-        reqBody.put("model", model);
-        reqBody.put("temperature", temperature);
-        reqBody.put("max_tokens", maxTokens);
-        reqBody.putObject("response_format").put("type", "json_object");
-        reqBody.putArray("messages").addObject().put("role", "user").put("content", prompt);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(groqApiUrl))
-                .timeout(Duration.ofSeconds(Math.max(minTimeoutSeconds, groqTimeoutSeconds)))
-                .header("Authorization", "Bearer " + groqApiKey.trim())
-                .header("Content-Type", "application/json")
-                .header("User-Agent", "BuildStackLab/1.0")
-                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(reqBody), StandardCharsets.UTF_8))
-                .build();
-
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.statusCode() != 200) {
-            throw new RuntimeException("Groq API returned HTTP " + response.statusCode() + ": " + response.body());
-        }
-
-        JsonNode choices = objectMapper.readTree(response.body()).get("choices");
-        if (choices == null || !choices.isArray() || choices.isEmpty()) {
-            throw new RuntimeException("Groq API returned no choices in response");
-        }
-        String contentText = choices.get(0).path("message").path("content").asText();
-        if (contentText == null || contentText.isBlank()) {
-            throw new RuntimeException("Groq API returned empty message content");
-        }
-        return contentText;
+        return groqChatClient.complete(
+                model,
+                List.of(new GroqChatClient.ChatMessage("user", prompt)),
+                GroqChatClient.ChatOptions.ofJson(temperature, maxTokens, minTimeoutSeconds, "BuildStackLab/1.0")
+        );
     }
 
     String buildPromptForTrack(TrackType trackType, String documentTitle, String content,
@@ -454,7 +402,7 @@ public class AiProblemGeneratorService {
         if (stdout.isEmpty()) {
             throw new RuntimeException("agy returned empty stdout. stderr: " + stderrBaos.toString(StandardCharsets.UTF_8).trim());
         }
-        return parseAndPersistGeneratedProblems(extractJsonBlock(stdout),
+        return parseAndPersistGeneratedProblems(GroqChatClient.extractJsonObject(stdout),
                 courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount);
     }
 
@@ -610,13 +558,13 @@ public class AiProblemGeneratorService {
         log.info("Regenerating test cases for problem: '{}' ({}) with AI verification...", problem.getTitle(), problemId);
         String prompt = buildTestCaseRegenerationPrompt(problem);
 
-        if (groqApiKey != null && !groqApiKey.isBlank()) {
-            for (String model : activeModels()) {
+        if (groqChatClient.isConfigured()) {
+            for (String model : groqChatClient.modelChain()) {
                 try {
                     String contentText = callGroqChatJson(model, prompt, 0.1, 3500, 30);
                     boolean allowHarnessUpdate = problem.getTrack() != null && trackPlugins.containsKey(problem.getTrack());
                     LabTrackPlugin.RegeneratedSuite suite = LabTrackPlugin.parseJsonTestSuite(
-                            problem, extractJsonBlock(contentText), objectMapper, allowHarnessUpdate, nodeHarnessRunner);
+                            problem, GroqChatClient.extractJsonObject(contentText), objectMapper, allowHarnessUpdate, nodeHarnessRunner);
                     if (suite != null && !suite.testCases().isEmpty()) {
                         return applyRegeneratedSuite(problem, suite);
                     }
@@ -726,16 +674,6 @@ public class AiProblemGeneratorService {
 
     FallbackProblemCatalog getFallbackCatalog() {
         return fallbackCatalog;
-    }
-
-    private static String extractJsonBlock(String raw) {
-        if (raw == null) return "";
-        int firstBrace = raw.indexOf('{');
-        int lastBrace = raw.lastIndexOf('}');
-        if (firstBrace != -1 && lastBrace > firstBrace) {
-            return raw.substring(firstBrace, lastBrace + 1);
-        }
-        return raw.trim();
     }
 
     private static List<String> readCleanedTextList(JsonNode arrayNode) {

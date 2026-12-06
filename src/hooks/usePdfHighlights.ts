@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
 export interface PdfHighlightItem {
   id: string;
@@ -9,17 +9,36 @@ export interface PdfHighlightItem {
 }
 
 const HIGHLIGHTS_EVENT = 'pdf-highlights-updated';
+const EMPTY_HIGHLIGHTS: PdfHighlightItem[] = [];
+const snapshotCache = new Map<string, { raw: string | null; items: PdfHighlightItem[] }>();
 
-function readStoredHighlights(documentId?: string): PdfHighlightItem[] {
-  if (!documentId || typeof window === 'undefined') return [];
+function readRawHighlights(documentId?: string): string | null {
+  if (!documentId || typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(`pdf_highlights_${documentId}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return localStorage.getItem(`pdf_highlights_${documentId}`);
   } catch {
-    return [];
+    return null;
   }
+}
+
+function getHighlightsSnapshot(documentId?: string): PdfHighlightItem[] {
+  if (!documentId || typeof window === 'undefined') return EMPTY_HIGHLIGHTS;
+  const raw = readRawHighlights(documentId);
+  const cached = snapshotCache.get(documentId);
+  if (cached && cached.raw === raw) {
+    return cached.items;
+  }
+  let items: PdfHighlightItem[] = EMPTY_HIGHLIGHTS;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      items = Array.isArray(parsed) ? parsed : EMPTY_HIGHLIGHTS;
+    } catch {
+      items = EMPTY_HIGHLIGHTS;
+    }
+  }
+  snapshotCache.set(documentId, { raw, items });
+  return items;
 }
 
 export function appendPdfHighlight(documentId: string | undefined, text: string, page = 1): PdfHighlightItem[] | null {
@@ -27,7 +46,7 @@ export function appendPdfHighlight(documentId: string | undefined, text: string,
   const trimmed = text.trim();
   if (!trimmed) return null;
   try {
-    const existing = readStoredHighlights(documentId);
+    const existing = getHighlightsSnapshot(documentId);
     const nextItem: PdfHighlightItem = {
       id: `hl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       text: trimmed,
@@ -45,35 +64,33 @@ export function appendPdfHighlight(documentId: string | undefined, text: string,
 }
 
 /**
- * Synchronizes PDF highlights for a document via localStorage + custom window events
- * without echoing event writes back into storage effects.
+ * Synchronizes PDF highlights for a document via localStorage + custom window events.
  */
 export function usePdfHighlights(documentId?: string) {
-  const [highlights, setHighlights] = useState<PdfHighlightItem[]>(() => readStoredHighlights(documentId));
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!documentId || typeof window === 'undefined') return () => {};
+      const handleSync = (evt: Event) => {
+        const detail = (evt as CustomEvent<{ documentId?: string }>).detail;
+        if (detail?.documentId && detail.documentId !== documentId) return;
+        onStoreChange();
+      };
+      window.addEventListener(HIGHLIGHTS_EVENT, handleSync);
+      window.addEventListener('storage', handleSync);
+      return () => {
+        window.removeEventListener(HIGHLIGHTS_EVENT, handleSync);
+        window.removeEventListener('storage', handleSync);
+      };
+    },
+    [documentId]
+  );
 
-  useEffect(() => {
-    setHighlights(readStoredHighlights(documentId));
-  }, [documentId]);
-
-  useEffect(() => {
-    if (!documentId || typeof window === 'undefined') return;
-    const handleSync = (evt: Event) => {
-      const detail = (evt as CustomEvent<{ documentId?: string }>).detail;
-      if (detail?.documentId && detail.documentId !== documentId) return;
-      setHighlights(readStoredHighlights(documentId));
-    };
-    window.addEventListener(HIGHLIGHTS_EVENT, handleSync);
-    window.addEventListener('storage', handleSync);
-    return () => {
-      window.removeEventListener(HIGHLIGHTS_EVENT, handleSync);
-      window.removeEventListener('storage', handleSync);
-    };
-  }, [documentId]);
+  const getSnapshot = useCallback(() => getHighlightsSnapshot(documentId), [documentId]);
+  const highlights = useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_HIGHLIGHTS);
 
   const addHighlight = useCallback(
     (text: string, page = 1) => {
-      const updated = appendPdfHighlight(documentId, text, page);
-      if (updated) setHighlights(updated);
+      appendPdfHighlight(documentId, text, page);
     },
     [documentId]
   );

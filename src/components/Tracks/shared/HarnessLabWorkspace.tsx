@@ -10,7 +10,7 @@ import TrackWorkspaceShell from './TrackWorkspaceShell';
 import OpenApiContractExplorer from '../sdk/OpenApiContractExplorer';
 import api, { type ProblemDto } from '../../../services/api';
 import type { HostedTrackWorkspaceProps } from '../../../utils/labTracks';
-import { useAuth } from '../../../context/AuthContext';
+import { useAuth } from '../../../context/useAuth';
 import { useProblemTags } from '../../../hooks/useProblemTags';
 import { useTrackCatalog } from '../../../hooks/useTrackCatalog';
 import { useTrackDocuments } from '../../../hooks/useTrackDocuments';

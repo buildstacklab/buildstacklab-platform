@@ -1,0 +1,217 @@
+{
+  "course" : {
+    "id" : "course_sdk_engineering",
+    "title" : "TypeScript SDK Engineering (BuildStackLab)",
+    "description" : "Design, build, test, and structure production TypeScript SDKs directly against BuildStackLab backend API contracts.",
+    "platform" : "BuildStackLab"
+  },
+  "document" : {
+    "id" : "doc_sdk_buildstacklab_curriculum",
+    "courseId" : "course_sdk_engineering",
+    "title" : "BuildStackLab_TypeScript_SDK_Architecture_Guide.pdf",
+    "filename" : "BuildStackLab_TypeScript_SDK_Architecture_Guide.pdf",
+    "track" : "SDK",
+    "status" : "READY",
+    "fileSize" : 248600,
+    "problemIds" : [ "sdk_1", "sdk_2", "sdk_3", "sdk_4", "sdk_5", "sdk_6" ]
+  },
+  "labs" : [ {
+    "id" : "sdk_1",
+    "title" : "URL Builder & Transport Request Core",
+    "slug" : "sdk-url-builder-transport-core",
+    "difficulty" : "EASY",
+    "category" : "Transport Layer",
+    "description" : "Build the foundational `BuildStackTransport` class that turns relative endpoint paths and query parameters into clean HTTP `fetch` requests against the BuildStackLab backend.\n\n### Learning Objective\nEvery clean SDK starts with a single shared transport layer (`request()`) so downstream resource modules never duplicate `baseUrl` concatenation, query encoding, JSON headers, or `204 No Content` handling.\n\n### Requirements\n1. Implement `buildUrl(path: string, query?: Record<string, string | number | boolean | null | undefined>): string`:\n   - Normalize trailing slashes on `baseUrl` and leading slashes on `path` so joining produces exactly one `/`.\n   - Serialize defined (`!= null`, i.e. neither `null` nor `undefined`) query parameters via `URLSearchParams`.\n2. Implement `async request<T>(method: string, path: string, options?: { query?: Record<string, string | number | boolean | undefined>; body?: unknown }): Promise<T>`:\n   - Attach `'Content-Type': 'application/json'` and `JSON.stringify(options.body)` when `options.body !== undefined`.\n   - Throw an `Error` if `!res.ok`.\n   - Return `undefined as T` for `204` / empty responses, otherwise return parsed JSON (`await res.json()`).\n",
+    "constraints" : [ "Normalize duplicate slashes between baseUrl and path", "Omit undefined query values cleanly", "Handle HTTP 204 No Content without calling res.json()" ],
+    "invariants" : [ "GET /api/problems?track=SDK&difficulty=EASY", "POST /api/courses with Content-Type: application/json", "DELETE /api/courses/{id} returning 204 No Content" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "TypeScript" : "export interface TransportConfig {\n    baseUrl: string;\n}\n\nexport interface RequestOptions {\n    query?: Record<string, string | number | boolean | null | undefined>;\n    body?: unknown;\n}\n\nexport class BuildStackTransport {\n    private readonly baseUrl: string;\n\n    constructor(config: TransportConfig) {\n        this.baseUrl = config.baseUrl;\n    }\n\n    buildUrl(path: string, query?: Record<string, string | number | boolean | null | undefined>): string {\n        // TODO: Normalize slashes and serialize non-null/defined query parameters\n        return this.baseUrl + path;\n    }\n\n    async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {\n        // TODO: Call fetch with JSON headers/body and handle 204/errors\n        void method;\n        void options;\n        return undefined as T;\n    }\n}",
+      "JavaScript" : "export class BuildStackTransport {\n    constructor(config) {\n        this.baseUrl = config.baseUrl;\n    }\n\n    buildUrl(path, query) {\n        // TODO: Normalize slashes and serialize non-null/defined query parameters\n        return this.baseUrl + path;\n    }\n\n    async request(method, path, options = {}) {\n        // TODO: Call fetch with JSON headers/body and handle 204/errors\n        return undefined;\n    }\n}"
+    },
+    "testCases" : [ {
+      "id" : "tc_sdk_1_1",
+      "input" : "{\"method\":\"request\",\"args\":[\"GET\",\"/api/problems\",{\"query\":{\"track\":\"SDK\",\"difficulty\":\"EASY\",\"tag\":null}}],\"baseUrl\":\"https://api.buildstacklab.dev///\",\"mockResponse\":{\"status\":200,\"body\":[{\"id\":\"p1\"}]},\"expect\":{\"method\":\"GET\",\"urlEquals\":\"https://api.buildstacklab.dev/api/problems?track=SDK&difficulty=EASY\",\"result\":[{\"id\":\"p1\"}]}}",
+      "expectedOutput" : "[{\"id\":\"p1\"}]",
+      "sample" : true,
+      "explanation" : "Joins baseUrl/path cleanly, encodes query params, omits null/undefined values"
+    }, {
+      "id" : "tc_sdk_1_2",
+      "input" : "{\"method\":\"request\",\"args\":[\"POST\",\"api/courses\",{\"body\":{\"title\":\"SDK Track\"}}],\"baseUrl\":\"https://api.buildstacklab.dev\",\"mockResponse\":{\"status\":201,\"body\":{\"id\":\"c1\",\"title\":\"SDK Track\"}},\"expect\":{\"method\":\"POST\",\"urlContains\":\"/api/courses\",\"header\":{\"Content-Type\":\"application/json\"},\"bodyContains\":\"SDK Track\",\"result\":{\"id\":\"c1\",\"title\":\"SDK Track\"}}}",
+      "expectedOutput" : "{\"id\":\"c1\",\"title\":\"SDK Track\"}",
+      "sample" : true,
+      "explanation" : "Serializes JSON body and sets Content-Type header"
+    }, {
+      "id" : "tc_sdk_1_3",
+      "input" : "{\"method\":\"request\",\"args\":[\"DELETE\",\"/api/courses/c1\"],\"baseUrl\":\"https://api.buildstacklab.dev\",\"mockResponse\":{\"status\":204},\"expect\":{\"method\":\"DELETE\",\"urlContains\":\"/api/courses/c1\"}}",
+      "expectedOutput" : "null",
+      "sample" : false,
+      "explanation" : "Handles HTTP 204 No Content without throwing JSON parse error"
+    } ]
+  }, {
+    "id" : "sdk_2",
+    "title" : "Bearer Auth Middleware & Session Interceptor",
+    "slug" : "sdk-bearer-auth-session-interceptor",
+    "difficulty" : "EASY",
+    "category" : "Authentication",
+    "description" : "Implement `AuthenticatedSdkClient` to manage JWT Bearer injection and `401 Unauthorized` session callbacks cleanly across BuildStackLab routes.\n\n### BuildStackLab Contract\n- Protected routes (e.g. `GET /api/auth/me`, `PUT /api/problems/{id}/draft`) expect `Authorization: Bearer <token>`.\n- Public routes (`POST /api/auth/login`, `POST /api/auth/signup`) must **not** leak stale session tokens when `skipAuth: true` is passed.\n\n### Requirements\n1. Accept `{ baseUrl: string; getToken?: () => string | null; onUnauthorized?: () => void }`.\n2. Implement `async fetchJson<T>(path: string, init?: { method?: string; skipAuth?: boolean; body?: unknown }): Promise<T>`:\n   - Only read `getToken()` and attach `Authorization: Bearer <token>` when `!init?.skipAuth` and the token is non-empty.\n   - If `res.status === 401`, invoke `onUnauthorized?.()` and throw an `Error` with `status = 401`.\n   - Throw an `Error` with `status = res.status` for any other `!res.ok` response, otherwise return `await res.json()`.\n",
+    "constraints" : [ "Keep auth token lookup injectable (works in browser and Node.js)", "Never attach Authorization when skipAuth is true", "Invoke onUnauthorized callback before throwing 401 error" ],
+    "invariants" : [ "GET /api/auth/me includes Authorization: Bearer <token>", "POST /api/auth/login with skipAuth omits Authorization header", "401 response attaches status=401 on thrown error" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "TypeScript" : "export interface AuthClientConfig {\n    baseUrl: string;\n    getToken?: () => string | null;\n    onUnauthorized?: () => void;\n}\n\nexport interface AuthRequestInit {\n    method?: string;\n    skipAuth?: boolean;\n    body?: unknown;\n}\n\nexport class AuthenticatedSdkClient {\n    private readonly baseUrl: string;\n    private readonly getToken?: () => string | null;\n    private readonly onUnauthorized?: () => void;\n\n    constructor(config: AuthClientConfig) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n        this.getToken = config.getToken;\n        this.onUnauthorized = config.onUnauthorized;\n    }\n\n    async fetchJson<T>(path: string, init: AuthRequestInit = {}): Promise<T> {\n        // TODO: Attach Bearer token unless skipAuth, handle 401 hook, parse JSON\n        void path;\n        void init;\n        return undefined as T;\n    }\n}",
+      "JavaScript" : "export class AuthenticatedSdkClient {\n    constructor(config) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n        this.getToken = config.getToken;\n        this.onUnauthorized = config.onUnauthorized;\n    }\n\n    async fetchJson(path, init = {}) {\n        // TODO: Attach Bearer token unless skipAuth, handle 401 hook, parse JSON\n        return undefined;\n    }\n}"
+    },
+    "testCases" : [ {
+      "id" : "tc_sdk_2_1",
+      "input" : "{\"method\":\"fetchJson\",\"args\":[\"/api/auth/me\"],\"token\":\"jwt_user_1\",\"mockResponse\":{\"status\":200,\"body\":{\"id\":\"usr_1\",\"email\":\"dev@buildstacklab.dev\"}},\"expect\":{\"method\":\"GET\",\"urlContains\":\"/api/auth/me\",\"header\":{\"Authorization\":\"Bearer jwt_user_1\"},\"result\":{\"id\":\"usr_1\",\"email\":\"dev@buildstacklab.dev\"}}}",
+      "expectedOutput" : "{\"id\":\"usr_1\",\"email\":\"dev@buildstacklab.dev\"}",
+      "sample" : true,
+      "explanation" : "Attaches Authorization: Bearer <token> from getToken()"
+    }, {
+      "id" : "tc_sdk_2_2",
+      "input" : "{\"method\":\"fetchJson\",\"args\":[\"/api/auth/login\",{\"method\":\"POST\",\"skipAuth\":true,\"body\":{\"email\":\"a@b.c\"}}],\"token\":\"stale_token\",\"mockResponse\":{\"status\":200,\"body\":{\"token\":\"fresh\"}},\"expect\":{\"method\":\"POST\",\"urlContains\":\"/api/auth/login\",\"noHeader\":\"Authorization\",\"result\":{\"token\":\"fresh\"}}}",
+      "expectedOutput" : "{\"token\":\"fresh\"}",
+      "sample" : true,
+      "explanation" : "Omits Authorization header when skipAuth is true"
+    }, {
+      "id" : "tc_sdk_2_3",
+      "input" : "{\"method\":\"fetchJson\",\"args\":[\"/api/courses\"],\"token\":\"expired_jwt\",\"mockResponse\":{\"status\":401,\"body\":{\"message\":\"Token expired\"}},\"expect\":{\"throws\":true,\"errorStatus\":401}}",
+      "expectedOutput" : "Error(401)",
+      "sample" : false,
+      "explanation" : "Surfaces status 401 error on expired JWT"
+    } ]
+  }, {
+    "id" : "sdk_3",
+    "title" : "Structured ApiError & Exponential Retry Backoff",
+    "slug" : "sdk-structured-apierror-retry-backoff",
+    "difficulty" : "MEDIUM",
+    "category" : "Resilience & Errors",
+    "description" : "Production SDKs convert raw HTTP/text errors into typed exceptions and retry only transient failures.\n\n### Requirements\n1. Define `export class ApiError extends Error` carrying `status: number` (and `this.name = 'ApiError'`).\n2. Implement `ResilientSdkClient` with `async execute<T>(path: string, options?: { method?: string; idempotencyKey?: string; maxRetries?: number }): Promise<T>`:\n   - Forward `Idempotency-Key` header if provided across every retry attempt.\n   - Retry on network exceptions (`fetch` throwing) and transient statuses (`429` or `>= 500`) up to `maxRetries` times (default `2`).\n   - **Do not retry** non-transient client errors (`400`, `401`, `403`, `404`, `422`): immediately parse `{ message, error }` from JSON (falling back to HTTP status text) and throw `ApiError(res.status, msg)`.\n",
+    "constraints" : [ "Retry only network errors, HTTP 429, and HTTP 5xx", "Fail fast (1 attempt) on 4xx client errors except 429", "Preserve Idempotency-Key header across retries" ],
+    "invariants" : [ "Transient 503 -> 200 succeeds on second attempt", "Network error recovers and sends Idempotency-Key", "400 Bad Request fails in 1 call with parsed server message" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "TypeScript" : "export class ApiError extends Error {\n    readonly status: number;\n\n    constructor(status: number, message: string) {\n        super(message);\n        this.name = 'ApiError';\n        this.status = status;\n    }\n}\n\nexport interface ResilientOptions {\n    method?: string;\n    idempotencyKey?: string;\n    maxRetries?: number;\n}\n\nexport class ResilientSdkClient {\n    private readonly baseUrl: string;\n\n    constructor(config: { baseUrl: string }) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n    }\n\n    async execute<T>(path: string, options: ResilientOptions = {}): Promise<T> {\n        // TODO: Implement retry loop for 429/5xx/network errors and structured ApiError parsing\n        void path;\n        void options;\n        return undefined as T;\n    }\n}",
+      "JavaScript" : "export class ApiError extends Error {\n    constructor(status, message) {\n        super(message);\n        this.name = 'ApiError';\n        this.status = status;\n    }\n}\n\nexport class ResilientSdkClient {\n    constructor(config) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n    }\n\n    async execute(path, options = {}) {\n        // TODO: Implement retry loop for 429/5xx/network errors and structured ApiError parsing\n        return undefined;\n    }\n}"
+    },
+    "testCases" : [ {
+      "id" : "tc_sdk_3_1",
+      "input" : "{\"method\":\"execute\",\"args\":[\"/api/courses\",{\"maxRetries\":2}],\"mockResponses\":[{\"status\":503,\"body\":{\"message\":\"Service unavailable\"}},{\"status\":200,\"body\":[{\"id\":\"c1\"}]}],\"expect\":{\"minCalls\":2,\"result\":[{\"id\":\"c1\"}]}}",
+      "expectedOutput" : "[{\"id\":\"c1\"}]",
+      "sample" : true,
+      "explanation" : "Retries HTTP 503 transient failure and succeeds on 200"
+    }, {
+      "id" : "tc_sdk_3_2",
+      "input" : "{\"method\":\"execute\",\"args\":[\"/api/submissions\",{\"method\":\"POST\",\"idempotencyKey\":\"idem_xyz\",\"maxRetries\":2}],\"mockResponses\":[{\"throwError\":\"ECONNRESET\"},{\"status\":200,\"body\":{\"submissionId\":\"sub_1\"}}],\"expect\":{\"minCalls\":2,\"header\":{\"Idempotency-Key\":\"idem_xyz\"},\"result\":{\"submissionId\":\"sub_1\"}}}",
+      "expectedOutput" : "{\"submissionId\":\"sub_1\"}",
+      "sample" : true,
+      "explanation" : "Recovers from network error while preserving Idempotency-Key header"
+    }, {
+      "id" : "tc_sdk_3_3",
+      "input" : "{\"method\":\"execute\",\"args\":[\"/api/problems\",{\"method\":\"POST\",\"maxRetries\":3}],\"mockResponses\":[{\"status\":400,\"body\":{\"message\":\"Problem title cannot be empty\"}}],\"expect\":{\"throws\":true,\"errorStatus\":400,\"errorMessageContains\":\"Problem title cannot be empty\",\"callCount\":1}}",
+      "expectedOutput" : "ApiError(400)",
+      "sample" : false,
+      "explanation" : "Does not retry 400 Bad Request and surfaces backend message"
+    } ]
+  }, {
+    "id" : "sdk_4",
+    "title" : "Multipart Document Upload & Resource Wrapper",
+    "slug" : "sdk-multipart-upload-resource-wrapper",
+    "difficulty" : "MEDIUM",
+    "category" : "Resource Modules",
+    "description" : "Wrap BuildStackLab's course document & problem endpoints (`CourseController`) inside a clean `CourseSdkModule`.\n\n### Endpoints Wrapped\n- `GET /api/courses/{courseId}/problems?track={track}`\n- `POST /api/courses/{courseId}/documents` (`multipart/form-data` fields: `file`, `title`, `track`, `easyCount`, `mediumCount`, `hardCount`)\n\n### Requirements\n1. `listProblems(courseId: string, track?: string)`:\n   - URL-encode `courseId` via `encodeURIComponent(courseId)`.\n   - Append `?track=<encoded>` when `track` is supplied.\n2. `uploadDocument(courseId: string, opts: { fileName: string; content: string; title?: string; track?: string; easyCount?: number; mediumCount?: number; hardCount?: number })`:\n   - Construct a Web `FormData` payload appending `new Blob([opts.content], { type: 'application/pdf' })` as `'file'` (with `opts.fileName`) plus optional metadata fields (`title`, `track`, `easyCount`, `mediumCount`, `hardCount`).\n   - **Do NOT set `Content-Type` manually** so the runtime sets the multipart boundary header automatically.\n   - Throw an error with `.status = res.status` on non-2xx responses (e.g. `413 Payload Too Large`).\n",
+    "constraints" : [ "Path parameters MUST use encodeURIComponent", "Multipart uploads must omit explicit Content-Type header", "Return parsed JSON on success and status-annotated error on failure" ],
+    "invariants" : [ "listProblems encodes slash/space characters in courseId", "uploadDocument sends FormData with fileName and track=SDK", "HTTP 413 rejects cleanly with error status 413" ],
+    "testHarnessCode" : null,
+    "starterTemplates" : {
+      "TypeScript" : "export interface DocumentUploadInput {\n    fileName: string;\n    content: string;\n    title?: string;\n    track?: string;\n    easyCount?: number;\n    mediumCount?: number;\n    hardCount?: number;\n}\n\nexport class CourseSdkModule {\n    private readonly baseUrl: string;\n\n    constructor(config: { baseUrl: string }) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n    }\n\n    async listProblems(courseId: string, track?: string): Promise<unknown[]> {\n        // TODO: Encode courseId, append optional track query, return JSON array\n        void courseId;\n        void track;\n        return [];\n    }\n\n    async uploadDocument(courseId: string, opts: DocumentUploadInput): Promise<unknown> {\n        // TODO: Build FormData and POST to /api/courses/{courseId}/documents without manual Content-Type\n        void courseId;\n        void opts;\n        return null;\n    }\n}",
+      "JavaScript" : "export class CourseSdkModule {\n    constructor(config) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n    }\n\n    async listProblems(courseId, track) {\n        // TODO: Encode courseId, append optional track query, return JSON array\n        return [];\n    }\n\n    async uploadDocument(courseId, opts) {\n        // TODO: Build FormData and POST to /api/courses/{courseId}/documents without manual Content-Type\n        return null;\n    }\n}"
+    },
+    "testCases" : [ {
+      "id" : "tc_sdk_4_1",
+      "input" : "{\"method\":\"listProblems\",\"args\":[\"course sdk/1\",\"SDK\"],\"mockResponse\":{\"status\":200,\"body\":[{\"id\":\"sdk_1\"}]},\"expect\":{\"method\":\"GET\",\"urlContains\":\"/api/courses/course%20sdk%2F1/problems\",\"query\":{\"track\":\"SDK\"},\"result\":[{\"id\":\"sdk_1\"}]}}",
+      "expectedOutput" : "[{\"id\":\"sdk_1\"}]",
+      "sample" : true,
+      "explanation" : "URL-encodes courseId path parameter and forwards ?track=SDK"
+    }, {
+      "id" : "tc_sdk_4_2",
+      "input" : "{\"method\":\"uploadDocument\",\"args\":[\"c_1\",{\"fileName\":\"openapi_guide.pdf\",\"content\":\"OpenAPI 3.0 Spec\",\"title\":\"OpenAPI Guide\",\"track\":\"SDK\",\"easyCount\":2,\"mediumCount\":1}],\"mockResponse\":{\"status\":201,\"body\":{\"id\":\"doc_9\",\"status\":\"READY\"}},\"expect\":{\"method\":\"POST\",\"urlContains\":\"/api/courses/c_1/documents\",\"noHeader\":\"Content-Type\",\"bodyContains\":\"openapi_guide.pdf\",\"result\":{\"id\":\"doc_9\",\"status\":\"READY\"}}}",
+      "expectedOutput" : "{\"id\":\"doc_9\",\"status\":\"READY\"}",
+      "sample" : true,
+      "explanation" : "Uploads FormData multipart payload without overriding Content-Type"
+    }, {
+      "id" : "tc_sdk_4_3",
+      "input" : "{\"method\":\"uploadDocument\",\"args\":[\"c_1\",{\"fileName\":\"huge.pdf\",\"content\":\"x\"}],\"mockResponse\":{\"status\":413,\"body\":{\"message\":\"Payload too large\"}},\"expect\":{\"throws\":true,\"errorStatus\":413}}",
+      "expectedOutput" : "Error(413)",
+      "sample" : false,
+      "explanation" : "Propagates 413 Payload Too Large as status-tagged error"
+    } ]
+  }, {
+    "id" : "sdk_5",
+    "title" : "Typed Resource Client & Code Execution Facade",
+    "slug" : "sdk-typed-resource-client-facade",
+    "difficulty" : "HARD",
+    "category" : "SDK Architecture",
+    "description" : "Compose a clean, ergonomic top-level `BuildStackLabClient` SDK exposing modular namespaces (`client.problems` and `client.submissions`) backed by a **single** shared transport method.\n\n### Requirements\n1. Validate that `config.baseUrl` is a non-empty string in `constructor` (throw an `Error` if missing).\n2. Expose `readonly problems` with:\n   - `run(problemId: string, language: string, code: string)` → `POST /api/problems/{encodeURIComponent(problemId)}/run`\n   - `saveDraft(problemId: string, language: string, code: string)` → `PUT /api/problems/{encodeURIComponent(problemId)}/draft`\n3. Expose `readonly submissions` with:\n   - `submit(problemId: string, language: string, code: string)` → `POST /api/submissions` with `{ problemId, language, code }`\n4. Inject `Authorization: Bearer <token>` on every call when `getToken?.()` returns a token, and throw status-tagged errors on non-2xx responses.\n",
+    "constraints" : [ "Single shared transport function (no duplicated fetch logic per resource)", "Validate required client configuration on construction", "Consistent URL encoding and Bearer header propagation" ],
+    "invariants" : [ "client.problems.run hits POST /api/problems/{id}/run", "client.problems.saveDraft hits PUT /api/problems/{id}/draft", "client.submissions.submit rejects with status=422 on invalid payload" ],
+    "testHarnessCode" : "export async function runSdkTestCase(userMod, tc, httpState) {\n    const Client = userMod.BuildStackLabClient || userMod.default;\n    if (typeof Client !== 'function') {\n        return { passed: false, actual: 'Missing exported class BuildStackLabClient' };\n    }\n    const client = new Client({ baseUrl: 'https://api.buildstacklab.dev/', getToken: () => 'jwt_sdk_5' });\n    if (tc.id === 'tc_sdk_5_1') {\n        httpState.queue.push({ status: 200, body: { status: 'ACCEPTED', passedTestCases: 3 } });\n        const res = await client.problems.run('prob/1', 'TypeScript', 'class A {}');\n        const req = httpState.requests[0];\n        const ok = req && req.method === 'POST'\n            && req.url.endsWith('/api/problems/prob%2F1/run')\n            && req.headers['authorization'] === 'Bearer jwt_sdk_5'\n            && req.body.includes('\"language\":\"TypeScript\"')\n            && res?.status === 'ACCEPTED';\n        return { passed: Boolean(ok), actual: JSON.stringify({ req: req?.method + ' ' + req?.url, res }) };\n    }\n    if (tc.id === 'tc_sdk_5_2') {\n        httpState.queue.push({ status: 200, body: { problemId: 'prob_1', language: 'TypeScript', code: 'v1' } });\n        const res = await client.problems.saveDraft('prob_1', 'TypeScript', 'v1');\n        const req = httpState.requests[0];\n        const ok = req && req.method === 'PUT'\n            && req.url.endsWith('/api/problems/prob_1/draft')\n            && req.body.includes('\"code\":\"v1\"')\n            && res?.problemId === 'prob_1';\n        return { passed: Boolean(ok), actual: JSON.stringify({ req: req?.method + ' ' + req?.url, res }) };\n    }\n    if (tc.id === 'tc_sdk_5_3') {\n        httpState.queue.push({ status: 422, body: { message: 'Validation failed' } });\n        try {\n            await client.submissions.submit('prob_1', 'TypeScript', '');\n            return { passed: false, actual: 'Expected 422 error to be thrown' };\n        } catch (err) {\n            const req = httpState.requests[0];\n            const ok = req?.method === 'POST' && req?.url.endsWith('/api/submissions') && err?.status === 422;\n            return { passed: Boolean(ok), actual: `status=${err?.status}, url=${req?.url}` };\n        }\n    }\n    return { passed: false, actual: 'Unknown test id' };\n}\n",
+    "starterTemplates" : {
+      "TypeScript" : "export interface SdkConfig {\n    baseUrl: string;\n    getToken?: () => string | null;\n}\n\nexport class BuildStackLabClient {\n    private readonly baseUrl: string;\n    private readonly getToken?: () => string | null;\n\n    readonly problems: {\n        run: (problemId: string, language: string, code: string) => Promise<unknown>;\n        saveDraft: (problemId: string, language: string, code: string) => Promise<unknown>;\n    };\n\n    readonly submissions: {\n        submit: (problemId: string, language: string, code: string) => Promise<unknown>;\n    };\n\n    constructor(config: SdkConfig) {\n        // TODO: Validate config.baseUrl and initialize resource namespaces over one shared request() helper\n        this.baseUrl = (config?.baseUrl || '').replace(/\\/+$/, '');\n        this.getToken = config?.getToken;\n        this.problems = {\n            run: async () => undefined,\n            saveDraft: async () => undefined,\n        };\n        this.submissions = {\n            submit: async () => undefined,\n        };\n    }\n\n    private async request<T>(method: string, path: string, body?: unknown): Promise<T> {\n        // TODO: Implement shared transport with Bearer auth and status error handling\n        void method;\n        void path;\n        void body;\n        return undefined as T;\n    }\n}",
+      "JavaScript" : "export class BuildStackLabClient {\n    constructor(config) {\n        // TODO: Validate config.baseUrl and initialize resource namespaces over one shared request() helper\n        this.baseUrl = (config?.baseUrl || '').replace(/\\/+$/, '');\n        this.getToken = config?.getToken;\n        this.problems = {\n            run: async () => undefined,\n            saveDraft: async () => undefined,\n        };\n        this.submissions = {\n            submit: async () => undefined,\n        };\n    }\n\n    async request(method, path, body) {\n        // TODO: Implement shared transport with Bearer auth and status error handling\n        return undefined;\n    }\n}"
+    },
+    "testCases" : [ {
+      "id" : "tc_sdk_5_1",
+      "input" : "problems.run('prob/1', 'TypeScript', 'class A {}')",
+      "expectedOutput" : "POST /api/problems/prob%2F1/run -> ACCEPTED",
+      "sample" : true,
+      "explanation" : "Executes run endpoint with URL encoding, Bearer auth, and JSON body"
+    }, {
+      "id" : "tc_sdk_5_2",
+      "input" : "problems.saveDraft('prob_1', 'TypeScript', 'v1')",
+      "expectedOutput" : "PUT /api/problems/prob_1/draft",
+      "sample" : true,
+      "explanation" : "Persists problem draft cleanly through problems resource namespace"
+    }, {
+      "id" : "tc_sdk_5_3",
+      "input" : "submissions.submit('prob_1', 'TypeScript', '') -> 422",
+      "expectedOutput" : "status=422",
+      "sample" : false,
+      "explanation" : "Routes submit through submissions namespace and propagates HTTP 422 error"
+    } ]
+  }, {
+    "id" : "sdk_6",
+    "title" : "Cursor Pagination & In-Flight Request Deduplication",
+    "slug" : "sdk-cursor-pagination-inflight-deduplication",
+    "difficulty" : "HARD",
+    "category" : "Performance & Streaming",
+    "description" : "Optimize high-throughput SDK clients with cursor pagination and O(1) in-flight `GET` request coalescing.\n\n### Requirements\n1. `async collectAllPages<T>(path: string): Promise<T[]>`:\n   - Fetch `${baseUrl}${path}`, appending `?cursor=${encodeURIComponent(cursor)}` on subsequent requests while `page.nextCursor` is truthy.\n   - Accumulate and return flattened `items` in order in `O(N)` time.\n2. `async getWithDedupe<T>(path: string): Promise<T>`:\n   - If a `GET` request for `path` is already in-flight, return the existing `Promise` so `Promise.all` bursts trigger **only 1 HTTP request**.\n   - Always clean up the in-flight map entry inside `finally` so completed or failed requests don't stick forever.\n",
+    "constraints" : [ "Walk cursor pages sequentially without duplicating array copies (O(N))", "Coalesce concurrent identical in-flight GET calls via Map<string, Promise<unknown>>", "Always clear in-flight entry in finally block on both success and failure" ],
+    "invariants" : [ "3 cursor pages aggregate into 5 items in exact order", "Concurrent Promise.all bursts issue 1 underlying fetch call", "Failed request clears pending cache so retry succeeds" ],
+    "testHarnessCode" : "export async function runSdkTestCase(userMod, tc, httpState) {\n    const Fetcher = userMod.PaginatedSdkFetcher || userMod.default;\n    if (typeof Fetcher !== 'function') {\n        return { passed: false, actual: 'Missing exported class PaginatedSdkFetcher' };\n    }\n    const fetcher = new Fetcher({ baseUrl: 'https://api.buildstacklab.dev' });\n    if (tc.id === 'tc_sdk_6_1') {\n        httpState.queue.push(\n            { status: 200, body: { items: [1, 2], nextCursor: 'c2' } },\n            { status: 200, body: { items: [3, 4], nextCursor: 'c3' } },\n            { status: 200, body: { items: [5], nextCursor: null } }\n        );\n        const items = await fetcher.collectAllPages('/api/problems');\n        const ok = httpState.requests.length === 3\n            && httpState.requests[1].url.includes('cursor=c2')\n            && httpState.requests[2].url.includes('cursor=c3')\n            && JSON.stringify(items) === '[1,2,3,4,5]';\n        return { passed: Boolean(ok), actual: JSON.stringify({ calls: httpState.requests.length, items }) };\n    }\n    if (tc.id === 'tc_sdk_6_2') {\n        httpState.queue.push(\n            { status: 200, body: [{ id: 'c1' }] },\n            { status: 200, body: [{ id: 'should_not_be_called' }] }\n        );\n        const [a, b] = await Promise.all([\n            fetcher.getWithDedupe('/api/courses'),\n            fetcher.getWithDedupe('/api/courses')\n        ]);\n        const ok = httpState.requests.length === 1 && JSON.stringify(a) === '[{\"id\":\"c1\"}]' && JSON.stringify(b) === '[{\"id\":\"c1\"}]';\n        return { passed: Boolean(ok), actual: JSON.stringify({ calls: httpState.requests.length, a, b }) };\n    }\n    if (tc.id === 'tc_sdk_6_3') {\n        httpState.queue.push(\n            { throwError: 'Network blip' },\n            { status: 200, body: { recovered: true } }\n        );\n        let firstFailed = false;\n        try { await fetcher.getWithDedupe('/api/courses'); } catch { firstFailed = true; }\n        const second = await fetcher.getWithDedupe('/api/courses');\n        const ok = firstFailed && httpState.requests.length === 2 && second?.recovered === true;\n        return { passed: Boolean(ok), actual: JSON.stringify({ firstFailed, calls: httpState.requests.length, second }) };\n    }\n    return { passed: false, actual: 'Unknown test id' };\n}\n",
+    "starterTemplates" : {
+      "TypeScript" : "export interface CursorPage<T> {\n    items: T[];\n    nextCursor?: string | null;\n}\n\nexport class PaginatedSdkFetcher {\n    private readonly baseUrl: string;\n    private readonly inFlight = new Map<string, Promise<unknown>>();\n\n    constructor(config: { baseUrl: string }) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n    }\n\n    async collectAllPages<T>(path: string): Promise<T[]> {\n        // TODO: Loop while nextCursor is present and collect items in O(N)\n        void path;\n        return [];\n    }\n\n    async getWithDedupe<T>(path: string): Promise<T> {\n        // TODO: Share in-flight promise by path and clean up in finally\n        void path;\n        return undefined as T;\n    }\n}",
+      "JavaScript" : "export class PaginatedSdkFetcher {\n    constructor(config) {\n        this.baseUrl = config.baseUrl.replace(/\\/+$/, '');\n        this.inFlight = new Map();\n    }\n\n    async collectAllPages(path) {\n        // TODO: Loop while nextCursor is present and collect items in O(N)\n        return [];\n    }\n\n    async getWithDedupe(path) {\n        // TODO: Share in-flight promise by path and clean up in finally\n        return undefined;\n    }\n}"
+    },
+    "testCases" : [ {
+      "id" : "tc_sdk_6_1",
+      "input" : "collectAllPages('/api/problems') across 3 cursor pages",
+      "expectedOutput" : "[1,2,3,4,5]",
+      "sample" : true,
+      "explanation" : "Follows nextCursor across 3 pages cleanly"
+    }, {
+      "id" : "tc_sdk_6_2",
+      "input" : "Promise.all([getWithDedupe('/api/courses'), getWithDedupe('/api/courses')])",
+      "expectedOutput" : "calls=1",
+      "sample" : true,
+      "explanation" : "Deduplicates concurrent identical GET calls into 1 network request"
+    }, {
+      "id" : "tc_sdk_6_3",
+      "input" : "Retry after transient error on getWithDedupe('/api/courses')",
+      "expectedOutput" : "calls=2, recovered=true",
+      "sample" : false,
+      "explanation" : "Evicts failed promise in finally so subsequent retry succeeds"
+    } ]
+  } ]
+}

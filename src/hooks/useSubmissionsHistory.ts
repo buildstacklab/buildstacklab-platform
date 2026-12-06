@@ -1,39 +1,69 @@
 import { useState, useEffect, useCallback } from 'react';
 import api, { SubmissionRecordDto } from '../services/api';
 
+interface ScopedSubmissionsState {
+  problemId?: string;
+  items: SubmissionRecordDto[];
+}
+
 export function useSubmissionsHistory(problemId?: string, options?: { autoFetch?: boolean }) {
   const autoFetch = options?.autoFetch ?? true;
-  const [submissions, setSubmissions] = useState<SubmissionRecordDto[]>([]);
-  const [isLoadingSubmissions, setIsLoadingSubmissions] = useState<boolean>(false);
+  const [state, setState] = useState<ScopedSubmissionsState>({ problemId, items: [] });
+  const [manualLoading, setManualLoading] = useState<boolean>(false);
   const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
   const [copiedSubId, setCopiedSubId] = useState<string | null>(null);
 
   const fetchSubmissions = useCallback(async () => {
     if (!problemId) {
-      setSubmissions([]);
+      setState({ problemId: undefined, items: [] });
       return;
     }
-    setIsLoadingSubmissions(true);
+    setManualLoading(true);
     try {
       const list = await api.getSubmissions(problemId);
-      setSubmissions(list || []);
+      setState({ problemId, items: list || [] });
     } catch (err) {
       console.warn('Could not load submissions:', err);
-      setSubmissions([]);
+      setState({ problemId, items: [] });
     } finally {
-      setIsLoadingSubmissions(false);
+      setManualLoading(false);
     }
   }, [problemId]);
 
   useEffect(() => {
-    if (autoFetch) void fetchSubmissions();
-  }, [autoFetch, fetchSubmissions]);
+    if (!autoFetch || !problemId) return;
+    let cancelled = false;
+    api
+      .getSubmissions(problemId)
+      .then((list) => {
+        if (!cancelled) setState({ problemId, items: list || [] });
+      })
+      .catch((err) => {
+        console.warn('Could not load submissions:', err);
+        if (!cancelled) setState({ problemId, items: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoFetch, problemId]);
 
-  useEffect(() => {
-    if (submissions.length > 0) {
-      setExpandedSubId((prev) => (prev && submissions.some((s) => s.id === prev) ? prev : submissions[0].id));
-    }
-  }, [submissions]);
+  const submissions = problemId && state.problemId === problemId ? state.items : [];
+  const isLoadingSubmissions = Boolean(
+    problemId && (manualLoading || (autoFetch && state.problemId !== problemId))
+  );
+  const effectiveExpandedSubId =
+    expandedSubId && submissions.some((s) => s.id === expandedSubId) ? expandedSubId : (submissions[0]?.id ?? null);
+
+  const setSubmissions = useCallback(
+    (next: SubmissionRecordDto[] | ((prev: SubmissionRecordDto[]) => SubmissionRecordDto[])) => {
+      setState((prev) => {
+        const currentItems = prev.problemId === problemId ? prev.items : [];
+        const resolved = typeof next === 'function' ? next(currentItems) : next;
+        return { problemId, items: resolved };
+      });
+    },
+    [problemId]
+  );
 
   const handleCopySubCode = useCallback((id: string, codeText: string) => {
     try {
@@ -49,7 +79,7 @@ export function useSubmissionsHistory(problemId?: string, options?: { autoFetch?
     submissions,
     setSubmissions,
     isLoadingSubmissions,
-    expandedSubId,
+    expandedSubId: effectiveExpandedSubId,
     setExpandedSubId,
     copiedSubId,
     fetchSubmissions,
