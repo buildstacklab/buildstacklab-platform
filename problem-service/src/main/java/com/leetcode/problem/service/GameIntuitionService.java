@@ -7,17 +7,11 @@ import com.leetcode.problem.model.TrackType;
 import com.leetcode.problem.repository.ProblemRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -27,24 +21,19 @@ public class GameIntuitionService {
 
     private final ProblemRepository problemRepository;
     private final ObjectMapper objectMapper;
-
-    @Value("${groq.api.key:}")
-    private String groqApiKey;
-
-    @Value("${groq.api.url:https://api.groq.com/openai/v1/chat/completions}")
-    private String groqApiUrl;
-
-    @Value("${groq.api.model:openai/gpt-oss-120b}")
-    private String groqModel;
-
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_2)
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    private final GroqChatClient groqChatClient;
 
     public GameIntuitionService(ProblemRepository problemRepository, ObjectMapper objectMapper) {
+        this(problemRepository, objectMapper, new GroqChatClient(objectMapper));
+    }
+
+    @Autowired
+    public GameIntuitionService(ProblemRepository problemRepository,
+                                ObjectMapper objectMapper,
+                                GroqChatClient groqChatClient) {
         this.problemRepository = problemRepository;
         this.objectMapper = objectMapper;
+        this.groqChatClient = groqChatClient;
     }
 
     /**
@@ -117,7 +106,7 @@ public class GameIntuitionService {
 
     private GameIntuitionDto generateGameIntuition(Problem problem) {
         // 1. If Groq API key is available, attempt real AI synthesis
-        if (groqApiKey != null && !groqApiKey.isBlank()) {
+        if (groqChatClient.isConfigured()) {
             try {
                 GameIntuitionDto aiGenerated = generateViaGroq(problem);
                 if (aiGenerated != null) {
@@ -193,35 +182,21 @@ public class GameIntuitionService {
                 problem.getConstraints() != null ? String.join(", ", problem.getConstraints()) : "None"
         );
 
+        List<String> models = groqChatClient.modelChain();
+        if (models.isEmpty()) {
+            return null;
+        }
         try {
-            String requestBody = objectMapper.writeValueAsString(new GroqChatRequest(
-                    groqModel,
+            String content = groqChatClient.complete(
+                    models.get(0),
                     List.of(
-                            new GroqMessage("system", systemPrompt),
-                            new GroqMessage("user", userPrompt)
+                            new GroqChatClient.ChatMessage("system", systemPrompt),
+                            new GroqChatClient.ChatMessage("user", userPrompt)
                     ),
-                    0.2,
-                    1200
-            ));
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(groqApiUrl))
-                    .header("Authorization", "Bearer " + groqApiKey)
-                    .header("Content-Type", "application/json")
-                    .timeout(Duration.ofSeconds(8))
-                    .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() == 200) {
-                String raw = response.body();
-                com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(raw);
-                String content = root.path("choices").path(0).path("message").path("content").asText();
-                if (content != null && !content.isBlank()) {
-                    String cleanJson = extractJson(content);
-                    return objectMapper.readValue(cleanJson, GameIntuitionDto.class);
-                }
-            }
+                    GroqChatClient.ChatOptions.withExactTimeout(0.2, 1200, false, 8, "BuildStackLab/1.0")
+            );
+            String cleanJson = GroqChatClient.stripJsonFences(content);
+            return objectMapper.readValue(cleanJson, GameIntuitionDto.class);
         } catch (Exception e) {
             log.warn("Groq request failed: {}", e.getMessage());
         }
@@ -479,21 +454,4 @@ public class GameIntuitionService {
         dto.setSimulationConfig(new GameIntuitionDto.SimulationConfig("PUZZLE", 4, 2, "Items (N)", "Target"));
         return dto;
     }
-
-    private String extractJson(String text) {
-        text = text.trim();
-        if (text.startsWith("```json")) {
-            text = text.substring(7);
-        } else if (text.startsWith("```")) {
-            text = text.substring(3);
-        }
-        if (text.endsWith("```")) {
-            text = text.substring(0, text.length() - 3);
-        }
-        return text.trim();
-    }
-
-    // Helper POJOs for Groq chat completion API
-    private record GroqChatRequest(String model, List<GroqMessage> messages, double temperature, int max_tokens) {}
-    private record GroqMessage(String role, String content) {}
 }

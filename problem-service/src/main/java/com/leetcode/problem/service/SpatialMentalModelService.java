@@ -2,22 +2,15 @@ package com.leetcode.problem.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.leetcode.problem.dto.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
@@ -48,26 +41,18 @@ public class SpatialMentalModelService {
             new FallbackRule("sliding-window", s -> containsAny(s, "window", "sliding"))
     );
 
-    @Value("${groq.api.key:}")
-    private String groqApiKey = "";
+    private final ObjectMapper objectMapper;
+    private final GroqChatClient groqChatClient;
 
-    @Value("${groq.api.url:https://api.groq.com/openai/v1/chat/completions}")
-    private String groqApiUrl = "https://api.groq.com/openai/v1/chat/completions";
+    public SpatialMentalModelService() {
+        this(new GroqChatClient(), new ObjectMapper());
+    }
 
-    @Value("${groq.api.model:openai/gpt-oss-120b}")
-    private String groqModel = "openai/gpt-oss-120b";
-
-    @Value("${groq.api.backup-model:qwen/qwen3.8-27b}")
-    private String groqBackupModel = "qwen/qwen3.8-27b";
-
-    @Value("${groq.api.timeout-seconds:30}")
-    private int groqTimeoutSeconds = 30;
-
-    private final ObjectMapper objectMapper = new ObjectMapper();
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_2)
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    @Autowired
+    public SpatialMentalModelService(GroqChatClient groqChatClient, ObjectMapper objectMapper) {
+        this.groqChatClient = groqChatClient;
+        this.objectMapper = objectMapper;
+    }
 
     // Bounded LRU cache scoped by snippet + context + title
     private final Map<String, SpatialMentalModelDto> cache = Collections.synchronizedMap(
@@ -173,15 +158,17 @@ public class SpatialMentalModelService {
         }
 
         String guidanceBlock = buildGuidanceBlock(request);
-        for (String model : List.of(groqModel, groqBackupModel)) {
-            try {
-                SpatialMentalModelDto dto = callGroq(content, context, docTitle, guidanceBlock, model);
-                if (dto != null) {
-                    cache.put(cacheKey, dto);
-                    return dto;
+        if (groqChatClient.isConfigured()) {
+            for (String model : groqChatClient.modelChain()) {
+                try {
+                    SpatialMentalModelDto dto = callGroq(content, context, docTitle, guidanceBlock, model);
+                    if (dto != null) {
+                        cache.put(cacheKey, dto);
+                        return dto;
+                    }
+                } catch (Exception e) {
+                    log.warn("SpatialMentalModelService: Groq model {} failed: {}", model, e.getMessage());
                 }
-            } catch (Exception e) {
-                log.warn("SpatialMentalModelService: Groq model {} failed: {}", model, e.getMessage());
             }
         }
 
@@ -213,15 +200,6 @@ public class SpatialMentalModelService {
     }
 
     private SpatialMentalModelDto callGroq(String content, String context, String docTitle, String guidanceBlock, String model) throws Exception {
-        if (groqApiKey == null || groqApiKey.isBlank()) {
-            throw new IllegalStateException("Groq API key not configured");
-        }
-        ObjectNode reqBody = objectMapper.createObjectNode();
-        reqBody.put("model", model);
-        reqBody.put("temperature", 0.3);
-        reqBody.put("max_tokens", 2800);
-        reqBody.putObject("response_format").put("type", "json_object");
-
         String userPrompt = String.format(
                 """
                 Document / Source Title: %s
@@ -248,33 +226,14 @@ public class SpatialMentalModelService {
                 guidanceBlock != null ? guidanceBlock : ""
         );
 
-        ArrayNode messages = reqBody.putArray("messages");
-        messages.addObject().put("role", "system").put("content", loadSystemPrompt());
-        messages.addObject().put("role", "user").put("content", userPrompt);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(groqApiUrl))
-                .timeout(Duration.ofSeconds(groqTimeoutSeconds > 0 ? groqTimeoutSeconds : 30))
-                .header("Authorization", "Bearer " + groqApiKey.trim())
-                .header("Content-Type", "application/json")
-                .header("User-Agent", "BuildStackLab-SpatialMemory/2.0")
-                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(reqBody), StandardCharsets.UTF_8))
-                .build();
-
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.statusCode() != 200) {
-            throw new RuntimeException("HTTP " + response.statusCode() + ": " + response.body());
-        }
-
-        JsonNode choices = objectMapper.readTree(response.body()).get("choices");
-        if (choices == null || !choices.isArray() || choices.isEmpty()) {
-            throw new RuntimeException("No choices returned from Groq");
-        }
-
-        String rawContent = choices.get(0).path("message").path("content").asText();
-        if (rawContent == null || rawContent.isBlank()) {
-            throw new RuntimeException("Empty response content from Groq");
-        }
+        String rawContent = groqChatClient.complete(
+                model,
+                List.of(
+                        new GroqChatClient.ChatMessage("system", loadSystemPrompt()),
+                        new GroqChatClient.ChatMessage("user", userPrompt)
+                ),
+                GroqChatClient.ChatOptions.ofJson(0.3, 2800, 0, "BuildStackLab-SpatialMemory/2.0")
+        );
 
         SpatialMentalModelDto dto = objectMapper.readValue(rawContent.trim(), SpatialMentalModelDto.class);
         return normalizeModel(dto, content, context);
