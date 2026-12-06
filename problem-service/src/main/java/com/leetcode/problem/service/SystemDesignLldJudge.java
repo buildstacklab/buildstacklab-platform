@@ -1,21 +1,18 @@
 package com.leetcode.problem.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leetcode.problem.dto.TestCaseResultDto;
 import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.model.SubmissionStatus;
 import com.leetcode.problem.model.TestCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static com.leetcode.problem.service.JudgeUtils.*;
 
@@ -29,7 +26,20 @@ import static com.leetcode.problem.service.JudgeUtils.*;
 public class SystemDesignLldJudge {
 
     private static final Logger log = LoggerFactory.getLogger(SystemDesignLldJudge.class);
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private static final String SYS_DESIGN_JAVA_IMPORTS =
+            "import java.util.*;\nimport java.util.concurrent.*;\n"
+                    + "import java.util.concurrent.atomic.*;\nimport java.util.concurrent.locks.*;\n\n";
+
+    private final JudgeProcessRunner runner;
+
+    public SystemDesignLldJudge() {
+        this(new JudgeProcessRunner());
+    }
+
+    @Autowired
+    public SystemDesignLldJudge(JudgeProcessRunner runner) {
+        this.runner = runner;
+    }
 
     public CodeExecutionJudge.JudgeResult evaluate(Problem problem, String language, String userCode, List<TestCase> testCases) {
         CodeExecutionJudge.JudgeResult result = new CodeExecutionJudge.JudgeResult();
@@ -100,46 +110,12 @@ public class SystemDesignLldJudge {
     private void evaluateSysDesignJava(Problem problem, String userCode, List<TestCase> testCases, CodeExecutionJudge.JudgeResult result) throws Exception {
         File tempDir = Files.createTempDirectory("sysdesign_judge_java_").toFile();
         try {
-            Matcher classMatcher = Pattern.compile("\\bclass\\s+([A-Za-z0-9_]+)").matcher(userCode);
-            String className = classMatcher.find() ? classMatcher.group(1) : "SystemComponent";
+            String className = runner.detectPrimaryJavaClass(userCode, "SystemComponent");
+            String sourceCode = runner.prependJavaImports(userCode, SYS_DESIGN_JAVA_IMPORTS);
+            Files.writeString(new File(tempDir, className + ".java").toPath(), sourceCode, StandardCharsets.UTF_8);
 
-            StringBuilder codeBuilder = new StringBuilder();
-            codeBuilder.append("import java.util.*;\n");
-            codeBuilder.append("import java.util.concurrent.*;\n");
-            codeBuilder.append("import java.util.concurrent.atomic.*;\n");
-            codeBuilder.append("import java.util.concurrent.locks.*;\n\n");
-
-            for (String line : userCode.split("\n")) {
-                String trimmed = line.trim();
-                if (trimmed.startsWith("package ")) continue;
-                codeBuilder.append(line).append("\n");
-            }
-
-            File sourceFile = new File(tempDir, className + ".java");
-            Files.writeString(sourceFile.toPath(), codeBuilder.toString(), StandardCharsets.UTF_8);
-
-            ProcessBuilder javacPb = new ProcessBuilder("javac", "-cp", ".", className + ".java");
-            javacPb.directory(tempDir);
-            Process javacProc = javacPb.start();
-            boolean javacFinished = javacProc.waitFor(8, TimeUnit.SECONDS);
-            if (!javacFinished) {
-                javacProc.destroyForcibly();
-                result.setStatus(SubmissionStatus.TIME_LIMIT_EXCEEDED);
-                markAllTimeout(testCases, result);
-                return;
-            }
-
-            if (javacProc.exitValue() != 0) {
-                String stderr = new String(javacProc.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-                String cleanedDiag = cleanJavaCompilerOutput(stderr, 4);
-                result.setStatus(SubmissionStatus.COMPILATION_ERROR);
-                result.setCompileError(cleanedDiag);
-                result.setPassedTestCases(0);
-                for (TestCase tc : testCases) {
-                    result.getTestCaseResults().add(new TestCaseResultDto(
-                            tc.getId(), tc.getInput(), tc.getExpectedOutput(), "Compilation error", false, 0.0
-                    ));
-                }
+            if (!runner.compileJava(
+                    tempDir, className + ".java", 8, runner.countLines(SYS_DESIGN_JAVA_IMPORTS), testCases, result, true)) {
                 return;
             }
 
@@ -148,30 +124,19 @@ public class SystemDesignLldJudge {
             String runnerCode = generateSysDesignJavaRunnerSource(className, testCases);
             Files.writeString(runnerFile.toPath(), runnerCode, StandardCharsets.UTF_8);
 
-            ProcessBuilder runnerCompilePb = new ProcessBuilder("javac", "-cp", ".", "SystemDesignLldRunner.java");
-            runnerCompilePb.directory(tempDir);
-            Process runnerCompileProc = runnerCompilePb.start();
-            if (!runnerCompileProc.waitFor(8, TimeUnit.SECONDS) || runnerCompileProc.exitValue() != 0) {
-                String stderr = new String(runnerCompileProc.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-                log.warn("SystemDesignLldRunner compile warning: {}. Falling back.", stderr);
+            JudgeProcessRunner.ProcessOutcome runnerCompile =
+                    runner.runProcess(List.of("javac", "-cp", ".", "SystemDesignLldRunner.java"), tempDir, 8);
+            if (runnerCompile.timedOut() || runnerCompile.exitCode() != 0) {
+                log.warn("SystemDesignLldRunner compile warning: {}. Falling back.", runnerCompile.stderr());
                 fallbackSysDesignEvaluation(problem, userCode, testCases, result);
                 return;
             }
 
-            ProcessBuilder runPb = new ProcessBuilder("java", "-cp", ".", "SystemDesignLldRunner");
-            runPb.directory(tempDir);
-            Process runProc = runPb.start();
-
-            boolean runFinished = runProc.waitFor(12, TimeUnit.SECONDS);
-            if (!runFinished) {
-                runProc.destroyForcibly();
-                result.setStatus(SubmissionStatus.TIME_LIMIT_EXCEEDED);
-                markAllTimeout(testCases, result);
-                return;
+            if (!runner.runHarnessAndParseLines(
+                    List.of("java", "-cp", ".", "SystemDesignLldRunner"),
+                    tempDir, 12, testCases, result, "SLA Verified", false, false)) {
+                fallbackSysDesignEvaluation(problem, userCode, testCases, result);
             }
-
-            String stdout = new String(runProc.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-            parseSysDesignJsonResults(stdout, testCases, result);
 
         } finally {
             deleteRecursively(tempDir);
@@ -258,42 +223,6 @@ public class SystemDesignLldJudge {
         return sb.toString();
     }
 
-    private void parseSysDesignJsonResults(String stdout, List<TestCase> testCases, CodeExecutionJudge.JudgeResult result) {
-        int passed = 0;
-        Map<String, TestCaseResultDto> parsedMap = new HashMap<>();
-
-        for (String line : stdout.split("\n")) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-                try {
-                    var node = objectMapper.readTree(trimmed);
-                    String testId = node.get("testId").asText();
-                    boolean p = node.get("passed").asBoolean();
-                    String actual = node.get("actualOutput").asText();
-                    double ms = node.has("executionTimeMs") ? node.get("executionTimeMs").asDouble() : 1.0;
-                    parsedMap.put(testId, new TestCaseResultDto(testId, "", "", actual, p, ms));
-                } catch (Exception ignored) {}
-            }
-        }
-
-        for (TestCase tc : testCases) {
-            TestCaseResultDto dto = parsedMap.get(tc.getId());
-            if (dto != null) {
-                dto.setInput(tc.getInput());
-                dto.setExpectedOutput(tc.getExpectedOutput());
-                result.getTestCaseResults().add(dto);
-                if (dto.isPassed()) passed++;
-            } else {
-                result.getTestCaseResults().add(new TestCaseResultDto(
-                        tc.getId(), tc.getInput(), tc.getExpectedOutput(), "Missing execution result", false, 0.0
-                ));
-            }
-        }
-
-        result.setPassedTestCases(passed);
-        result.setStatus(passed == testCases.size() && !testCases.isEmpty() ? SubmissionStatus.ACCEPTED : SubmissionStatus.WRONG_ANSWER);
-    }
-
     /* ========================================================================= */
     /* PYTHON EXECUTION                                                          */
     /* ========================================================================= */
@@ -303,19 +232,16 @@ public class SystemDesignLldJudge {
             File sourceFile = new File(tempDir, "solution.py");
             Files.writeString(sourceFile.toPath(), userCode, StandardCharsets.UTF_8);
 
-            ProcessBuilder compilePb = new ProcessBuilder("python3", "-m", "py_compile", "solution.py");
-            compilePb.directory(tempDir);
-            Process compileProc = compilePb.start();
-            if (!compileProc.waitFor(6, TimeUnit.SECONDS) || compileProc.exitValue() != 0) {
-                String stderr = new String(compileProc.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-                result.setStatus(SubmissionStatus.COMPILATION_ERROR);
-                result.setCompileError(stderr.isEmpty() ? "Python syntax error" : stderr);
-                result.setPassedTestCases(0);
-                for (TestCase tc : testCases) {
-                    result.getTestCaseResults().add(new TestCaseResultDto(
-                            tc.getId(), tc.getInput(), tc.getExpectedOutput(), "Compilation error", false, 0.0
-                    ));
-                }
+            JudgeProcessRunner.ProcessOutcome syntax =
+                    runner.runProcess(List.of("python3", "-m", "py_compile", "solution.py"), tempDir, 6);
+            if (syntax.timedOut()) {
+                result.setStatus(SubmissionStatus.TIME_LIMIT_EXCEEDED);
+                markAllTimeout(testCases, result);
+                return;
+            }
+            if (syntax.exitCode() != 0) {
+                String err = syntax.stderr().isEmpty() ? "Python syntax error" : syntax.stderr();
+                runner.markAllFailed(testCases, result, SubmissionStatus.COMPILATION_ERROR, err, "Compilation error", 0.0);
                 return;
             }
 
@@ -334,19 +260,8 @@ public class SystemDesignLldJudge {
             File sourceFile = new File(tempDir, "solution.cpp");
             Files.writeString(sourceFile.toPath(), userCode, StandardCharsets.UTF_8);
 
-            ProcessBuilder compilePb = new ProcessBuilder("g++", "-fsyntax-only", "-std=c++20", "solution.cpp");
-            compilePb.directory(tempDir);
-            Process compileProc = compilePb.start();
-            if (!compileProc.waitFor(8, TimeUnit.SECONDS) || compileProc.exitValue() != 0) {
-                String stderr = new String(compileProc.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-                result.setStatus(SubmissionStatus.COMPILATION_ERROR);
-                result.setCompileError(cleanCppCompilerOutput(stderr));
-                result.setPassedTestCases(0);
-                for (TestCase tc : testCases) {
-                    result.getTestCaseResults().add(new TestCaseResultDto(
-                            tc.getId(), tc.getInput(), tc.getExpectedOutput(), "Compilation error", false, 0.0
-                    ));
-                }
+            if (!runner.compileCpp(tempDir, List.of("g++", "-fsyntax-only", "-std=c++20", "solution.cpp"),
+                    8, testCases, result, "Compilation error")) {
                 return;
             }
 

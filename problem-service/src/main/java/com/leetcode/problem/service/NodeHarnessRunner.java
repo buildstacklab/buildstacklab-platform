@@ -8,14 +8,13 @@ import com.leetcode.problem.model.SubmissionStatus;
 import com.leetcode.problem.model.TestCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -47,9 +46,16 @@ public class NodeHarnessRunner {
     ) {}
 
     private final ObjectMapper objectMapper;
+    private final JudgeProcessRunner processRunner;
 
     public NodeHarnessRunner(ObjectMapper objectMapper) {
+        this(objectMapper, new JudgeProcessRunner());
+    }
+
+    @Autowired
+    public NodeHarnessRunner(ObjectMapper objectMapper, JudgeProcessRunner processRunner) {
         this.objectMapper = objectMapper;
+        this.processRunner = processRunner;
     }
 
     /**
@@ -103,26 +109,21 @@ public class NodeHarnessRunner {
             }
 
             List<String> cmd = new ArrayList<>();
-            cmd.add(JudgeUtils.resolveBinaryPath("node"));
+            cmd.add("node");
             if (isTypeScript) {
                 cmd.add("--experimental-transform-types");
             }
             cmd.add("harness.mjs");
 
-            ProcessBuilder pb = new ProcessBuilder(cmd);
-            pb.directory(tempDir);
-            pb.environment().put("NODE_NO_WARNINGS", "1");
-            Process proc = pb.start();
-
-            if (!proc.waitFor(5, TimeUnit.SECONDS)) {
-                proc.destroyForcibly();
+            JudgeProcessRunner.ProcessOutcome outcome = processRunner.runProcess(cmd, tempDir, 5);
+            if (outcome.timedOut()) {
                 result.setStatus(SubmissionStatus.TIME_LIMIT_EXCEEDED);
                 JudgeUtils.markAllTimeout(testCases, result);
                 return;
             }
 
-            String stdout = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            String stderr = new String(proc.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            String stdout = outcome.stdout();
+            String stderr = outcome.stderr();
 
             int markerIdx = stdout.lastIndexOf(cfg.resultMarker());
             if (markerIdx < 0) {
@@ -192,18 +193,15 @@ public class NodeHarnessRunner {
         File tempDir = Files.createTempDirectory(tempPrefix).toFile();
         try {
             Files.writeString(new File(tempDir, "solution.py").toPath(), userCode, StandardCharsets.UTF_8);
-            ProcessBuilder pb = new ProcessBuilder(JudgeUtils.resolveBinaryPath("python3"), "-m", "py_compile", "solution.py");
-            pb.directory(tempDir);
-            Process proc = pb.start();
-            if (!proc.waitFor(5, TimeUnit.SECONDS)) {
-                proc.destroyForcibly();
+            JudgeProcessRunner.ProcessOutcome outcome = processRunner.runProcess(
+                    List.of("python3", "-m", "py_compile", "solution.py"), tempDir, 5);
+            if (outcome.timedOut()) {
                 result.setStatus(SubmissionStatus.TIME_LIMIT_EXCEEDED);
                 JudgeUtils.markAllTimeout(testCases, result);
                 return false;
             }
-            if (proc.exitValue() != 0) {
-                String stderr = new String(proc.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-                markCompilationError(stderr, testCases, result);
+            if (outcome.exitCode() != 0) {
+                markCompilationError(outcome.stderr(), testCases, result);
                 return false;
             }
             return true;
@@ -227,18 +225,15 @@ public class NodeHarnessRunner {
             }
             Files.writeString(new File(tempDir, className + ".java").toPath(), sb.toString(), StandardCharsets.UTF_8);
 
-            ProcessBuilder pb = new ProcessBuilder(JudgeUtils.resolveBinaryPath("javac"), className + ".java");
-            pb.directory(tempDir);
-            Process proc = pb.start();
-            if (!proc.waitFor(8, TimeUnit.SECONDS)) {
-                proc.destroyForcibly();
+            JudgeProcessRunner.ProcessOutcome outcome = processRunner.runProcess(
+                    List.of("javac", className + ".java"), tempDir, 8);
+            if (outcome.timedOut()) {
                 result.setStatus(SubmissionStatus.TIME_LIMIT_EXCEEDED);
                 JudgeUtils.markAllTimeout(testCases, result);
                 return false;
             }
-            if (proc.exitValue() != 0) {
-                String stderr = new String(proc.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-                markCompilationError(JudgeUtils.cleanJavaCompilerOutput(stderr, 4), testCases, result);
+            if (outcome.exitCode() != 0) {
+                markCompilationError(JudgeUtils.cleanJavaCompilerOutput(outcome.stderr(), 4), testCases, result);
                 return false;
             }
             return true;
@@ -258,19 +253,13 @@ public class NodeHarnessRunner {
         if (code == null || code.isBlank()) {
             return false;
         }
-        String nodeBin = JudgeUtils.resolveBinaryPath("node");
         try {
-            ProcessBuilder pb = new ProcessBuilder(nodeBin, "--input-type=module", "-e", TS_SYNTAX_CHECK_SCRIPT);
-            pb.environment().put("NODE_NO_WARNINGS", "1");
-            Process proc = pb.start();
-            try (OutputStream os = proc.getOutputStream()) {
-                os.write(appendAutoExports(code).getBytes(StandardCharsets.UTF_8));
-            }
-            if (!proc.waitFor(3, TimeUnit.SECONDS)) {
-                proc.destroyForcibly();
-                return false;
-            }
-            return proc.exitValue() == 0;
+            JudgeProcessRunner.ProcessOutcome outcome = processRunner.runProcess(
+                    List.of("node", "--input-type=module", "-e", TS_SYNTAX_CHECK_SCRIPT),
+                    null,
+                    3,
+                    appendAutoExports(code).getBytes(StandardCharsets.UTF_8));
+            return !outcome.timedOut() && outcome.exitCode() == 0;
         } catch (Exception e) {
             log.debug("TypeScript syntax check skipped: {}", e.getMessage());
             return true;
@@ -336,19 +325,15 @@ public class NodeHarnessRunner {
             return true;
         }
         try {
-            ProcessBuilder pb = new ProcessBuilder(
-                    tsc, "--noEmit", "--target", "ES2022", "--module", "nodenext",
-                    "--moduleResolution", "nodenext", "--skipLibCheck", fileName);
-            pb.directory(tempDir);
-            Process proc = pb.start();
-            if (!proc.waitFor(6, TimeUnit.SECONDS)) {
-                proc.destroyForcibly();
+            JudgeProcessRunner.ProcessOutcome outcome = processRunner.runProcess(
+                    List.of(tsc, "--noEmit", "--target", "ES2022", "--module", "nodenext",
+                            "--moduleResolution", "nodenext", "--skipLibCheck", fileName),
+                    tempDir, 6);
+            if (outcome.timedOut()) {
                 return true;
             }
-            if (proc.exitValue() != 0) {
-                String out = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-                String err = new String(proc.getErrorStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-                String diag = !out.isEmpty() ? out : err;
+            if (outcome.exitCode() != 0) {
+                String diag = !outcome.stdout().isEmpty() ? outcome.stdout() : outcome.stderr();
                 markCompilationError(cleanNodeDiagnostics(diag, fileName), testCases, result);
                 return false;
             }
