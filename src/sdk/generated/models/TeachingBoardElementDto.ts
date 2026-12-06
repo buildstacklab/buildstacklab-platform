@@ -20,7 +20,7 @@ import { mapValues } from '../runtime';
  */
 export interface TeachingBoardElementDto {
     /**
-     * Primitive kind: heading | bullet | box | arrow | code | highlight
+     * Primitive kind: heading | bullet | box | arrow | code | highlight | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout
      * @type {string}
      * @memberof TeachingBoardElementDto
      */
@@ -74,11 +74,29 @@ export interface TeachingBoardElementDto {
      */
     color?: string;
     /**
-     * Optional sub-items rendered inside a box or list
+     * Optional sub-items rendered inside a box, worked_array, or list
      * @type {Array<string>}
      * @memberof TeachingBoardElementDto
      */
     items?: Array<string>;
+    /**
+     * Exact word in the step narration that activates/points to this element
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    triggerWord?: string;
+    /**
+     * Studio tablet animation gesture: reveal | circle | underline | spotlight | trace
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    gesture?: string;
+    /**
+     * Active 0-based indices for worked_array cells or code_spotlight lines
+     * @type {Array<number>}
+     * @memberof TeachingBoardElementDto
+     */
+    activeIndices?: Array<number>;
 }
 
 /**
@@ -108,6 +126,9 @@ export function TeachingBoardElementDtoFromJSONTyped(json: any, ignoreDiscrimina
         'y2': json['y2'] == null ? undefined : json['y2'],
         'color': json['color'] == null ? undefined : json['color'],
         'items': json['items'] == null ? undefined : json['items'],
+        'triggerWord': json['triggerWord'] == null ? undefined : json['triggerWord'],
+        'gesture': json['gesture'] == null ? undefined : json['gesture'],
+        'activeIndices': json['activeIndices'] == null ? undefined : json['activeIndices'],
     };
 }
 
@@ -132,6 +153,9 @@ export function TeachingBoardElementDtoToJSONTyped(value?: TeachingBoardElementD
         'y2': value['y2'],
         'color': value['color'],
         'items': value['items'],
+        'triggerWord': value['triggerWord'],
+        'gesture': value['gesture'],
+        'activeIndices': value['activeIndices'],
     };
 }
 

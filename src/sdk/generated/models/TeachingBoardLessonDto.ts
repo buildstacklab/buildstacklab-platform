@@ -59,6 +59,18 @@ export interface TeachingBoardLessonDto {
     sourceMode?: string;
     /**
      * 
+     * @type {string}
+     * @memberof TeachingBoardLessonDto
+     */
+    concreteExample?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeachingBoardLessonDto
+     */
+    pedagogyMode?: string;
+    /**
+     * 
      * @type {Array<TeachingBoardStepDto>}
      * @memberof TeachingBoardLessonDto
      */
@@ -87,6 +99,8 @@ export function TeachingBoardLessonDtoFromJSONTyped(json: any, ignoreDiscriminat
         'summary': json['summary'] == null ? undefined : json['summary'],
         'estimatedMinutes': json['estimatedMinutes'] == null ? undefined : json['estimatedMinutes'],
         'sourceMode': json['sourceMode'] == null ? undefined : json['sourceMode'],
+        'concreteExample': json['concreteExample'] == null ? undefined : json['concreteExample'],
+        'pedagogyMode': json['pedagogyMode'] == null ? undefined : json['pedagogyMode'],
         'steps': json['steps'] == null ? undefined : ((json['steps'] as Array<any>).map(TeachingBoardStepDtoFromJSON)),
     };
 }
@@ -107,6 +121,8 @@ export function TeachingBoardLessonDtoToJSONTyped(value?: TeachingBoardLessonDto
         'summary': value['summary'],
         'estimatedMinutes': value['estimatedMinutes'],
         'sourceMode': value['sourceMode'],
+        'concreteExample': value['concreteExample'],
+        'pedagogyMode': value['pedagogyMode'],
         'steps': value['steps'] == null ? undefined : ((value['steps'] as Array<any>).map(TeachingBoardStepDtoToJSON)),
     };
 }

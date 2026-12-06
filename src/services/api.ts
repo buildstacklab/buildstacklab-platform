@@ -329,23 +329,11 @@ export const api = {
   synthesizeTeachingVoice: (req: TeachingVoiceRequest): Promise<Blob | null> =>
     sdkClient.tryCall(async () => (await sdkClient.teachingBoard.synthesizeTeachingVoice({ teachingVoiceRequest: req })) ?? null, null),
 
-  synthesizeAlignedTeachingVoice: async (req: TeachingVoiceRequest): Promise<TeachingVoiceAlignedDto | null> => {
-    try {
-      const token = readAuthToken();
-      const res = await fetch(`${ORIGIN_BASE}/api/teaching-board/voice-aligned`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(req),
-      });
-      if (res.status === 204 || !res.ok) return null;
-      return (await res.json()) as TeachingVoiceAlignedDto;
-    } catch {
-      return null;
-    }
-  },
+  synthesizeAlignedTeachingVoice: (req: TeachingVoiceRequest): Promise<TeachingVoiceAlignedDto | null> =>
+    sdkClient.tryCall(async () => {
+      const res = await sdkClient.teachingBoard.synthesizeAlignedTeachingVoice({ teachingVoiceRequest: req });
+      return res ? normalizeDto<TeachingVoiceAlignedDto>(res) : null;
+    }, null),
 
   // OpenAPI Contract Spec
   getOpenApiSpec: (): Promise<Record<string, unknown> | null> => sdkClient.getOpenApiSpec(),

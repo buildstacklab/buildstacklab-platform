@@ -17,6 +17,7 @@ import * as runtime from '../runtime';
 import type {
   TeachingBoardLessonDto,
   TeachingBoardRequest,
+  TeachingVoiceAlignedDto,
   TeachingVoiceRequest,
 } from '../models/index';
 import {
@@ -24,12 +25,18 @@ import {
     TeachingBoardLessonDtoToJSON,
     TeachingBoardRequestFromJSON,
     TeachingBoardRequestToJSON,
+    TeachingVoiceAlignedDtoFromJSON,
+    TeachingVoiceAlignedDtoToJSON,
     TeachingVoiceRequestFromJSON,
     TeachingVoiceRequestToJSON,
 } from '../models/index';
 
 export interface GenerateTeachingBoardLessonRequest {
     teachingBoardRequest: TeachingBoardRequest;
+}
+
+export interface SynthesizeAlignedTeachingVoiceRequest {
+    teachingVoiceRequest: TeachingVoiceRequest;
 }
 
 export interface SynthesizeTeachingVoiceRequest {
@@ -55,6 +62,19 @@ export interface TeachingBoardControllerApiInterface {
     /**
      */
     generateTeachingBoardLesson(requestParameters: GenerateTeachingBoardLessonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingBoardLessonDto>;
+
+    /**
+     * 
+     * @param {TeachingVoiceRequest} teachingVoiceRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof TeachingBoardControllerApiInterface
+     */
+    synthesizeAlignedTeachingVoiceRaw(requestParameters: SynthesizeAlignedTeachingVoiceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeachingVoiceAlignedDto>>;
+
+    /**
+     */
+    synthesizeAlignedTeachingVoice(requestParameters: SynthesizeAlignedTeachingVoiceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingVoiceAlignedDto | null | undefined >;
 
     /**
      * 
@@ -116,6 +136,55 @@ export class TeachingBoardControllerApi extends runtime.BaseAPI implements Teach
     async generateTeachingBoardLesson(requestParameters: GenerateTeachingBoardLessonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingBoardLessonDto> {
         const response = await this.generateTeachingBoardLessonRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     */
+    async synthesizeAlignedTeachingVoiceRaw(requestParameters: SynthesizeAlignedTeachingVoiceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeachingVoiceAlignedDto>> {
+        if (requestParameters['teachingVoiceRequest'] == null) {
+            throw new runtime.RequiredError(
+                'teachingVoiceRequest',
+                'Required parameter "teachingVoiceRequest" was null or undefined when calling synthesizeAlignedTeachingVoice().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearerAuth", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/api/teaching-board/voice-aligned`,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: TeachingVoiceRequestToJSON(requestParameters['teachingVoiceRequest']),
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => TeachingVoiceAlignedDtoFromJSON(jsonValue));
+    }
+
+    /**
+     */
+    async synthesizeAlignedTeachingVoice(requestParameters: SynthesizeAlignedTeachingVoiceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingVoiceAlignedDto | null | undefined > {
+        const response = await this.synthesizeAlignedTeachingVoiceRaw(requestParameters, initOverrides);
+        switch (response.raw.status) {
+            case 200:
+                return await response.value();
+            case 204:
+                return null;
+            default:
+                return await response.value();
+        }
     }
 
     /**

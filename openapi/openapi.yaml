@@ -423,6 +423,28 @@ paths:
         "204":
           description: Voice provider unconfigured or unavailable; client should use
             browser speech synthesis
+  /api/teaching-board/voice-aligned:
+    post:
+      tags:
+      - teaching-board-controller
+      operationId: synthesizeAlignedTeachingVoice
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeachingVoiceRequest"
+        required: true
+      responses:
+        "200":
+          description: Synthesized MP3 audio clip (base64) with word-level alignment
+            timestamps
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeachingVoiceAlignedDto"
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
   /api/teaching-board/lesson:
     post:
       tags:
@@ -1649,6 +1671,36 @@ components:
           description: Optional ElevenLabs voice ID override
       description: Text-to-speech synthesis request for a single whiteboard teaching
         step
+    TeachingVoiceAlignedDto:
+      type: object
+      properties:
+        audioBase64:
+          type: string
+        mimeType:
+          type: string
+        durationMs:
+          type: integer
+          format: int32
+        cached:
+          type: boolean
+        words:
+          type: array
+          items:
+            $ref: "#/components/schemas/VoiceWordTimingDto"
+      description: Synthesized voice audio payload with per-word alignment timestamps
+        and cache metadata
+    VoiceWordTimingDto:
+      type: object
+      properties:
+        word:
+          type: string
+        startMs:
+          type: integer
+          format: int32
+        endMs:
+          type: integer
+          format: int32
+      description: Start and end timestamps (in milliseconds) for one spoken word
     TeachingBoardRequest:
       required:
       - content
@@ -1677,8 +1729,10 @@ components:
       properties:
         type:
           type: string
-          description: "Primitive kind: heading | bullet | box | arrow | code | highlight"
-          example: box
+          description: "Primitive kind: heading | bullet | box | arrow | code | highlight\
+            \ | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline\
+            \ | callout"
+          example: worked_array
         text:
           type: string
           description: "Primary label, sentence, or code snippet"
@@ -1712,10 +1766,29 @@ components:
             \ amber | red | violet"
         items:
           type: array
-          description: Optional sub-items rendered inside a box or list
+          description: "Optional sub-items rendered inside a box, worked_array, or\
+            \ list"
           items:
             type: string
-            description: Optional sub-items rendered inside a box or list
+            description: "Optional sub-items rendered inside a box, worked_array,\
+              \ or list"
+        triggerWord:
+          type: string
+          description: Exact word in the step narration that activates/points to this
+            element
+        gesture:
+          type: string
+          description: "Studio tablet animation gesture: reveal | circle | underline\
+            \ | spotlight | trace"
+        activeIndices:
+          type: array
+          description: Active 0-based indices for worked_array cells or code_spotlight
+            lines
+          items:
+            type: integer
+            description: Active 0-based indices for worked_array cells or code_spotlight
+              lines
+            format: int32
       description: Single progressive drawing primitive rendered onto the teaching
         whiteboard canvas
     TeachingBoardLessonDto:
@@ -1731,6 +1804,10 @@ components:
           type: integer
           format: int32
         sourceMode:
+          type: string
+        concreteExample:
+          type: string
+        pedagogyMode:
           type: string
         steps:
           type: array
@@ -1750,6 +1827,14 @@ components:
         durationSec:
           type: integer
           format: int32
+        takeaway:
+          type: string
+        workedExample:
+          type: string
+        cueWords:
+          type: array
+          items:
+            type: string
         elements:
           type: array
           items:

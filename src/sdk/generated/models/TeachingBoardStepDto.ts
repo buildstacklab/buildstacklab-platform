@@ -53,6 +53,24 @@ export interface TeachingBoardStepDto {
     durationSec?: number;
     /**
      * 
+     * @type {string}
+     * @memberof TeachingBoardStepDto
+     */
+    takeaway?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeachingBoardStepDto
+     */
+    workedExample?: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TeachingBoardStepDto
+     */
+    cueWords?: Array<string>;
+    /**
+     * 
      * @type {Array<TeachingBoardElementDto>}
      * @memberof TeachingBoardStepDto
      */
@@ -80,6 +98,9 @@ export function TeachingBoardStepDtoFromJSONTyped(json: any, ignoreDiscriminator
         'heading': json['heading'] == null ? undefined : json['heading'],
         'narration': json['narration'] == null ? undefined : json['narration'],
         'durationSec': json['durationSec'] == null ? undefined : json['durationSec'],
+        'takeaway': json['takeaway'] == null ? undefined : json['takeaway'],
+        'workedExample': json['workedExample'] == null ? undefined : json['workedExample'],
+        'cueWords': json['cueWords'] == null ? undefined : json['cueWords'],
         'elements': json['elements'] == null ? undefined : ((json['elements'] as Array<any>).map(TeachingBoardElementDtoFromJSON)),
     };
 }
@@ -99,6 +120,9 @@ export function TeachingBoardStepDtoToJSONTyped(value?: TeachingBoardStepDto | n
         'heading': value['heading'],
         'narration': value['narration'],
         'durationSec': value['durationSec'],
+        'takeaway': value['takeaway'],
+        'workedExample': value['workedExample'],
+        'cueWords': value['cueWords'],
         'elements': value['elements'] == null ? undefined : ((value['elements'] as Array<any>).map(TeachingBoardElementDtoToJSON)),
     };
 }
