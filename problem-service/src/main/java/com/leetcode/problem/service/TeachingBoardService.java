@@ -40,7 +40,15 @@ public class TeachingBoardService {
     private static final int MAX_CACHED_LESSONS = 64;
     private static final int MAX_PROMPT_CHARS = 3800;
     private static final Pattern BRACKET_CUE = Pattern.compile("\\[(?:cue|pause|emphasis)\\s*:?[^\\]]*\\]", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ITALIC_ASTERISKS = Pattern.compile("(^|\\s)\\*([A-Za-z][^*\\n]{0,60}?)\\*(?=\\s|[.,!?;:\")]|$)");
     private static final Pattern ARRAY_LITERAL = Pattern.compile("\\[\\s*[-\\w\"']+(?:\\s*,\\s*[-\\w\"']+){1,6}\\s*\\]");
+    private static final String[][] INK_UNICODE_REPLACEMENTS = {
+            {"\u2194", "<->"}, {"\u21d4", "<->"},
+            {"\u2192", "->"}, {"\u21d2", "->"},
+            {"\u2260", "!="}, {"\u2264", "<="}, {"\u2265", ">="}, {"\u2248", "~="},
+            {"\u2212", "-"}, {"\u03a3", "Sum "}, {"\u2022", "-"}, {"\u2713", "ok"},
+            {"\u2019", "'"}, {"\u2018", "'"}, {"\u201c", "\""}, {"\u201d", "\""}, {"\u2026", "..."}
+    };
 
     private static final Set<String> ALLOWED_TYPES = Set.of(
             "heading", "bullet", "box", "arrow", "code", "highlight",
@@ -98,7 +106,9 @@ public class TeachingBoardService {
         normalizeLesson(lesson, title, topic, targetMinutes,
                 lesson.getSourceMode() != null ? lesson.getSourceMode() : "AI");
 
-        lessonCache.put(cacheKey, lesson);
+        if (!"FALLBACK".equalsIgnoreCase(lesson.getSourceMode()) || !groqChatClient.isConfigured()) {
+            lessonCache.put(cacheKey, lesson);
+        }
         return lesson;
     }
 
@@ -123,7 +133,7 @@ public class TeachingBoardService {
                 + "Source Material:\n" + content;
 
         GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofText(
-                0.35, 3400, 35, "BuildStackLab-TeachingStudio/2.0");
+                0.65, 6500, 45, "BuildStackLab-TeachingStudio/2.0").withReasoningEffort("low");
         List<GroqChatClient.ChatMessage> messages = List.of(
                 new GroqChatClient.ChatMessage("system", systemPrompt),
                 new GroqChatClient.ChatMessage("user", userPrompt)
@@ -146,7 +156,7 @@ public class TeachingBoardService {
 
     private VisualDirectorPlan runPass2VisualDirector(PedagogyPlan plan) {
         try {
-            // Omit full multi-sentence narration prose from Pass 2 input to stay well under Groq's 8k TPM cap
+            // Include compressed spoken narration so Pass 2 syncs pen cues tightly while staying under Groq's TPM budget
             PedagogyPlan slim = new PedagogyPlan();
             slim.title = plan.title;
             slim.topic = plan.topic;
@@ -167,7 +177,9 @@ public class TeachingBoardService {
                 cp.networkLayers = src.networkLayers;
                 cp.activeIndices = src.activeIndices;
                 cp.codeSnippet = src.codeSnippet;
+                cp.boardLines = src.boardLines;
                 cp.handwrittenNote = src.handwrittenNote;
+                cp.narration = abbreviate(src.narration, 440);
                 cp.takeaway = src.takeaway;
                 cp.cueWords = src.cueWords;
                 cp.keepPrevious = src.keepPrevious;
@@ -176,7 +188,7 @@ public class TeachingBoardService {
             String compactPlanJson = objectMapper.writeValueAsString(slim);
             String systemPrompt = loadPrompt(PASS2_PROMPT_RESOURCE, LEGACY_PROMPT_RESOURCE);
             GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofText(
-                    0.22, 3000, 35, "BuildStackLab-TeachingVisualDirector/2.0");
+                    0.30, 6000, 45, "BuildStackLab-TeachingVisualDirector/2.0").withReasoningEffort("low");
             List<GroqChatClient.ChatMessage> messages = List.of(
                     new GroqChatClient.ChatMessage("system", systemPrompt),
                     new GroqChatClient.ChatMessage("user", "Direct slides for:\n" + compactPlanJson)
@@ -301,22 +313,32 @@ public class TeachingBoardService {
             arr.setId(primaryTargetId);
             elements.add(arr);
         } else if (planStep.workedState != null && !planStep.workedState.isBlank()) {
-            TeachingBoardElementDto hwLeft = studioEl("handwrite", abbreviate(planStep.workedState, 90),
-                    56, 118, 450, 88, "slate", cue1, "write", List.of(), List.of());
+            TeachingBoardElementDto hwLeft = studioEl("handwrite", abbreviate(planStep.workedState, 46),
+                    56, 118, 450, 44, "slate", cue1, "write", List.of(), List.of());
             hwLeft.setId(primaryTargetId);
             elements.add(hwLeft);
         }
 
-        String noteText = nonBlankOr(planStep.handwrittenNote,
-                nonBlankOr(planStep.pdfExcerpt, nonBlankOr(planStep.takeaway, concreteExample)));
-        if (!noteText.isBlank()) {
-            TeachingBoardElementDto hw = studioEl("handwrite", abbreviate(noteText, 92),
-                    560, 128, 460, 88, "blue", cue2, "write", List.of(), List.of());
-            hw.setId("note_anchor");
-            elements.add(hw);
-
-            TeachingBoardElementDto circle = studioEl("pen_circle", "", 560, 128, 220, 54, "red", cue2, "circle", List.of(), List.of());
+        List<String> microLines = buildMicroBoardLines(planStep, concreteExample);
+        List<String> paletteCycle = List.of("slate", "blue", "green", "red");
+        double lineY = 108;
+        String lastNoteId = "";
+        for (int idx = 0; idx < microLines.size(); idx++) {
+            String text = microLines.get(idx);
+            String cue = cues.isEmpty() ? "" : cues.get(Math.min(cues.size() - 1, idx + 1));
+            String color = idx == 0 ? "blue" : paletteCycle.get(idx % paletteCycle.size());
+            TeachingBoardElementDto lineEl = studioEl("handwrite", text,
+                    556, lineY, 450, 38, color, cue, "write", List.of(), List.of());
+            String lineId = idx == 0 ? "note_anchor" : "line_" + (idx + 1);
+            lineEl.setId(lineId);
+            elements.add(lineEl);
+            lastNoteId = lineId;
+            lineY += 48;
+        }
+        if (!microLines.isEmpty()) {
+            TeachingBoardElementDto circle = studioEl("pen_circle", "", 556, 108, 210, 42, "red", cue2, "circle", List.of(), List.of());
             circle.setTargetId("note_anchor");
+            circle.setTargetToken(extractSalientToken(microLines.get(0)));
             elements.add(circle);
         }
 
@@ -325,16 +347,41 @@ public class TeachingBoardService {
                     56, 386, 980, 140, "violet", cue3, "spotlight",
                     List.of(),
                     planStep.activeIndices != null && !planStep.activeIndices.isEmpty() ? planStep.activeIndices : List.of(0)));
-        } else if (planStep.takeaway != null && !planStep.takeaway.isBlank()) {
-            TeachingBoardElementDto ul = studioEl("handwrite", abbreviate(planStep.takeaway, 88),
-                    560, 260, 460, 74, "green", cue3, "write", List.of(), List.of());
-            ul.setId("takeaway_note");
-            elements.add(ul);
-            TeachingBoardElementDto mark = studioEl("pen_underline", "", 560, 310, 320, 12, "amber", cue3, "underline", List.of(), List.of());
-            mark.setTargetId("takeaway_note");
+        } else if (!lastNoteId.isBlank() && microLines.size() >= 2) {
+            String lastCue = cues.isEmpty() ? "" : cues.get(cues.size() - 1);
+            TeachingBoardElementDto mark = studioEl("pen_underline", "", 556, lineY - 12, 260, 12, "amber", lastCue, "underline", List.of(), List.of());
+            mark.setTargetId(lastNoteId);
+            mark.setTargetToken(extractSalientToken(microLines.get(microLines.size() - 1)));
             elements.add(mark);
         }
         return elements;
+    }
+
+    private static List<String> buildMicroBoardLines(PedagogyStepPlan planStep, String concreteExample) {
+        List<String> lines = new ArrayList<>();
+        if (planStep.boardLines != null) {
+            for (String raw : planStep.boardLines) {
+                if (raw == null || raw.isBlank()) continue;
+                lines.add(abbreviate(raw.trim(), 46));
+                if (lines.size() >= 4) return lines;
+            }
+        }
+        List<String> candidates = List.of(
+                nonBlankOr(planStep.handwrittenNote, ""),
+                nonBlankOr(planStep.pdfExcerpt, ""),
+                nonBlankOr(planStep.takeaway, ""),
+                nonBlankOr(concreteExample, "")
+        );
+        for (String src : candidates) {
+            if (src.isBlank()) continue;
+            for (String clause : src.split("\\s*(?:\\n|;|\\|\\||—|\\.\\s+)\\s*")) {
+                String clean = clause.trim();
+                if (clean.isEmpty()) continue;
+                lines.add(abbreviate(clean, 46));
+                if (lines.size() >= 4) return lines;
+            }
+        }
+        return lines;
     }
 
     void normalizeLesson(TeachingBoardLessonDto lesson, String title, String topic, int targetMinutes, String mode) {
@@ -396,6 +443,18 @@ public class TeachingBoardService {
             sanitizeDomainVisualType(el, lessonContextLower);
             t = el.getType();
             splitCollapsedArrayItems(el);
+            if (!"code_spotlight".equals(t) && !"code".equals(t)) {
+                if (el.getText() != null) {
+                    el.setText(toInkSafeAscii(el.getText()));
+                }
+                if (el.getItems() != null && !el.getItems().isEmpty()) {
+                    List<String> safeItems = new ArrayList<>(el.getItems().size());
+                    for (String item : el.getItems()) {
+                        safeItems.add(item != null ? toInkSafeAscii(item) : "");
+                    }
+                    el.setItems(safeItems);
+                }
+            }
 
             String c = el.getColor() == null ? "slate" : el.getColor().trim().toLowerCase(Locale.ROOT);
             if (!ALLOWED_COLORS.contains(c)) {
@@ -414,9 +473,16 @@ public class TeachingBoardService {
             }
             if (el.getTargetId() != null && !el.getTargetId().isBlank()) {
                 String tid = el.getTargetId().trim();
-                el.setTargetId(declaredIds.contains(tid) && !tid.equals(el.getId()) ? tid : "");
+                boolean validTarget = declaredIds.contains(tid) && !tid.equals(el.getId());
+                el.setTargetId(validTarget ? tid : "");
             } else {
                 el.setTargetId("");
+            }
+            if (el.getTargetId().isEmpty()) {
+                el.setTargetToken("");
+            } else if (el.getTargetToken() != null) {
+                String tok = toInkSafeAscii(el.getTargetToken()).trim();
+                el.setTargetToken(tok.isEmpty() ? "" : abbreviate(tok, 32));
             }
 
             if ("plot".equals(t)) {
@@ -439,12 +505,12 @@ public class TeachingBoardService {
                 el.setWidth(clamp(el.getWidth() > 0 ? el.getWidth() : ("pen_underline".equals(t) ? 220 : 120), 28, 600));
                 el.setHeight("pen_underline".equals(t) ? 14 : clamp(el.getHeight() > 0 ? el.getHeight() : 72, 32, 260));
             } else if ("handwrite".equals(t)) {
-                double w = clamp(el.getWidth() > 0 ? el.getWidth() : 380, 140, 880);
-                double h = clamp(el.getHeight() > 0 ? el.getHeight() : 64, 44, 140);
+                double w = clamp(el.getWidth() > 0 ? el.getWidth() : 420, 140, 880);
+                double h = clamp(el.getHeight() > 0 ? el.getHeight() : 40, 34, 120);
                 if (el.getX() + w > 1072) {
                     w = Math.max(140, 1072 - el.getX());
                 }
-                double y = resolveVerticalOverlap(el.getX(), el.getY(), w, h, occupiedBoxes);
+                double y = resolveVerticalOverlap(el.getX(), el.getY(), w, h, occupiedBoxes, 10);
                 el.setY(y);
                 el.setWidth(w);
                 el.setHeight(h);
@@ -459,7 +525,7 @@ public class TeachingBoardService {
                 if (el.getX() + w > 1072) {
                     w = Math.max(180, 1072 - el.getX());
                 }
-                double y = resolveVerticalOverlap(el.getX(), el.getY(), w, h, occupiedBoxes);
+                double y = resolveVerticalOverlap(el.getX(), el.getY(), w, h, occupiedBoxes, 18);
                 el.setY(y);
                 el.setWidth(w);
                 el.setHeight(h);
@@ -479,20 +545,20 @@ public class TeachingBoardService {
 
         if (valid.isEmpty()) {
             valid.add(studioEl("heading", step.getHeading(), 48, 28, 0, 0, "amber", "", "reveal", List.of(), List.of()));
-            valid.add(studioEl("handwrite", abbreviate(step.getNarration(), 96), 48, 120, 680, 96, "blue", "", "write", List.of(), List.of()));
+            valid.add(studioEl("handwrite", abbreviate(step.getNarration(), 46), 48, 120, 440, 42, "blue", "", "write", List.of(), List.of()));
         }
         step.setElements(valid);
     }
 
-    private static double resolveVerticalOverlap(double x, double y, double w, double h, List<double[]> occupied) {
+    private static double resolveVerticalOverlap(double x, double y, double w, double h, List<double[]> occupied, double gapY) {
         double candidateY = y;
         for (int attempt = 0; attempt < 4; attempt++) {
             boolean collides = false;
             for (double[] box : occupied) {
                 boolean xOverlap = x < box[0] + box[2] - 8 && x + w > box[0] + 8;
-                boolean yOverlap = candidateY < box[1] + box[3] - 6 && candidateY + h > box[1] + 6;
+                boolean yOverlap = candidateY < box[1] + box[3] - 4 && candidateY + h > box[1] + 4;
                 if (xOverlap && yOverlap) {
-                    candidateY = Math.min(490 - h, box[1] + box[3] + 18);
+                    candidateY = Math.min(490 - h, box[1] + box[3] + gapY);
                     collides = true;
                     break;
                 }
@@ -535,27 +601,32 @@ public class TeachingBoardService {
             s1Visual.setId("s1_main");
         }
 
-        TeachingBoardElementDto s1Note = studioEl("handwrite", abbreviate(c1, 86),
-                548, 130, 440, 88, "red", "bottleneck", "write", List.of(), List.of());
+        TeachingBoardElementDto s1Note = studioEl("handwrite", abbreviate(c1, 46),
+                548, 118, 440, 40, "slate", "core", "write", List.of(), List.of());
         s1Note.setId("s1_note");
-        TeachingBoardElementDto s1Circle = studioEl("pen_circle", "", 548, 130, 220, 56, "red", "bottleneck", "circle", List.of(), List.of());
-        s1Circle.setTargetId("s1_note");
+        TeachingBoardElementDto s1Warn = studioEl("handwrite", "naive scan -> bottleneck",
+                548, 170, 440, 40, "red", "bottleneck", "write", List.of(), List.of());
+        s1Warn.setId("s1_warn");
+        TeachingBoardElementDto s1Circle = studioEl("pen_circle", "", 548, 170, 220, 42, "red", "bottleneck", "circle", List.of(), List.of());
+        s1Circle.setTargetId("s1_warn");
+        s1Circle.setTargetToken("bottleneck");
 
         TeachingBoardStepDto s1 = new TeachingBoardStepDto(
                 1,
-                "1. Framing " + abbreviate(topic, 34),
-                "Look closely at the core problem in " + title + ". " + c1 + ". Before jumping into implementation, let's isolate why a naive approach creates a bottleneck.",
+                "1. Wait — Why Slow Down Here? (" + abbreviate(topic, 26) + ")",
+                "Okay, pause right here with me and look at " + title + ". " + c1 + ". Before jumping into code — ask yourself: why does a naive scan hit a bottleneck right on the problem core?",
                 38,
                 List.of(
                         studioEl("heading", abbreviate(title, 42) + ": Core Framing", 48, 26, 0, 0, "slate", "", "reveal", List.of(), List.of()),
                         s1Visual,
                         s1Note,
+                        s1Warn,
                         s1Circle
                 )
         );
         s1.setTakeaway(abbreviate(c1, 90));
         s1.setWorkedExample(exampleLabel);
-        s1.setCueWords(List.of("problem", "bottleneck", "core"));
+        s1.setCueWords(List.of("problem", "core", "bottleneck"));
 
         TeachingBoardElementDto s2Visual = hasSampleArray
                 ? studioEl("worked_array", "State Trace", 56, 104, 420, 148, "blue", "transition", "trace", traceCells, List.of(1))
@@ -565,25 +636,33 @@ public class TeachingBoardService {
 
         TeachingBoardElementDto s2Right = isMathOrMl
                 ? studioEl("network_graph", "Stacked Neurons", 530, 100, 480, 250, "blue", "remember", "sketch", List.of(), List.of(0, 1))
-                : studioEl("handwrite", abbreviate(c2, 86), 548, 140, 450, 88, "blue", "remember", "write", List.of(), List.of());
+                : studioEl("handwrite", abbreviate(c2, 46), 548, 118, 450, 40, "blue", "remember", "write", List.of(), List.of());
         if (isMathOrMl) {
             s2Right.setLayers(List.of("x1,x2,x3", "h1,h2", "y"));
         }
         s2Right.setId("s2_right");
+        TeachingBoardElementDto s2Invariant = isMathOrMl
+                ? null
+                : studioEl("handwrite", "reuse state -> skip repeat", 548, 170, 440, 40, "green", "invariant", "write", List.of(), List.of());
+        if (s2Invariant != null) s2Invariant.setId("s2_inv");
         TeachingBoardElementDto s2Underline = studioEl("pen_underline", "", 548, 198, 280, 12, "amber", "invariant", "underline", List.of(), List.of());
-        s2Underline.setTargetId("s2_right");
+        s2Underline.setTargetId(s2Invariant != null ? "s2_inv" : "s2_right");
+        if (s2Invariant != null) s2Underline.setTargetToken("repeat");
+
+        List<TeachingBoardElementDto> s2Elements = new ArrayList<>(List.of(
+                studioEl("heading", "Core State Transition", 48, 26, 0, 0, "blue", "", "reveal", List.of(), List.of()),
+                s2Visual,
+                s2Right
+        ));
+        if (s2Invariant != null) s2Elements.add(s2Invariant);
+        s2Elements.add(s2Underline);
 
         TeachingBoardStepDto s2 = new TeachingBoardStepDto(
                 2,
-                "2. Core Mechanism & State Transition",
-                "Now trace the key transition in " + topic + ". " + c2 + ". Remember this intermediate invariant rather than recomputing earlier work.",
+                "2. Here's What Actually Clicks",
+                "Now watch how cleanly " + topic + " handles that transition. " + c2 + ". Notice why we remember this invariant instead of redoing work we already did?",
                 42,
-                List.of(
-                        studioEl("heading", "Core State Transition", 48, 26, 0, 0, "blue", "", "reveal", List.of(), List.of()),
-                        s2Visual,
-                        s2Right,
-                        s2Underline
-                )
+                s2Elements
         );
         s2.setTakeaway(abbreviate(c2, 90));
         s2.setWorkedExample(exampleLabel);
@@ -686,7 +765,19 @@ public class TeachingBoardService {
         if (raw == null) return "";
         String cleaned = BRACKET_CUE.matcher(raw).replaceAll(" ");
         cleaned = cleaned.replace("`", "").replace("**", "").replace("##", "").replace("#", "");
+        cleaned = ITALIC_ASTERISKS.matcher(cleaned).replaceAll("$1$2");
         return cleaned.replaceAll("\\s+", " ").trim();
+    }
+
+    static String toInkSafeAscii(String raw) {
+        if (raw == null || raw.isEmpty()) return raw == null ? "" : raw;
+        String out = raw;
+        for (String[] pair : INK_UNICODE_REPLACEMENTS) {
+            if (out.contains(pair[0])) {
+                out = out.replace(pair[0], pair[1]);
+            }
+        }
+        return out.replaceAll("Sum\\s{2,}", "Sum ");
     }
 
     private static List<String> filterCueWordsInNarration(List<String> cues, String narration) {
@@ -883,6 +974,21 @@ public class TeachingBoardService {
         return clean.length() <= maxLen ? clean : clean.substring(0, Math.max(0, maxLen - 3)) + "...";
     }
 
+    /** Picks a meaningful trailing variable, digit/result, or keyword inside a micro-line for token circling. */
+    private static String extractSalientToken(String line) {
+        if (line == null || line.isBlank()) return "";
+        String[] parts = line.trim().split("\\s+");
+        if (parts.length <= 1) return line.trim();
+        Set<String> operators = Set.of("=", "->", "=>", "!=", "<=", ">=", "+", "-", "*", "/", "|", ":");
+        for (int i = parts.length - 1; i >= 0; i--) {
+            String cleaned = parts[i].replaceAll("^[(,;:\"]+|[,;:\"')]+$", "");
+            if (!cleaned.isEmpty() && !operators.contains(cleaned) && cleaned.matches(".*[a-zA-Z0-9].*")) {
+                return cleaned.length() <= 24 ? cleaned : cleaned.substring(0, 24);
+            }
+        }
+        return parts[parts.length - 1];
+    }
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class PedagogyPlan {
         public String title;
@@ -908,6 +1014,7 @@ public class TeachingBoardService {
         public List<Integer> activeIndices = new ArrayList<>();
         public String codeSnippet;
         public String pdfExcerpt;
+        public List<String> boardLines = new ArrayList<>();
         public String handwrittenNote;
         public String narration;
         public String takeaway;
