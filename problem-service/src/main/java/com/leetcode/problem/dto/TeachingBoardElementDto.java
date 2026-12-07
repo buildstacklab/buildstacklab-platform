@@ -54,6 +54,9 @@ public class TeachingBoardElementDto {
     @Schema(description = "Target element id to snap circles, underlines, braces, or arrows onto measured bounds")
     private String targetId;
 
+    @Schema(description = "Optional specific token/substring inside targetId element to circle or underline cleanly (e.g. '3', 'baaa', 'O(log n)')")
+    private String targetToken;
+
     @JsonProperty("xLabel")
     @Schema(description = "Horizontal axis label for plot elements")
     private String xLabel;
@@ -203,6 +206,14 @@ public class TeachingBoardElementDto {
 
     public void setTargetId(String targetId) {
         this.targetId = targetId;
+    }
+
+    public String getTargetToken() {
+        return targetToken;
+    }
+
+    public void setTargetToken(String targetToken) {
+        this.targetToken = targetToken;
     }
 
     @JsonProperty("xLabel")

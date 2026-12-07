@@ -1798,6 +1798,10 @@ components:
           type: string
           description: "Target element id to snap circles, underlines, braces, or\
             \ arrows onto measured bounds"
+        targetToken:
+          type: string
+          description: "Optional specific token/substring inside targetId element\
+            \ to circle or underline cleanly (e.g. '3', 'baaa', 'O(log n)')"
         curve:
           type: string
           description: "Mathematical curve shape for plot elements: linear | relu\

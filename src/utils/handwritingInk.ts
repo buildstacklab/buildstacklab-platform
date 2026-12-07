@@ -1,7 +1,12 @@
 import { getStroke } from 'perfect-freehand';
 import rough from 'roughjs';
 import type { Drawable } from 'roughjs/bin/core';
-import { futural, scripts } from 'hersheytext/hersheytext.min.json';
+import { futural } from 'hersheytext/hersheytext.min.json';
+import {
+  EMS_FELIX_GLYPHS,
+  EMS_READABILITY_ITALIC_GLYPHS,
+  type EmsGlyphData,
+} from './emsInkFonts';
 
 export type HandwritingFontStyle = 'print' | 'cursive';
 
@@ -9,13 +14,29 @@ export interface InkPoint {
   x: number;
   y: number;
   p: number;
+  /** Cumulative curvature-weighted kinematic time from segment start. */
+  t: number;
 }
 
 export interface InkSegment {
   points: InkPoint[];
   cumStart: number;
   length: number;
+  cumTimeStart: number;
+  timeSpan: number;
+  wordIndex: number;
   fullPath2D: Path2D | null;
+}
+
+export interface HandwrittenWordSpan {
+  wordIndex: number;
+  text: string;
+  tStart: number;
+  tEnd: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface HandwrittenLayout {
@@ -23,13 +44,21 @@ export interface HandwrittenLayout {
   height: number;
   lineHeight: number;
   segments: InkSegment[];
+  words: HandwrittenWordSpan[];
   totalLength: number;
+  totalTime: number;
+}
+
+export interface InkTip {
+  x: number;
+  y: number;
+  angle?: number;
 }
 
 export interface DrawHandwritingResult {
   width: number;
   height: number;
-  tip: { x: number; y: number } | null;
+  tip: InkTip | null;
 }
 
 interface HersheyGlyph {
@@ -41,10 +70,12 @@ interface HersheyFontJson {
   chars: HersheyGlyph[];
 }
 
-const FONT_MAP: Record<HandwritingFontStyle, HersheyFontJson> = {
-  print: futural as HersheyFontJson,
-  cursive: scripts as HersheyFontJson,
+const FONT_MAP: Record<HandwritingFontStyle, Record<string, EmsGlyphData>> = {
+  print: EMS_READABILITY_ITALIC_GLYPHS,
+  cursive: EMS_FELIX_GLYPHS,
 };
+
+const FALLBACK_HERSHEY = futural as HersheyFontJson;
 
 const LAYOUT_CACHE = new Map<string, HandwrittenLayout>();
 const MAX_LAYOUT_CACHE = 320;
@@ -64,26 +95,33 @@ function normalizeInkText(raw: string): string {
     .replace(/\u03B8/g, 'theta ')
     .replace(/\u03B1/g, 'alpha ')
     .replace(/\u03BB/g, 'lambda ')
-    .replace(/\u00B7|\u22C5/g, '*')
+    .replace(/\u22C5/g, '\u00B7')
     .replace(/\u2208/g, ' in ')
     .replace(/\u221E/g, 'inf')
     .replace(/\u2248/g, '~')
-    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[\u2010-\u2012\u2212]/g, '-')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/\u2264/g, '<=')
     .replace(/\u2265/g, '>=')
     .replace(/\u2260/g, '!=')
-    .replace(/\u00D7/g, '*')
     .replace(/\u2026/g, '...')
     .replace(/\u2713|\u2714/g, 'v')
     .replace(/[\u202F\u00A0]/g, ' ')
-    .replace(/[^\x20-\x7E\n]/g, ' ');
+    .replace(/[^\x20-\x7E\n\u00B0\u00B1\u00B2\u00B3\u00B7\u00B9\u00D7\u00F7\u2013\u2014]/g, ' ');
 }
 
 function seededNoise(seed: number): number {
   const s = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return s - Math.floor(s);
+}
+
+interface GlyphMetrics {
+  polylines: { x: number; y: number }[][];
+  minX: number;
+  maxX: number;
+  advance: number;
+  usesNativeBearings: boolean;
 }
 
 function parseHersheyPolylines(d: string | undefined): { x: number; y: number }[][] {
@@ -103,16 +141,17 @@ function parseHersheyPolylines(d: string | undefined): { x: number; y: number }[
   return subpaths;
 }
 
-function getGlyphMetrics(font: HersheyFontJson, ch: string): { polylines: { x: number; y: number }[][]; minX: number; advance: number } {
-  if (ch === ' ') {
-    return { polylines: [], minX: 0, advance: 11 };
-  }
-  const code = ch.charCodeAt(0);
-  const glyph = code >= 33 && code <= 126 ? font.chars[code - 33] : undefined;
-  if (!glyph) {
-    return { polylines: [], minX: 0, advance: 10 };
-  }
-  const polylines = parseHersheyPolylines(glyph.d);
+function unpackFlatPolylines(flatList: number[][]): { x: number; y: number }[][] {
+  return flatList.map((flat) => {
+    const poly: { x: number; y: number }[] = [];
+    for (let i = 0; i + 1 < flat.length; i += 2) {
+      poly.push({ x: flat[i], y: flat[i + 1] });
+    }
+    return poly;
+  });
+}
+
+function measurePolyXSpan(polylines: { x: number; y: number }[][]): { minX: number; maxX: number } {
   let minX = Infinity;
   let maxX = -Infinity;
   for (const poly of polylines) {
@@ -121,51 +160,189 @@ function getGlyphMetrics(font: HersheyFontJson, ch: string): { polylines: { x: n
       if (pt.x > maxX) maxX = pt.x;
     }
   }
+  return { minX, maxX };
+}
+
+function getGlyphMetrics(font: Record<string, EmsGlyphData>, ch: string): GlyphMetrics {
+  const ems = font[ch];
+  if (ems) {
+    if (ems.p.length === 0) {
+      return { polylines: [], minX: 0, maxX: 0, advance: ems.a, usesNativeBearings: true };
+    }
+    const polylines = unpackFlatPolylines(ems.p);
+    const { minX, maxX } = measurePolyXSpan(polylines);
+    return {
+      polylines,
+      minX: Number.isFinite(minX) ? minX : 0,
+      maxX: Number.isFinite(maxX) ? maxX : ems.a,
+      advance: ems.a,
+      usesNativeBearings: true,
+    };
+  }
+
+  const code = ch.charCodeAt(0);
+  const glyph = code >= 33 && code <= 126 ? FALLBACK_HERSHEY.chars[code - 33] : undefined;
+  if (!glyph) {
+    return { polylines: [], minX: 0, maxX: 0, advance: font[' ']?.a ?? 11.5, usesNativeBearings: true };
+  }
+  const polylines = parseHersheyPolylines(glyph.d);
+  const { minX, maxX } = measurePolyXSpan(polylines);
   if (!Number.isFinite(minX)) {
-    return { polylines: [], minX: 0, advance: Math.max(8, (glyph.o ?? 8) * 1.35) };
+    const adv = Math.max(8, (glyph.o ?? 8) * 1.35);
+    return { polylines: [], minX: 0, maxX: adv, advance: adv, usesNativeBearings: false };
   }
   const span = maxX - minX;
-  return {
-    polylines,
-    minX,
-    advance: Math.max(span + 4.2, (glyph.o ?? 8) * 1.25),
-  };
+  const advance = Math.max(span + 4.2, (glyph.o ?? 8) * 1.25);
+  return { polylines, minX, maxX: span + 1.2, advance, usesNativeBearings: false };
+}
+
+/**
+ * Applies two corner-preserving Chaikin subdivision passes so rounded glyphs lose
+ * polygonal facets while sharp deliberate vertices (V, L, E, brackets) stay crisp.
+ */
+function smoothPolylineChaikin(pts: { x: number; y: number }[], passes = 2): { x: number; y: number }[] {
+  // Collapse near-duplicate knots before tangent checks so micro-segments don't distort angles
+  let cur: { x: number; y: number }[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = cur[cur.length - 1];
+    if (i === pts.length - 1 || Math.hypot(pts[i].x - prev.x, pts[i].y - prev.y) >= 0.15) {
+      cur.push(pts[i]);
+    }
+  }
+  for (let pass = 0; pass < passes; pass++) {
+    if (cur.length < 3) break;
+    const isSharp = new Array<boolean>(cur.length).fill(false);
+    isSharp[0] = true;
+    isSharp[cur.length - 1] = true;
+
+    for (let i = 1; i < cur.length - 1; i++) {
+      const ax = cur[i].x - cur[i - 1].x;
+      const ay = cur[i].y - cur[i - 1].y;
+      const bx = cur[i + 1].x - cur[i].x;
+      const by = cur[i + 1].y - cur[i].y;
+      const la = Math.hypot(ax, ay);
+      const lb = Math.hypot(bx, by);
+      if (la < 1e-4 || lb < 1e-4) {
+        isSharp[i] = true;
+        continue;
+      }
+      const dot = (ax * bx + ay * by) / (la * lb);
+      // Preserve intentional vertices (~>70 deg turn) so capitals and symbols never mush
+      if (dot < 0.34) isSharp[i] = true;
+    }
+
+    const next: { x: number; y: number }[] = [cur[0]];
+    for (let i = 0; i < cur.length - 1; i++) {
+      const a = cur[i];
+      const b = cur[i + 1];
+      if (!isSharp[i]) {
+        next.push({ x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y });
+      }
+      if (!isSharp[i + 1]) {
+        next.push({ x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y });
+      } else {
+        next.push(b);
+      }
+    }
+
+    const deduped: { x: number; y: number }[] = [next[0]];
+    for (let i = 1; i < next.length; i++) {
+      const prev = deduped[deduped.length - 1];
+      if (Math.hypot(next[i].x - prev.x, next[i].y - prev.y) >= 0.08) {
+        deduped.push(next[i]);
+      }
+    }
+    cur = deduped;
+  }
+  return cur;
 }
 
 function densifyAndPressurePolyline(pts: { x: number; y: number }[]): InkPoint[] {
   if (pts.length === 0) return [];
   if (pts.length === 1) {
     return [
-      { x: pts[0].x, y: pts[0].y, p: 0.65 },
-      { x: pts[0].x + 0.6, y: pts[0].y + 0.4, p: 0.45 },
+      { x: pts[0].x, y: pts[0].y, p: 0.65, t: 0 },
+      { x: pts[0].x + 0.6, y: pts[0].y + 0.4, p: 0.45, t: 0.8 },
     ];
   }
 
-  const dense: { x: number; y: number; dy: number }[] = [{ x: pts[0].x, y: pts[0].y, dy: 0 }];
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
+  const smoothed = smoothPolylineChaikin(pts, 2);
+  const dense: { x: number; y: number; uy: number; stepCost: number }[] = [
+    { x: smoothed[0].x, y: smoothed[0].y, uy: 0, stepCost: 0 },
+  ];
+  let prevUx = 1;
+  let prevUy = 0;
+
+  for (let i = 1; i < smoothed.length; i++) {
+    const a = smoothed[i - 1];
+    const b = smoothed[i];
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const dist = Math.hypot(dx, dy);
-    const steps = Math.max(1, Math.ceil(dist / 2.2));
+    const ux = dist > 1e-4 ? dx / dist : prevUx;
+    const uy = dist > 1e-4 ? dy / dist : 0;
+    const turn = i > 1 ? Math.max(0, 1 - (prevUx * ux + prevUy * uy)) : 0;
+    // Slow pen smoothly through sharp turns/tight loops (~up to 1.85x dwell), glide fast along straight strokes
+    const curvatureSlowdown = 1 + 0.85 * Math.min(1.2, turn);
+    const steps = Math.max(1, Math.ceil(dist / 1.8));
+    const perStepDist = dist / steps;
     for (let s = 1; s <= steps; s++) {
-      const t = s / steps;
-      dense.push({ x: a.x + dx * t, y: a.y + dy * t, dy });
+      const frac = s / steps;
+      dense.push({
+        x: a.x + dx * frac,
+        y: a.y + dy * frac,
+        uy,
+        stepCost: perStepDist * (s === 1 ? curvatureSlowdown : 1 + 0.35 * Math.min(1.2, turn)),
+      });
     }
+    if (dist > 1e-4) {
+      prevUx = ux;
+      prevUy = uy;
+    }
+  }
+  if (dense.length > 1) {
+    dense[0].uy = dense[1].uy;
   }
 
   const n = dense.length;
-  return dense.map((pt, idx) => {
+  let pressures = dense.map((pt, idx) => {
     const ratio = n <= 1 ? 0.5 : idx / (n - 1);
-    const bell = Math.sin(Math.PI * clamp(ratio, 0.06, 0.94));
-    const downBoost = pt.dy > 0.2 ? 0.14 : -0.05;
-    return {
-      x: pt.x,
-      y: pt.y,
-      p: clamp(0.36 + 0.48 * bell + downBoost, 0.25, 0.95),
-    };
+    const bell = Math.pow(Math.sin(Math.PI * clamp(ratio, 0.05, 0.95)), 0.68);
+    // Downstrokes carry noticeably fuller nib pressure than light return upstrokes
+    const directional = pt.uy >= 0 ? pt.uy * 0.21 : pt.uy * 0.14;
+    return clamp(0.36 + 0.41 * bell + directional, 0.22, 0.94);
   });
+
+  // Two light moving-average passes keep nib weight transitions fluid along curves
+  for (let pass = 0; pass < 2 && pressures.length >= 3; pass++) {
+    const filtered = new Array<number>(pressures.length);
+    filtered[0] = pressures[0];
+    filtered[pressures.length - 1] = pressures[pressures.length - 1];
+    for (let i = 1; i < pressures.length - 1; i++) {
+      filtered[i] = 0.25 * pressures[i - 1] + 0.5 * pressures[i] + 0.25 * pressures[i + 1];
+    }
+    pressures = filtered;
+  }
+
+  let runningT = 0;
+  return dense.map((pt, idx) => {
+    runningT += pt.stepCost;
+    return { x: pt.x, y: pt.y, p: pressures[idx], t: runningT };
+  });
+}
+
+function buildInkPath2D(rawPoints: number[][], penWidth: number, fontSize: number): Path2D | null {
+  if (rawPoints.length < 2) return null;
+  const outline = getStroke(rawPoints, {
+    size: penWidth,
+    thinning: 0.52,
+    smoothing: 0.68,
+    streamline: 0.5,
+    simulatePressure: false,
+    start: { cap: true, taper: Math.max(1.1, fontSize * 0.085) },
+    end: { cap: true, taper: Math.max(1.6, fontSize * 0.125) },
+  });
+  return buildPolygonPath2D(outline);
 }
 
 function buildPolygonPath2D(outline: number[][]): Path2D | null {
@@ -197,7 +374,7 @@ export function buildHandwrittenLayout(
   fontSize = 20,
   maxWidth = 680,
   style: HandwritingFontStyle = 'print',
-  penWidth = 2.6
+  penWidth = Math.max(1.85, fontSize * 0.112)
 ): HandwrittenLayout {
   const clean = normalizeInkText(rawText || '').trim();
   const key = `${style}|${fontSize}|${Math.round(maxWidth)}|${penWidth.toFixed(1)}|${clean}`;
@@ -207,9 +384,7 @@ export function buildHandwrittenLayout(
   const font = FONT_MAP[style] || FONT_MAP.print;
   const scale = fontSize / 21;
   const lineHeight = Math.round(fontSize * 1.48);
-  const slant = style === 'cursive' ? -0.1 : -0.03;
 
-  // Compute word-wrapped lines using exact Hershey advances
   const lines: string[] = [];
   for (const para of clean.split('\n')) {
     const words = para.split(/\s+/).filter(Boolean);
@@ -219,7 +394,7 @@ export function buildHandwrittenLayout(
     }
     let current = words[0];
     let currentW = measureWordWidth(font, current, scale);
-    const spaceW = 11 * scale;
+    const spaceW = getGlyphMetrics(font, ' ').advance * scale;
     for (let i = 1; i < words.length; i++) {
       const wW = measureWordWidth(font, words[i], scale);
       if (currentW + spaceW + wW <= maxWidth) {
@@ -235,26 +410,88 @@ export function buildHandwrittenLayout(
   }
 
   const segments: InkSegment[] = [];
+  const words: HandwrittenWordSpan[] = [];
   let maxMeasuredW = 0;
   let runningLen = 0;
+  let runningTime = 0;
+  let pendingPause = 0;
+  let lastTip: { x: number; y: number } | null = null;
   let charCounter = 0;
+  let wordIdx = 0;
 
   lines.forEach((line, lineIdx) => {
-    let cursorX = 0;
+    const firstMetrics = line.length > 0 ? getGlyphMetrics(font, line[0]) : null;
+    const leftPad = firstMetrics && firstMetrics.usesNativeBearings && firstMetrics.minX < 0
+      ? (-firstMetrics.minX + 0.6) * scale
+      : 0;
+    let cursorX = leftPad;
+    let maxRightEdge = cursorX;
     const baselineOffsetY = lineIdx * lineHeight;
+    let curWordText = '';
+    let curWordStart = runningTime;
+    let curWordHasInk = false;
+    let wMinX = Infinity;
+    let wMinY = Infinity;
+    let wMaxX = -Infinity;
+    let wMaxY = -Infinity;
+
+    const flushWord = () => {
+      if (curWordHasInk && curWordText) {
+        const pad = Math.max(1.5, penWidth * 0.55);
+        const safeMinX = Number.isFinite(wMinX) ? wMinX - pad : Math.max(0, cursorX - fontSize);
+        const safeMinY = Number.isFinite(wMinY) ? wMinY - pad : baselineOffsetY;
+        const safeMaxX = Number.isFinite(wMaxX) ? wMaxX + pad : cursorX;
+        const safeMaxY = Number.isFinite(wMaxY) ? wMaxY + pad : baselineOffsetY + fontSize;
+        words.push({
+          wordIndex: wordIdx,
+          text: curWordText,
+          tStart: curWordStart,
+          tEnd: Math.max(curWordStart + 0.1, runningTime),
+          x: safeMinX,
+          y: safeMinY,
+          width: Math.max(6, safeMaxX - safeMinX),
+          height: Math.max(fontSize * 0.75, safeMaxY - safeMinY),
+        });
+        wordIdx++;
+      }
+      curWordText = '';
+      curWordHasInk = false;
+      wMinX = Infinity;
+      wMinY = Infinity;
+      wMaxX = -Infinity;
+      wMaxY = -Infinity;
+    };
 
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
+      if (ch === ' ') {
+        flushWord();
+        pendingPause += fontSize * 0.58;
+        cursorX += getGlyphMetrics(font, ch).advance * scale;
+        maxRightEdge = Math.max(maxRightEdge, cursorX);
+        continue;
+      }
+
+      if (!curWordHasInk) {
+        curWordStart = runningTime + pendingPause;
+      }
+      curWordText += ch;
+
       const glyph = getGlyphMetrics(font, ch);
       const jitterSeed = charCounter++ * 37 + ch.charCodeAt(0);
-      const yDrift = (seededNoise(jitterSeed) - 0.5) * 1.1;
-      const microTilt = (seededNoise(jitterSeed + 7) - 0.5) * 0.04;
+      // Smooth multi-word baseline drift + subtle per-letter organic variation
+      const wave =
+        Math.sin(cursorX * 0.024 + lineIdx * 2.1) * (fontSize * 0.032) +
+        Math.cos(cursorX * 0.009 + clean.length * 0.3) * (fontSize * 0.02);
+      const yDrift = wave + (seededNoise(jitterSeed) - 0.5) * Math.max(0.5, fontSize * 0.036);
+      const microScale = 1 + (seededNoise(jitterSeed + 3) - 0.5) * 0.045;
+      const microTilt = (seededNoise(jitterSeed + 7) - 0.5) * 0.048;
 
       for (const poly of glyph.polylines) {
         const transformed = poly.map((pt) => {
-          const lx = pt.x - glyph.minX + 1.2;
-          const ly = pt.y;
-          const tiltedX = lx + (18 - ly) * (slant + microTilt);
+          const lx = glyph.usesNativeBearings ? pt.x : pt.x - glyph.minX + 1.2;
+          const ly = 21 - (21 - pt.y) * microScale;
+          const tiltedX = lx + (13 - ly) * microTilt;
           return {
             x: cursorX + tiltedX * scale,
             y: baselineOffsetY + ly * scale + yDrift,
@@ -262,26 +499,51 @@ export function buildHandwrittenLayout(
         });
         const points = densifyAndPressurePolyline(transformed);
         const length = polylineLength(points);
-        const fullOutline = getStroke(points.map((p) => [p.x, p.y, p.p]), {
-          size: penWidth,
-          thinning: 0.4,
-          smoothing: 0.6,
-          streamline: 0.45,
-          simulatePressure: false,
-          start: { cap: true, taper: 1.5 },
-          end: { cap: true, taper: 2.5 },
-        });
+        const timeSpan = Math.max(0.5, points[points.length - 1]?.t ?? length);
+        const firstPt = points[0];
+        const airJump = lastTip && firstPt ? Math.hypot(firstPt.x - lastTip.x, firstPt.y - lastTip.y) : 0;
+        const liftPause = lastTip ? Math.min(fontSize * 0.9, 1.4 + airJump * 0.12) : 0;
+        runningTime += pendingPause + liftPause;
+        pendingPause = 0;
+
+        const rawPts = points.map((p) => [p.x, p.y, p.p]);
+        for (const p of points) {
+          if (p.x < wMinX) wMinX = p.x;
+          if (p.y < wMinY) wMinY = p.y;
+          if (p.x > wMaxX) wMaxX = p.x;
+          if (p.y > wMaxY) wMaxY = p.y;
+        }
         segments.push({
           points,
           cumStart: runningLen,
           length,
-          fullPath2D: buildPolygonPath2D(fullOutline),
+          cumTimeStart: runningTime,
+          timeSpan,
+          wordIndex: wordIdx,
+          fullPath2D: buildInkPath2D(rawPts, penWidth, fontSize),
         });
+        curWordHasInk = true;
         runningLen += length;
+        runningTime += timeSpan;
+        lastTip = points[points.length - 1] ?? lastTip;
+      }
+
+      if (ch === ',' || ch === ';' || ch === ':') {
+        pendingPause += fontSize * 0.45;
+      } else if (ch === '.' || ch === '!' || ch === '?') {
+        pendingPause += fontSize * 0.72;
+      }
+
+      if (glyph.polylines.length > 0) {
+        maxRightEdge = Math.max(maxRightEdge, cursorX + glyph.maxX * scale);
       }
       cursorX += glyph.advance * scale;
+      maxRightEdge = Math.max(maxRightEdge, cursorX);
     }
-    maxMeasuredW = Math.max(maxMeasuredW, cursorX);
+
+    flushWord();
+    pendingPause += fontSize * 0.85;
+    maxMeasuredW = Math.max(maxMeasuredW, maxRightEdge);
   });
 
   const layout: HandwrittenLayout = {
@@ -289,7 +551,9 @@ export function buildHandwrittenLayout(
     height: Math.max(lineHeight, lines.length * lineHeight),
     lineHeight,
     segments,
+    words,
     totalLength: Math.max(1, runningLen),
+    totalTime: Math.max(1, runningTime),
   };
 
   if (LAYOUT_CACHE.size >= MAX_LAYOUT_CACHE) {
@@ -300,7 +564,7 @@ export function buildHandwrittenLayout(
   return layout;
 }
 
-function measureWordWidth(font: HersheyFontJson, word: string, scale: number): number {
+function measureWordWidth(font: Record<string, EmsGlyphData>, word: string, scale: number): number {
   let w = 0;
   for (let i = 0; i < word.length; i++) {
     w += getGlyphMetrics(font, word[i]).advance * scale;
@@ -320,6 +584,50 @@ export function measureHandwrittenText(
 }
 
 /**
+ * Resolves the local pixel bounding box of a single word or contiguous phrase inside a
+ * handwritten layout so pen circles and underlines snap tightly onto specific tokens.
+ */
+export function findTokenBoxInLayout(
+  layout: HandwrittenLayout,
+  token: string
+): { x: number; y: number; width: number; height: number } | null {
+  const target = normalizeInkText(token || '').trim().toLowerCase();
+  if (!target || layout.words.length === 0) return null;
+
+  const stripEdges = (s: string) => s.replace(/^[(,;:"']+|[,;:"')]+$/g, '');
+  const normTarget = stripEdges(target);
+
+  for (const w of layout.words) {
+    const wl = w.text.toLowerCase();
+    const ws = stripEdges(wl);
+    if (wl === target || ws === target || (normTarget && ws === normTarget)) {
+      return { x: w.x, y: w.y, width: w.width, height: w.height };
+    }
+  }
+
+  for (let start = 0; start < layout.words.length; start++) {
+    let joined = '';
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let end = start; end < Math.min(layout.words.length, start + 5); end++) {
+      const w = layout.words[end];
+      joined = joined ? `${joined} ${w.text.toLowerCase()}` : w.text.toLowerCase();
+      minX = Math.min(minX, w.x);
+      minY = Math.min(minY, w.y);
+      maxX = Math.max(maxX, w.x + w.width);
+      maxY = Math.max(maxY, w.y + w.height);
+      if (joined.includes(target) || (normTarget && stripEdges(joined).includes(normTarget))) {
+        return { x: minX, y: minY, width: Math.max(6, maxX - minX), height: Math.max(12, maxY - minY) };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * Progressively paints centerline single-stroke handwriting with tapered felt-tip pressure ink
  * and returns the rendered bounding dimensions plus exact current nib coordinates.
  */
@@ -335,41 +643,44 @@ export function drawHandwrittenText(
     maxWidth?: number;
     style?: HandwritingFontStyle;
     penWidth?: number;
+    normalizedTimeOverride?: number;
   }
 ): DrawHandwritingResult {
   const fontSize = opts.fontSize ?? 20;
   const maxWidth = opts.maxWidth ?? 680;
   const style = opts.style ?? 'print';
-  const penWidth = opts.penWidth ?? Math.max(2.1, fontSize * 0.125);
+  const penWidth = opts.penWidth ?? Math.max(1.85, fontSize * 0.112);
   const layout = buildHandwrittenLayout(text, fontSize, maxWidth, style, penWidth);
-  const clamped = clamp(progress, 0, 1);
+  const clamped = clamp(opts.normalizedTimeOverride ?? progress, 0, 1);
 
   if (clamped <= 0.005 || layout.segments.length === 0) {
     return { width: layout.width, height: layout.height, tip: null };
   }
 
-  const targetLen = layout.totalLength * clamped;
-  let activeTip: { x: number; y: number } | null = null;
+  // Advance by curvature + inter-word pause time rather than robotic linear distance
+  const targetTime = layout.totalTime * clamped;
+  let activeTip: InkTip | null = null;
 
   ctx.save();
   ctx.translate(x, y);
   ctx.fillStyle = opts.color;
 
   for (const seg of layout.segments) {
-    if (seg.cumStart >= targetLen) break;
+    if (seg.cumTimeStart >= targetTime) break;
 
-    const endLen = seg.cumStart + seg.length;
-    if (endLen <= targetLen && seg.fullPath2D) {
+    const endTime = seg.cumTimeStart + seg.timeSpan;
+    if (endTime <= targetTime && seg.fullPath2D) {
       ctx.fill(seg.fullPath2D);
       const lastPt = seg.points[seg.points.length - 1];
-      activeTip = { x: x + lastPt.x, y: y + lastPt.y };
+      const prevPt = seg.points[seg.points.length - 2] ?? lastPt;
+      const angle = Math.atan2(lastPt.y - prevPt.y, lastPt.x - prevPt.x);
+      activeTip = { x: x + lastPt.x, y: y + lastPt.y, angle };
       continue;
     }
 
-    // Slice partial active segment smoothly by arc length
-    const remaining = Math.max(0.2, targetLen - seg.cumStart);
+    // Slice partial active segment smoothly using curvature-weighted point timestamps
+    const localTargetT = Math.max(0.05, targetTime - seg.cumTimeStart);
     const partial: number[][] = [];
-    let walked = 0;
     for (let i = 0; i < seg.points.length; i++) {
       const cur = seg.points[i];
       if (i === 0) {
@@ -377,31 +688,24 @@ export function drawHandwrittenText(
         continue;
       }
       const prev = seg.points[i - 1];
-      const stepDist = Math.hypot(cur.x - prev.x, cur.y - prev.y);
-      if (walked + stepDist <= remaining) {
+      if (cur.t <= localTargetT) {
         partial.push([cur.x, cur.y, cur.p]);
-        walked += stepDist;
+        const angle = Math.atan2(cur.y - prev.y, cur.x - prev.x);
+        activeTip = { x: x + cur.x, y: y + cur.y, angle };
       } else {
-        const frac = stepDist > 0 ? clamp((remaining - walked) / stepDist, 0, 1) : 1;
+        const dt = cur.t - prev.t;
+        const frac = dt > 1e-4 ? clamp((localTargetT - prev.t) / dt, 0, 1) : 1;
         const ix = prev.x + (cur.x - prev.x) * frac;
         const iy = prev.y + (cur.y - prev.y) * frac;
-        partial.push([ix, iy, cur.p]);
-        activeTip = { x: x + ix, y: y + iy };
+        partial.push([ix, iy, prev.p + (cur.p - prev.p) * frac]);
+        const angle = Math.atan2(cur.y - prev.y, cur.x - prev.x);
+        activeTip = { x: x + ix, y: y + iy, angle };
         break;
       }
     }
 
     if (partial.length >= 2) {
-      const outline = getStroke(partial, {
-        size: penWidth,
-        thinning: 0.4,
-        smoothing: 0.6,
-        streamline: 0.45,
-        simulatePressure: false,
-        start: { cap: true, taper: 1.5 },
-        end: { cap: true, taper: 2.5 },
-      });
-      const path2d = buildPolygonPath2D(outline);
+      const path2d = buildInkPath2D(partial, penWidth, fontSize);
       if (path2d) ctx.fill(path2d);
     }
     break;
@@ -494,13 +798,13 @@ export function drawRoughDrawableProgressively(
   progress: number,
   color: string,
   strokeWidth = 2.2
-): { x: number; y: number } | null {
+): InkTip | null {
   const clamped = clamp(progress, 0, 1);
   if (clamped <= 0.005) return null;
 
   const { polylines, totalLength } = extractRoughPolylines(drawable);
   const targetLen = totalLength * clamped;
-  let tip: { x: number; y: number } | null = null;
+  let tip: InkTip | null = null;
 
   ctx.save();
   ctx.strokeStyle = color;
@@ -518,7 +822,9 @@ export function drawRoughDrawableProgressively(
         ctx.lineTo(poly.pts[i].x, poly.pts[i].y);
       }
       ctx.stroke();
-      tip = poly.pts[poly.pts.length - 1];
+      const last = poly.pts[poly.pts.length - 1];
+      const prev = poly.pts[poly.pts.length - 2] ?? last;
+      tip = { x: last.x, y: last.y, angle: Math.atan2(last.y - prev.y, last.x - prev.x) };
       continue;
     }
 
@@ -528,16 +834,17 @@ export function drawRoughDrawableProgressively(
       const a = poly.pts[i - 1];
       const b = poly.pts[i];
       const seg = Math.hypot(b.x - a.x, b.y - a.y);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
       if (walked + seg <= remaining) {
         ctx.lineTo(b.x, b.y);
         walked += seg;
-        tip = b;
+        tip = { x: b.x, y: b.y, angle };
       } else {
         const frac = seg > 0 ? clamp((remaining - walked) / seg, 0, 1) : 1;
         const ix = a.x + (b.x - a.x) * frac;
         const iy = a.y + (b.y - a.y) * frac;
         ctx.lineTo(ix, iy);
-        tip = { x: ix, y: iy };
+        tip = { x: ix, y: iy, angle };
         break;
       }
     }
