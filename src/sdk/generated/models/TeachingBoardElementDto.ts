@@ -110,6 +110,12 @@ export interface TeachingBoardElementDto {
      */
     targetId?: string;
     /**
+     * Optional specific token/substring inside targetId element to circle or underline cleanly (e.g. '3', 'baaa', 'O(log n)')
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    targetToken?: string;
+    /**
      * Mathematical curve shape for plot elements: linear | relu | sigmoid | quadratic | logarithmic
      * @type {string}
      * @memberof TeachingBoardElementDto
@@ -167,6 +173,7 @@ export function TeachingBoardElementDtoFromJSONTyped(json: any, ignoreDiscrimina
         'activeIndices': json['activeIndices'] == null ? undefined : json['activeIndices'],
         'id': json['id'] == null ? undefined : json['id'],
         'targetId': json['targetId'] == null ? undefined : json['targetId'],
+        'targetToken': json['targetToken'] == null ? undefined : json['targetToken'],
         'curve': json['curve'] == null ? undefined : json['curve'],
         'layers': json['layers'] == null ? undefined : json['layers'],
         'xLabel': json['xLabel'] == null ? undefined : json['xLabel'],
@@ -200,6 +207,7 @@ export function TeachingBoardElementDtoToJSONTyped(value?: TeachingBoardElementD
         'activeIndices': value['activeIndices'],
         'id': value['id'],
         'targetId': value['targetId'],
+        'targetToken': value['targetToken'],
         'curve': value['curve'],
         'layers': value['layers'],
         'xLabel': value['xLabel'],

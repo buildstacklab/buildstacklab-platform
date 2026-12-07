@@ -523,6 +523,7 @@ export interface TeachingBoardElementDto {
   activeIndices?: number[];
   id?: string;
   targetId?: string;
+  targetToken?: string;
   xLabel?: string;
   yLabel?: string;
   curve?: string;

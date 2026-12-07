@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Shared HTTP/2 Groq Chat Completions client and JSON fence cleanup helper used across AI services.
@@ -31,19 +32,30 @@ public class GroqChatClient {
             boolean jsonMode,
             int exactTimeoutSeconds,
             int minTimeoutSeconds,
-            String userAgent
+            String userAgent,
+            String reasoningEffort
     ) {
+        public ChatOptions(double temperature, int maxTokens, boolean jsonMode,
+                           int exactTimeoutSeconds, int minTimeoutSeconds, String userAgent) {
+            this(temperature, maxTokens, jsonMode, exactTimeoutSeconds, minTimeoutSeconds, userAgent, "");
+        }
+
+        public ChatOptions withReasoningEffort(String effort) {
+            return new ChatOptions(temperature, maxTokens, jsonMode, exactTimeoutSeconds, minTimeoutSeconds, userAgent,
+                    effort != null ? effort : "");
+        }
+
         public static ChatOptions ofJson(double temperature, int maxTokens, int minTimeoutSeconds, String userAgent) {
-            return new ChatOptions(temperature, maxTokens, true, 0, minTimeoutSeconds, userAgent);
+            return new ChatOptions(temperature, maxTokens, true, 0, minTimeoutSeconds, userAgent, "");
         }
 
         public static ChatOptions ofText(double temperature, int maxTokens, int minTimeoutSeconds, String userAgent) {
-            return new ChatOptions(temperature, maxTokens, false, 0, minTimeoutSeconds, userAgent);
+            return new ChatOptions(temperature, maxTokens, false, 0, minTimeoutSeconds, userAgent, "");
         }
 
         public static ChatOptions withExactTimeout(double temperature, int maxTokens, boolean jsonMode,
                                                    int exactTimeoutSeconds, String userAgent) {
-            return new ChatOptions(temperature, maxTokens, jsonMode, exactTimeoutSeconds, 0, userAgent);
+            return new ChatOptions(temperature, maxTokens, jsonMode, exactTimeoutSeconds, 0, userAgent, "");
         }
     }
 
@@ -97,16 +109,19 @@ public class GroqChatClient {
         return models;
     }
 
-    /** Sends a chat completion request to Groq and returns choices[0].message.content. */
-    public String complete(String model, List<ChatMessage> messages, ChatOptions options) throws Exception {
-        if (!isConfigured()) {
-            throw new IllegalStateException("Groq API key not configured");
-        }
+    static boolean supportsReasoningEffort(String model) {
+        if (model == null) return false;
+        return model.toLowerCase(Locale.ROOT).contains("gpt-oss");
+    }
 
+    ObjectNode buildRequestBody(String model, List<ChatMessage> messages, ChatOptions options) {
         ObjectNode reqBody = objectMapper.createObjectNode();
         reqBody.put("model", model);
         reqBody.put("temperature", options.temperature());
-        reqBody.put("max_tokens", options.maxTokens());
+        reqBody.put("max_completion_tokens", options.maxTokens());
+        if (options.reasoningEffort() != null && !options.reasoningEffort().isBlank() && supportsReasoningEffort(model)) {
+            reqBody.put("reasoning_effort", options.reasoningEffort().trim().toLowerCase(Locale.ROOT));
+        }
         if (options.jsonMode()) {
             reqBody.putObject("response_format").put("type", "json_object");
         }
@@ -117,6 +132,33 @@ public class GroqChatClient {
                     .put("role", msg.role())
                     .put("content", msg.content() != null ? msg.content() : "");
         }
+        return reqBody;
+    }
+
+    String extractContentOrThrow(String responseBody) throws Exception {
+        JsonNode root = objectMapper.readTree(responseBody);
+        JsonNode choices = root.get("choices");
+        if (choices == null || !choices.isArray() || choices.isEmpty()) {
+            throw new RuntimeException("Groq API returned no choices in response");
+        }
+
+        JsonNode first = choices.get(0);
+        String finishReason = first.path("finish_reason").asText("");
+        String rawContent = first.path("message").path("content").asText();
+        if (rawContent == null || rawContent.isBlank()) {
+            throw new RuntimeException("Groq API returned empty message content (finish_reason="
+                    + (finishReason.isEmpty() ? "unknown" : finishReason) + ")");
+        }
+        return rawContent;
+    }
+
+    /** Sends a chat completion request to Groq and returns choices[0].message.content. */
+    public String complete(String model, List<ChatMessage> messages, ChatOptions options) throws Exception {
+        if (!isConfigured()) {
+            throw new IllegalStateException("Groq API key not configured");
+        }
+
+        ObjectNode reqBody = buildRequestBody(model, messages, options);
 
         int baseTimeout = timeoutSeconds > 0 ? timeoutSeconds : 30;
         int resolvedTimeout = options.exactTimeoutSeconds() > 0
@@ -140,16 +182,7 @@ public class GroqChatClient {
             throw new RuntimeException("Groq API returned HTTP " + response.statusCode() + ": " + response.body());
         }
 
-        JsonNode choices = objectMapper.readTree(response.body()).get("choices");
-        if (choices == null || !choices.isArray() || choices.isEmpty()) {
-            throw new RuntimeException("Groq API returned no choices in response");
-        }
-
-        String rawContent = choices.get(0).path("message").path("content").asText();
-        if (rawContent == null || rawContent.isBlank()) {
-            throw new RuntimeException("Groq API returned empty message content");
-        }
-        return rawContent;
+        return extractContentOrThrow(response.body());
     }
 
     /** Removes optional markdown code fences around a JSON payload. */

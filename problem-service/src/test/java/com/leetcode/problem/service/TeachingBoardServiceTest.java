@@ -147,6 +147,22 @@ class TeachingBoardServiceTest {
         assertEquals("probe", step.getElements().get(1).getTriggerWord());
         assertEquals("disappears", step.getElements().get(2).getTriggerWord());
         assertEquals("underline", step.getElements().get(2).getGesture());
+
+        org.mockito.ArgumentCaptor<GroqChatClient.ChatOptions> optsCaptor =
+                org.mockito.ArgumentCaptor.forClass(GroqChatClient.ChatOptions.class);
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<GroqChatClient.ChatMessage>> msgCaptor =
+                org.mockito.ArgumentCaptor.forClass(List.class);
+        Mockito.verify(mockGroq, Mockito.times(2)).complete(anyString(), msgCaptor.capture(), optsCaptor.capture());
+        List<GroqChatClient.ChatOptions> capturedOpts = optsCaptor.getAllValues();
+        assertTrue(capturedOpts.get(0).temperature() >= 0.6, "Pass 1 must use warm conversational temperature");
+        assertTrue(capturedOpts.get(0).maxTokens() >= 6000);
+        assertEquals("low", capturedOpts.get(0).reasoningEffort());
+        assertTrue(capturedOpts.get(1).maxTokens() >= 6000);
+        assertEquals("low", capturedOpts.get(1).reasoningEffort());
+
+        String pass2UserPrompt = msgCaptor.getAllValues().get(1).get(1).content();
+        assertTrue(pass2UserPrompt.contains("sorted probe eight"), "Pass 2 must see spoken narration context for trigger sync");
     }
 
     @Test
@@ -196,8 +212,8 @@ class TeachingBoardServiceTest {
                         { "id": "h1", "type": "heading", "text": "ReLU Neuron", "x": 48, "y": 26, "color": "slate", "triggerWord": "", "gesture": "reveal" },
                         { "id": "relu_plot", "type": "plot", "xLabel": "Size", "yLabel": "Price", "curve": "relu", "x": 56, "y": 100, "width": 440, "height": 260, "color": "blue", "triggerWord": "bends", "gesture": "sketch" },
                         { "id": "note1", "type": "handwrite", "text": "max(0, w*x + b)", "x": 540, "y": 140, "width": 320, "height": 64, "color": "blue", "triggerWord": "zero", "gesture": "write" },
-                        { "type": "pen_circle", "targetId": "note1", "text": "", "x": 540, "y": 140, "width": 160, "height": 48, "color": "red", "triggerWord": "zero", "gesture": "circle" },
-                        { "type": "pen_underline", "targetId": "missing_id", "text": "", "x": 100, "y": 200, "width": 120, "height": 12, "color": "amber", "triggerWord": "negative", "gesture": "underline" }
+                        { "type": "pen_circle", "targetId": "note1", "targetToken": "w*x + b", "text": "", "x": 540, "y": 140, "width": 160, "height": 48, "color": "red", "triggerWord": "zero", "gesture": "circle" },
+                        { "type": "pen_underline", "targetId": "missing_id", "targetToken": "orphan", "text": "", "x": 100, "y": 200, "width": 120, "height": 12, "color": "amber", "triggerWord": "negative", "gesture": "underline" }
                       ]
                     },
                     {
@@ -226,7 +242,9 @@ class TeachingBoardServiceTest {
         assertEquals("relu", s1.getElements().get(1).getCurve());
         assertEquals("handwrite", s1.getElements().get(2).getType());
         assertEquals("note1", s1.getElements().get(3).getTargetId());
+        assertEquals("w*x + b", s1.getElements().get(3).getTargetToken());
         assertEquals("", s1.getElements().get(4).getTargetId(), "Unknown targetId must sanitize cleanly to empty string");
+        assertEquals("", s1.getElements().get(4).getTargetToken(), "Orphan targetToken must clear when targetId is invalid");
 
         TeachingBoardStepDto s2 = lesson.getSteps().get(1);
         assertTrue(s2.isKeepPrevious());
@@ -313,5 +331,120 @@ class TeachingBoardServiceTest {
         double y2Start = normalized.get(1).getY();
         assertTrue(y2Start >= y1End, "Overlapping non-overlay boxes should be separated vertically");
         assertEquals(110, normalized.get(2).getY(), 0.1, "pen_circle overlay coordinates must remain pinned on target");
+    }
+
+    @Test
+    void synthesizesStackedMicroBoardLinesInsteadOfLongProseParagraphs() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("primary-model"));
+
+        String pass1Json = """
+                {
+                  "title": "Distinct Strings via Swaps",
+                  "topic": "Character Swap Counting",
+                  "summary": "Count pairs with differing characters.",
+                  "concreteExample": "s = abaa",
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "heading": "Why Differing Pairs Matter",
+                      "visualKind": "array",
+                      "workedState": "s = abaa",
+                      "traceItems": ["a", "b", "a", "a"],
+                      "activeIndices": [0, 1],
+                      "boardLines": [
+                        "s = abaa",
+                        "i=0 ('a') != j=1 ('b')",
+                        "-> new: baaa (valid)",
+                        "pairs = 3 * 1 = 3"
+                      ],
+                      "narration": "Start with our example abaa. Compare zero and one which give a new string baaa, yielding three unique pairs total.",
+                      "cueWords": ["example", "zero", "new", "unique"]
+                    }
+                  ]
+                }
+                """;
+
+        when(mockGroq.complete(anyString(), any(), any()))
+                .thenReturn(pass1Json)
+                .thenReturn("{ invalid pass2 json");
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "Swap Strings", "Given s = abaa swap pairs...", "Swaps", 4));
+
+        TeachingBoardStepDto step = lesson.getSteps().get(0);
+        List<TeachingBoardElementDto> lines = step.getElements().stream()
+                .filter(e -> "handwrite".equals(e.getType()))
+                .toList();
+        assertEquals(4, lines.size(), "All 4 Pass 1 boardLines must synthesize as compact micro-stroke elements");
+        for (int i = 0; i < lines.size(); i++) {
+            assertTrue(lines.get(i).getText().length() <= 46);
+            if (i > 0) {
+                assertTrue(lines.get(i).getY() > lines.get(i - 1).getY(), "Micro-lines must stack top-to-bottom cleanly");
+            }
+        }
+        assertTrue(step.getElements().stream().anyMatch(e -> "pen_underline".equals(e.getType())
+                && "line_4".equals(e.getTargetId())
+                && "3".equals(e.getTargetToken())));
+    }
+
+    @Test
+    void doesNotCacheFallbackOnTransientGroqFailureAndNormalizesInkAsciiAndNarration() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("primary-model"));
+
+        String pass1Json = """
+                {
+                  "title": "Swap Counting",
+                  "topic": "Distinct Swaps",
+                  "summary": "Count distinct single-swap outcomes.",
+                  "concreteExample": "s = abaa",
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "heading": "Swap Check",
+                      "narration": "Ask yourself how many *different* strings come from 3*1 pairs!",
+                      "cueWords": ["different", "pairs"]
+                    }
+                  ]
+                }
+                """;
+        String pass2Json = """
+                {
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "elements": [
+                        { "id": "h1", "type": "heading", "text": "Swap Check", "x": 48, "y": 26, "color": "slate", "gesture": "reveal" },
+                        { "id": "l1", "type": "handwrite", "text": "0↔1 a≠b → baaa", "x": 556, "y": 106, "width": 430, "height": 38, "color": "blue", "triggerWord": "different", "gesture": "write" },
+                        { "id": "l2", "type": "handwrite", "text": "Ans = Σ f[x]’", "x": 556, "y": 154, "width": 430, "height": 38, "color": "green", "triggerWord": "pairs", "gesture": "write" },
+                        { "type": "pen_underline", "targetId": "l1", "targetToken": "a≠b", "x": 556, "y": 138, "width": 120, "height": 12, "color": "amber", "triggerWord": "different", "gesture": "underline" }
+                      ]
+                    }
+                  ]
+                }
+                """;
+
+        when(mockGroq.complete(anyString(), any(), any()))
+                .thenThrow(new RuntimeException("request timed out"))
+                .thenReturn(pass1Json)
+                .thenReturn(pass2Json);
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+        TeachingBoardRequest req = new TeachingBoardRequest("Swap Counting", "Swap pairs in abaa...", "Distinct Swaps", 4);
+
+        TeachingBoardLessonDto first = service.generateLesson(req);
+        assertEquals("FALLBACK", first.getSourceMode());
+
+        TeachingBoardLessonDto second = service.generateLesson(req);
+        assertEquals("AI", second.getSourceMode(), "Transient FALLBACK must not poison lessonCache when Groq is configured");
+        TeachingBoardStepDto step = second.getSteps().get(0);
+        assertEquals("Ask yourself how many different strings come from 3*1 pairs!", step.getNarration());
+        assertEquals("0<->1 a!=b -> baaa", step.getElements().get(1).getText());
+        assertEquals("Ans = Sum f[x]'", step.getElements().get(2).getText());
+        assertEquals("a!=b", step.getElements().get(3).getTargetToken());
     }
 }
