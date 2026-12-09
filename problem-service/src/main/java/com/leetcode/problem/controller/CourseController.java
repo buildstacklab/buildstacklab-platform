@@ -127,6 +127,27 @@ public class CourseController {
         return ResponseEntity.status(HttpStatus.CREATED).body(doc);
     }
 
+    @PostMapping(value = "/{id}/documents/research-paper", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("@accessPolicy.canWriteCourse(#id)")
+    public ResponseEntity<CourseDocument> generateResearchPaper(
+            @PathVariable String id,
+            @RequestParam(value = "files", required = false) List<MultipartFile> files,
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "title", required = false) String title,
+            @RequestParam(value = "author", required = false) String author,
+            @RequestParam(value = "track", defaultValue = "ALGORITHMS") String track,
+            @RequestParam(value = "notes", required = false) String notes,
+            @RequestParam(value = "easyCount", defaultValue = "1") int easyCount,
+            @RequestParam(value = "mediumCount", defaultValue = "1") int mediumCount,
+            @RequestParam(value = "hardCount", defaultValue = "0") int hardCount) throws IOException {
+        java.util.List<MultipartFile> merged = new java.util.ArrayList<>();
+        if (files != null) merged.addAll(files);
+        if (file != null && !file.isEmpty()) merged.add(file);
+        CourseDocument doc = courseService.generateAndUploadResearchPaper(
+                id, merged, title, author, track, notes, easyCount, mediumCount, hardCount);
+        return ResponseEntity.status(HttpStatus.CREATED).body(doc);
+    }
+
     @GetMapping("/{id}/documents/{docId}")
     @PreAuthorize("@accessPolicy.canReadDocument(#id, #docId)")
     public ResponseEntity<CourseDocument> getDocumentById(

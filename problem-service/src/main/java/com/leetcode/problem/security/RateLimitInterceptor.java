@@ -60,7 +60,9 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             return true;
         }
         String path = request.getRequestURI();
-        boolean isUpload = path != null && path.endsWith("/documents") && "POST".equalsIgnoreCase(request.getMethod());
+        boolean isUpload = path != null
+                && (path.endsWith("/documents") || path.endsWith("/documents/research-paper"))
+                && "POST".equalsIgnoreCase(request.getMethod());
         boolean isDocGenerateMore = path != null
                 && "POST".equalsIgnoreCase(request.getMethod())
                 && path.contains("/documents/")

@@ -21,6 +21,7 @@ import type {
   ProblemDto,
   ProblemGenerationOptions,
   ProblemIllustrationDto,
+  ResearchPaperGenerationOptions,
   RunCodeResponseDto,
   SpatialMentalModelDto,
   SpatialMentalModelRequest,
@@ -206,6 +207,29 @@ export const api = {
         hardCount: options?.hardCount,
       })
     ),
+
+  generateCourseResearchPaper: (
+    courseId: string,
+    options: ResearchPaperGenerationOptions
+  ): Promise<CourseDocumentDto> => {
+    const mergedFiles = [
+      ...(options.files ?? []),
+      ...(options.file ? [options.file] : []),
+    ];
+    return callNormalized<CourseDocumentDto>(
+      sdkClient.courses.generateResearchPaper({
+        id: courseId,
+        files: mergedFiles.length > 0 ? mergedFiles : undefined,
+        title: options.title?.trim() ? options.title.trim() : undefined,
+        author: options.author?.trim() ? options.author.trim() : undefined,
+        track: options.track,
+        notes: options.notes?.trim() ? options.notes.trim() : undefined,
+        easyCount: options.easyCount ?? 0,
+        mediumCount: options.mediumCount ?? 0,
+        hardCount: options.hardCount ?? 0,
+      })
+    );
+  },
 
   generateMoreDocumentProblems: (
     courseId: string,

@@ -16,6 +16,10 @@ export interface LabTrackMeta {
 const ALL_DOC_ACCEPT = '.pdf,.json,.yaml,.yml,.md,.txt,application/pdf,application/json,text/markdown,text/plain';
 const ALL_DOC_EXT = ['.pdf', '.json', '.yaml', '.yml', '.md', '.txt'];
 
+export const RESEARCH_PAPER_ACCEPT =
+  '.png,.jpg,.jpeg,.webp,.pdf,.md,.txt,image/png,image/jpeg,image/webp,application/pdf,text/markdown,text/plain';
+export const RESEARCH_PAPER_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.pdf', '.md', '.txt'] as const;
+
 export const LAB_TRACK_OPTIONS: readonly LabTrackMeta[] = [
   {
     id: 'ALGORITHMS',
