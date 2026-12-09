@@ -17,7 +17,7 @@ import {
   HostedTrackWorkspaceProps,
   getLabTrackMeta,
 } from '../utils/labTracks';
-import { Code2, GraduationCap, Sparkles, Loader2, Pencil } from 'lucide-react';
+import { Code2, GraduationCap, Sparkles, Loader2, Pencil, FilePlus2 } from 'lucide-react';
 import api, { ProblemDto, CourseDto, UserDto } from '../services/api';
 import { useAuth } from '../context/useAuth';
 import { safeStorageSet } from '../utils/safeStorage';
@@ -28,6 +28,7 @@ import { useWorkspaceCatalog } from '../hooks/useWorkspaceCatalog';
 import { useAlgoProblemSession } from '../hooks/useAlgoProblemSession';
 import { useProblemExecution } from '../hooks/useProblemExecution';
 import { useUnifiedIngestion } from '../hooks/useUnifiedIngestion';
+import { useResearchPaperGenerator } from '../hooks/useResearchPaperGenerator';
 
 const HOSTED_TRACK_WORKSPACES: Partial<Record<LabTrackId, React.ComponentType<HostedTrackWorkspaceProps>>> = {
   SYSTEMS: SystemsInternalsWorkspace,
@@ -84,6 +85,18 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
     labTrackFilter: catalog.labTrackFilter,
     setLabTrackFilter: catalog.setLabTrackFilter,
     readingDoc: catalog.readingDoc,
+    setReadingDoc: catalog.setReadingDoc,
+    fetchProblemsCatalog: catalog.fetchProblemsCatalog,
+    fetchCourseDocuments: catalog.fetchCourseDocuments,
+    fetchUserStats: catalog.fetchUserStats,
+    setSidebarRefreshKey: catalog.setSidebarRefreshKey,
+    handleSelectProblem: session.handleSelectProblem,
+  });
+
+  const researchPaper = useResearchPaperGenerator({
+    activeCourseIdRef: catalog.activeCourseIdRef,
+    labTrackFilter: catalog.labTrackFilter,
+    setLabTrackFilter: catalog.setLabTrackFilter,
     setReadingDoc: catalog.setReadingDoc,
     fetchProblemsCatalog: catalog.fetchProblemsCatalog,
     fetchCourseDocuments: catalog.fetchCourseDocuments,
@@ -202,8 +215,14 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
           solvedCount={catalog.solvedTrackCount}
           totalCount={catalog.trackScopedProblems.length}
           showProgressBar={true}
-          ingestButtonText="+ Ingest PDF / Spec"
+          ingestButtonText="Ingest PDF"
           onIngestClick={() => ingestion.openIngestModal()}
+          secondaryActionButton={{
+            label: 'Generate PDF',
+            title: 'Generate a research paper PDF from screenshot or PDF and upload to this course',
+            icon: <FilePlus2 size={13} />,
+            onClick: researchPaper.openModal,
+          }}
           documents={catalog.courseDocuments.map((doc) => ({
             id: doc.id,
             title: doc.title,
@@ -316,6 +335,10 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
               <button type="button" onClick={() => ingestion.openIngestModal()} className="bsl-btn bsl-btn-primary" style={{ padding: '8px 16px', fontSize: '12px' }}>
                 <Sparkles size={14} />
                 <span>Ingest PDF / Spec</span>
+              </button>
+              <button type="button" onClick={researchPaper.openModal} className="bsl-btn bsl-btn-secondary" style={{ padding: '8px 14px', fontSize: '12px' }}>
+                <FilePlus2 size={14} />
+                <span>Generate Research Paper PDF</span>
               </button>
               {catalog.selectedCourseId !== 'course_sdk_engineering' && catalog.courses.some((c) => c.id === 'course_sdk_engineering') && (
                 <button
@@ -462,6 +485,8 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
         onCloseEditingCourse={() => setEditingCourse(null)}
         setCourses={catalog.setCourses}
         regenerateToast={execution.regenerateToast}
+        researchPaper={researchPaper}
+        defaultAuthor={user?.fullName || 'BuildStackLab Researcher'}
       />
     </div>
   );

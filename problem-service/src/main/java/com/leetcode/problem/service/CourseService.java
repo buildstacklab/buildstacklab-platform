@@ -14,6 +14,7 @@ import com.leetcode.problem.security.ResourceAccessPolicy;
 import com.leetcode.problem.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -68,6 +69,7 @@ public class CourseService {
     private final AiProblemGeneratorService aiProblemGeneratorService;
     private final CloudStorageService cloudStorageService;
     private final ResourceAccessPolicy accessPolicy;
+    private final ResearchPaperGeneratorService researchPaperGeneratorService;
 
     public CourseService(CourseRepository courseRepository,
                          CourseDocumentRepository courseDocumentRepository,
@@ -78,6 +80,22 @@ public class CourseService {
                          AiProblemGeneratorService aiProblemGeneratorService,
                          CloudStorageService cloudStorageService,
                          ResourceAccessPolicy accessPolicy) {
+        this(courseRepository, courseDocumentRepository, problemRepository, submissionRepository,
+                problemService, pdfTextExtractorService, aiProblemGeneratorService,
+                cloudStorageService, accessPolicy, null);
+    }
+
+    @Autowired
+    public CourseService(CourseRepository courseRepository,
+                         CourseDocumentRepository courseDocumentRepository,
+                         ProblemRepository problemRepository,
+                         SubmissionRepository submissionRepository,
+                         ProblemService problemService,
+                         PdfTextExtractorService pdfTextExtractorService,
+                         AiProblemGeneratorService aiProblemGeneratorService,
+                         CloudStorageService cloudStorageService,
+                         ResourceAccessPolicy accessPolicy,
+                         ResearchPaperGeneratorService researchPaperGeneratorService) {
         this.courseRepository = courseRepository;
         this.courseDocumentRepository = courseDocumentRepository;
         this.problemRepository = problemRepository;
@@ -87,6 +105,7 @@ public class CourseService {
         this.aiProblemGeneratorService = aiProblemGeneratorService;
         this.cloudStorageService = cloudStorageService;
         this.accessPolicy = accessPolicy;
+        this.researchPaperGeneratorService = researchPaperGeneratorService;
     }
 
     @Transactional(readOnly = true)
@@ -462,20 +481,74 @@ public class CourseService {
                 ? customTitle.trim()
                 : filename.replaceAll("(?i)\\.(pdf|json|ya?ml|md|txt)$", "").replace("_", " ").replace("-", " ");
 
-        String docId = "doc_" + System.currentTimeMillis() + "_" + (int)(Math.random() * 1000);
-
-        // 1. Extract text from uploaded PDF / document
         String extractedText = pdfTextExtractorService.extractText(file);
         byte[] fileBytes = file.getBytes();
+        String contentType = file.getContentType() != null ? file.getContentType() : "application/pdf";
 
-        // 2. Create CourseDocument record and store binary content in DB & disk
-        CourseDocument doc = new CourseDocument(docId, course.getId(), title, filename, file.getSize());
+        return persistDocumentAndGenerateLabs(
+                course, title, filename, contentType, fileBytes, extractedText,
+                track, easyCount, mediumCount, hardCount, true);
+    }
+
+    public CourseDocument generateAndUploadResearchPaper(
+            String courseId,
+            List<MultipartFile> files,
+            String customTitle,
+            String author,
+            String track,
+            String notes,
+            int easyCount,
+            int mediumCount,
+            int hardCount) throws IOException {
+        if (researchPaperGeneratorService == null) {
+            throw new IllegalStateException("ResearchPaperGeneratorService is not configured");
+        }
+        boolean hasFile = files != null && files.stream().anyMatch(f -> f != null && !f.isEmpty());
+        if (!hasFile && (notes == null || notes.isBlank())) {
+            throw new IllegalArgumentException("Please upload at least one screenshot or PDF, or provide notes to generate a research paper.");
+        }
+        Course course = getCourseById(courseId);
+        accessPolicy.requireCanWriteCourse(course);
+
+        ResearchPaperGeneratorService.GeneratedPaperResult generated =
+                researchPaperGeneratorService.generatePaper(files, course.getTitle(), track, customTitle, author, notes);
+
+        boolean shouldGenerateLabs = Math.max(0, easyCount) + Math.max(0, mediumCount) + Math.max(0, hardCount) > 0;
+        return persistDocumentAndGenerateLabs(
+                course,
+                generated.title(),
+                sanitizeFilename(generated.filename()),
+                "application/pdf",
+                generated.pdfBytes(),
+                generated.summaryText(),
+                track,
+                easyCount,
+                mediumCount,
+                hardCount,
+                shouldGenerateLabs);
+    }
+
+    private CourseDocument persistDocumentAndGenerateLabs(
+            Course course,
+            String title,
+            String filename,
+            String contentType,
+            byte[] fileBytes,
+            String extractedText,
+            String track,
+            int easyCount,
+            int mediumCount,
+            int hardCount,
+            boolean generateLabs) {
+        String docId = "doc_" + System.currentTimeMillis() + "_" + (int) (Math.random() * 1000);
+
+        CourseDocument doc = new CourseDocument(docId, course.getId(), title, filename, (long) fileBytes.length);
         doc.setExtractedText(extractedText);
         doc.setFileData(fileBytes);
-        doc.setContentType(file.getContentType() != null ? file.getContentType() : "application/pdf");
-        doc.setStatus("GENERATING");
+        doc.setContentType(contentType != null ? contentType : "application/pdf");
+        doc.setStatus(generateLabs ? "GENERATING" : "READY");
         doc.setTrack(TrackType.fromString(track).name());
-        String currentUserId = com.leetcode.problem.security.SecurityUtils.getCurrentUserId();
+        String currentUserId = SecurityUtils.getCurrentUserId();
         if (!"guest_user".equals(currentUserId)) {
             doc.setUserId(currentUserId);
         }
@@ -483,7 +556,10 @@ public class CourseService {
         cloudStorageService.uploadFile("documents/" + docId + "/" + filename, fileBytes, doc.getContentType());
         CourseDocument savedDoc = courseDocumentRepository.save(doc);
 
-        // 3. AI Agent generates requested problems based on configured counts and track
+        if (!generateLabs) {
+            return savedDoc;
+        }
+
         try {
             List<Problem> generatedProblems = aiProblemGeneratorService.generateProblemsForDocument(
                     course.getId(),

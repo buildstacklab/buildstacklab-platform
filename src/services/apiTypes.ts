@@ -377,6 +377,14 @@ export interface GenerateMoreProblemsOptions extends ProblemGenerationOptions {
   focusHint?: string;
 }
 
+export interface ResearchPaperGenerationOptions extends ProblemGenerationOptions {
+  files?: File[];
+  file?: File | null;
+  title?: string;
+  author?: string;
+  notes?: string;
+}
+
 export interface CourseDocumentDto {
   id: string;
   courseId: string;

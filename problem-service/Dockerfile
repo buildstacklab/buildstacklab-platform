@@ -20,11 +20,29 @@ FROM eclipse-temurin:21-jdk-alpine AS runtime
 
 WORKDIR /app
 
-# Install PDFBox fonts, execution toolchains, bubblewrap, and prlimit
-RUN apk add --no-cache fontconfig ttf-dejavu bubblewrap util-linux python3 g++ nodejs
+# Install PDFBox fonts, execution toolchains, bubblewrap, prlimit, Tesseract OCR, and Tectonic LaTeX
+RUN apk add --no-cache fontconfig ttf-dejavu bubblewrap util-linux python3 g++ nodejs tesseract-ocr tesseract-ocr-data-eng tectonic
 
 # Create unprivileged system group and user
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+
+# Pre-warm Tectonic bundle cache for offline/fast IEEEtran + TikZ research paper compilation
+RUN mkdir -p /app/.cache /tmp/tectonic-warmup && \
+    printf '%s\n' \
+      '\documentclass[10pt,journal,compsoc,onecolumn]{IEEEtran}' \
+      '\usepackage[utf8]{inputenc}' \
+      '\usepackage{amsmath,amsfonts,amssymb,amsthm,graphicx,cite,textcomp,tikz,booktabs,url}' \
+      '\usetikzlibrary{arrows,arrows.meta,positioning,shapes.geometric,calc}' \
+      '\begin{document}' \
+      '\title{Warmup}\author{BuildStackLab}' \
+      '\IEEEtitleabstractindextext{\begin{abstract}Warmup.\end{abstract}\begin{IEEEkeywords}warmup\end{IEEEkeywords}}' \
+      '\maketitle\IEEEdisplaynontitleabstractindextext' \
+      '\section{S}\begin{tikzpicture}\node[draw]{A};\end{tikzpicture}' \
+      '\begin{tabular}{ll}\toprule A&B\\\midrule 1&2\\\bottomrule\end{tabular}' \
+      '\begin{footnotesize}\begin{verbatim}code\end{verbatim}\end{footnotesize}' \
+      '\end{document}' > /tmp/tectonic-warmup/warmup.tex && \
+    XDG_CACHE_HOME=/app/.cache tectonic -o /tmp/tectonic-warmup /tmp/tectonic-warmup/warmup.tex && \
+    rm -rf /tmp/tectonic-warmup
 
 # Create persistent data directory with proper ownership
 RUN mkdir -p /app/data && chown -R appuser:appgroup /app

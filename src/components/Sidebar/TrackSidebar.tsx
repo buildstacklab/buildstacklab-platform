@@ -56,6 +56,7 @@ export interface TrackSidebarProps {
   ingestButtonIcon?: React.ReactNode;
   onIngestClick?: () => void;
   ingestButton?: { label: string; onClick: () => void };
+  secondaryActionButton?: { label: string; icon?: React.ReactNode; onClick: () => void; title?: string };
   documents?: TrackSidebarDocument[];
   documentsLabel?: string;
   selectedDocIds?: string[];
@@ -106,6 +107,7 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   ingestButtonIcon,
   onIngestClick,
   ingestButton,
+  secondaryActionButton,
   documents = [],
   documentsLabel,
   selectedDocIds: propSelectedDocIds,
@@ -248,6 +250,18 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           </button>
         )}
 
+        {secondaryActionButton && (
+          <button
+            type="button"
+            onClick={secondaryActionButton.onClick}
+            title={secondaryActionButton.title || secondaryActionButton.label}
+            className="track-sidebar-toggle"
+            style={{ width: '28px', height: '28px' }}
+          >
+            {secondaryActionButton.icon || <Sparkles size={14} />}
+          </button>
+        )}
+
         {hasProgress && (
           <div
             title={`Solved: ${effectiveSolvedCount}/${effectiveTotalCount}`}
@@ -305,12 +319,28 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
           </div>
         )}
 
-        {effectiveIngestText && effectiveIngestClick && (
-          <button type="button" onClick={effectiveIngestClick} className="track-sidebar-ingest-btn">
-            {ingestButtonIcon || <UploadCloud size={14} />}
-            <span>{effectiveIngestText}</span>
-          </button>
-        )}
+        {(effectiveIngestText && effectiveIngestClick) || secondaryActionButton ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {effectiveIngestText && effectiveIngestClick && (
+              <button type="button" onClick={effectiveIngestClick} className="track-sidebar-ingest-btn" style={{ flex: 1 }}>
+                {ingestButtonIcon || <UploadCloud size={13} />}
+                <span>{effectiveIngestText}</span>
+              </button>
+            )}
+            {secondaryActionButton && (
+              <button
+                type="button"
+                onClick={secondaryActionButton.onClick}
+                title={secondaryActionButton.title || secondaryActionButton.label}
+                className="track-sidebar-secondary-btn"
+                style={{ flex: 1 }}
+              >
+                {secondaryActionButton.icon || <Sparkles size={13} />}
+                <span>{secondaryActionButton.label}</span>
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {documents.length > 0 ? (
@@ -438,14 +468,26 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
             <FileText size={12} color="#8A8784" />
             <span style={{ fontSize: '11px', fontWeight: 600, color: '#6B6966' }}>Literature & PDFs (0)</span>
           </div>
-          <button
-            type="button"
-            onClick={effectiveIngestClick}
-            style={{ background: 'none', border: 'none', color: '#000000', fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: '4px' }}
-          >
-            <UploadCloud size={12} />
-            <span>Upload PDF</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {secondaryActionButton && (
+              <button
+                type="button"
+                onClick={secondaryActionButton.onClick}
+                style={{ background: 'none', border: 'none', color: '#000000', fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: '3px' }}
+              >
+                {secondaryActionButton.icon || <Sparkles size={11} />}
+                <span>Generate PDF</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={effectiveIngestClick}
+              style={{ background: 'none', border: 'none', color: '#000000', fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: '4px' }}
+            >
+              <UploadCloud size={12} />
+              <span>Upload PDF</span>
+            </button>
+          </div>
         </div>
       ) : null}
 

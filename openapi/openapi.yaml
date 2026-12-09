@@ -133,14 +133,14 @@ paths:
         schema:
           type: string
       responses:
-        "204":
-          description: No whiteboard saved yet
         "200":
           description: Saved whiteboard found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemWhiteboardDto"
+        "204":
+          description: No whiteboard saved yet
     put:
       tags:
       - problem-controller
@@ -357,14 +357,14 @@ paths:
         schema:
           type: string
       responses:
-        "204":
-          description: No document whiteboard saved yet
         "200":
           description: Saved document whiteboard found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemWhiteboardDto"
+        "204":
+          description: No document whiteboard saved yet
     put:
       tags:
       - course-controller
@@ -435,6 +435,9 @@ paths:
               $ref: "#/components/schemas/TeachingVoiceRequest"
         required: true
       responses:
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
         "200":
           description: Synthesized MP3 audio clip (base64) with word-level alignment
             timestamps
@@ -442,9 +445,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeachingVoiceAlignedDto"
-        "204":
-          description: Voice provider unconfigured or unavailable; client should use
-            browser speech synthesis
   /api/teaching-board/lesson:
     post:
       tags:
@@ -764,38 +764,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Course"
-  /api/courses/paged:
-    get:
-      tags:
-      - course-controller
-      operationId: getCoursesPaged
-      parameters:
-      - name: page
-        in: query
-        required: false
-        schema:
-          type: integer
-          format: int32
-          default: 0
-      - name: size
-        in: query
-        required: false
-        schema:
-          type: integer
-          format: int32
-          default: 5
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CoursePageDto"
   /api/courses/{id}/documents:
     get:
       tags:
@@ -881,34 +849,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CourseDocument"
-  /api/courses/{id}/documents/{docId}/problems:
-    post:
-      tags:
-      - course-controller
-      operationId: generateMoreProblems
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: docId
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/GenerateMoreProblemsRequest"
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CourseDocument"
   /api/courses/{id}/documents/{docId}/regenerate:
     post:
       tags:
@@ -952,6 +892,108 @@ paths:
           type: integer
           format: int32
           default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseDocument"
+  /api/courses/{id}/documents/{docId}/problems:
+    post:
+      tags:
+      - course-controller
+      operationId: generateMoreProblems
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: docId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateMoreProblemsRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseDocument"
+  /api/courses/{id}/documents/research-paper:
+    post:
+      tags:
+      - course-controller
+      operationId: generateResearchPaper
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: title
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: author
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: track
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ALGORITHMS
+      - name: notes
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: easyCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: mediumCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - name: hardCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                file:
+                  type: string
+                  format: binary
       responses:
         "200":
           description: OK
@@ -1514,6 +1556,38 @@ paths:
               schema:
                 type: string
                 format: byte
+  /api/courses/paged:
+    get:
+      tags:
+      - course-controller
+      operationId: getCoursesPaged
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 5
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoursePageDto"
   /api/auth/me:
     get:
       tags:
@@ -1651,39 +1725,6 @@ components:
           type: string
         enabled:
           type: boolean
-    GenerateMoreProblemsRequest:
-      type: object
-      description: Request payload to generate additional distinct problems from an ingested document
-      properties:
-        track:
-          type: string
-          description: Target learning track (defaults to document's existing track)
-          example: ALGORITHMS
-        easyCount:
-          maximum: 5
-          minimum: 0
-          type: integer
-          description: Number of additional EASY problems to generate
-          format: int32
-          example: 1
-        mediumCount:
-          maximum: 5
-          minimum: 0
-          type: integer
-          description: Number of additional MEDIUM problems to generate
-          format: int32
-          example: 1
-        hardCount:
-          maximum: 5
-          minimum: 0
-          type: integer
-          description: Number of additional HARD problems to generate
-          format: int32
-          example: 0
-        focusHint:
-          type: string
-          description: Optional topic or section focus hint to guide new problems
-          example: Focus on B+ tree splits
     UserTagsSnapshotDto:
       type: object
       properties:
@@ -1753,36 +1794,6 @@ components:
         solvedCount:
           type: integer
           format: int32
-    CoursePageDto:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/Course"
-        page:
-          type: integer
-          format: int32
-        size:
-          type: integer
-          format: int32
-        totalItems:
-          type: integer
-          format: int64
-        totalPages:
-          type: integer
-          format: int32
-        hasMore:
-          type: boolean
-        totalPdfs:
-          type: integer
-          format: int64
-        totalAssignments:
-          type: integer
-          format: int64
-        totalSolved:
-          type: integer
-          format: int64
     TeachingVoiceRequest:
       required:
       - text
@@ -2257,6 +2268,40 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Problem"
+    GenerateMoreProblemsRequest:
+      type: object
+      properties:
+        track:
+          type: string
+          description: Target learning track (defaults to document's existing track)
+          example: ALGORITHMS
+        easyCount:
+          maximum: 5
+          minimum: 0
+          type: integer
+          description: Number of additional EASY problems to generate
+          format: int32
+          example: 1
+        mediumCount:
+          maximum: 5
+          minimum: 0
+          type: integer
+          description: Number of additional MEDIUM problems to generate
+          format: int32
+          example: 1
+        hardCount:
+          maximum: 5
+          minimum: 0
+          type: integer
+          description: Number of additional HARD problems to generate
+          format: int32
+          example: 0
+        focusHint:
+          type: string
+          description: Optional topic or section focus hint to guide new problems
+          example: Focus on B+ tree splits
+      description: Request payload to generate additional distinct problems from an
+        ingested document
     SignUpRequest:
       required:
       - email
@@ -2853,6 +2898,36 @@ components:
           type: array
           items:
             type: string
+    CoursePageDto:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Course"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalItems:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+        hasMore:
+          type: boolean
+        totalPdfs:
+          type: integer
+          format: int64
+        totalAssignments:
+          type: integer
+          format: int64
+        totalSolved:
+          type: integer
+          format: int64
   securitySchemes:
     bearerAuth:
       type: http

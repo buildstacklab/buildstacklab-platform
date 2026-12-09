@@ -1,10 +1,15 @@
 import React from 'react';
-import { Sparkles, CheckCircle2, RotateCcw } from 'lucide-react';
+import {
+  Sparkles,
+  CheckCircle2,
+  RotateCcw,
+} from 'lucide-react';
 import api, {
   ProblemDto,
   UserStatsDto,
   CourseDto,
   CourseDocumentDto,
+  ResearchPaperGenerationOptions,
 } from '../services/api';
 import ProblemCatalogModal from './ProblemCatalog/ProblemCatalogModal';
 import CreateProblemModal from './ProblemCatalog/CreateProblemModal';
@@ -12,6 +17,7 @@ import PdfReaderModal from './PdfReader/PdfReaderModal';
 import { MindsEyeModal } from './PdfReader/MindsEyeModal';
 import DeleteDocumentModal from './Modal/DeleteDocumentModal';
 import DocumentIngestModal from './Modal/DocumentIngestModal';
+import ResearchPaperModal from './Modal/ResearchPaperModal';
 import GenerateMoreProblemsModal from './Modal/GenerateMoreProblemsModal';
 import ConfirmDialog from './Modal/ConfirmDialog';
 import CourseFormModal from './Modal/CourseFormModal';
@@ -65,6 +71,14 @@ interface LeetCodeLayoutModalsProps {
   onCloseEditingCourse: () => void;
   setCourses: React.Dispatch<React.SetStateAction<CourseDto[]>>;
   regenerateToast: string | null;
+  researchPaper: {
+    isOpen: boolean;
+    isGenerating: boolean;
+    errorMessage: string | null;
+    closeModal: () => void;
+    submit: (options: ResearchPaperGenerationOptions) => Promise<void>;
+  };
+  defaultAuthor?: string;
 }
 
 export const LeetCodeLayoutModals: React.FC<LeetCodeLayoutModalsProps> = ({
@@ -113,6 +127,8 @@ export const LeetCodeLayoutModals: React.FC<LeetCodeLayoutModalsProps> = ({
   onCloseEditingCourse,
   setCourses,
   regenerateToast,
+  researchPaper,
+  defaultAuthor,
 }) => {
   const ingestMeta = getLabTrackMeta(ingestTrack);
 
@@ -192,6 +208,17 @@ export const LeetCodeLayoutModals: React.FC<LeetCodeLayoutModalsProps> = ({
           </div>
         }
         onSubmit={onStartUnifiedIngestion}
+      />
+
+      <ResearchPaperModal
+        isOpen={researchPaper.isOpen}
+        onClose={researchPaper.closeModal}
+        courseTitle={activeCourse?.title}
+        defaultAuthor={defaultAuthor}
+        initialTrack={ingestTrack}
+        isGenerating={researchPaper.isGenerating}
+        errorMessage={researchPaper.errorMessage}
+        onSubmit={researchPaper.submit}
       />
 
       {readingDoc && (

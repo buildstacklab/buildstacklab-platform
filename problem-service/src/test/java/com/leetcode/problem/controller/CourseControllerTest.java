@@ -371,6 +371,89 @@ class CourseControllerTest {
         assertEquals(4, uniqueTitles);
     }
 
+    @Test
+    void testGenerateResearchPaperUploadsPdfToSelectedCourseAndEnforcesOwnership() throws Exception {
+        String ownerToken = jwtTokenProvider.generateToken("paper_owner", "paper@test.io", "LEARNER");
+        String otherToken = jwtTokenProvider.generateToken("paper_other", "other@test.io", "LEARNER");
+
+        Course course = saveCourse("course_paper_1", "Algorithms & DP", "BuildStackLab", "paper_owner", Instant.now());
+
+        // Missing both file and notes returns 400 Bad Request
+        mockMvc.perform(multipart("/api/courses/" + course.getId() + "/documents/research-paper")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isBadRequest());
+
+        // Non-owner cannot upload generated research paper into another user's course
+        mockMvc.perform(multipart("/api/courses/" + course.getId() + "/documents/research-paper")
+                        .param("notes", "State machine DP notes")
+                        .header("Authorization", "Bearer " + otherToken))
+                .andExpect(status().isNotFound());
+
+        // Owner generates a research paper PDF from uploaded notes/text without auto-labs (easy=0, med=0, hard=0)
+        org.springframework.mock.web.MockMultipartFile sourceFile =
+                new org.springframework.mock.web.MockMultipartFile(
+                        "file",
+                        "dp_notes.txt",
+                        "text/plain",
+                        "Problem: Alice's Poisonous Full-Course. Track healthy and upset stomach states in O(N) time.".getBytes());
+
+        MvcResult pdfOnlyRes = mockMvc.perform(multipart("/api/courses/" + course.getId() + "/documents/research-paper")
+                        .file(sourceFile)
+                        .param("title", "State Machine DP Research Paper")
+                        .param("author", "Pavan")
+                        .param("track", "ALGORITHMS")
+                        .param("easyCount", "0")
+                        .param("mediumCount", "0")
+                        .param("hardCount", "0")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.courseId", is(course.getId())))
+                .andExpect(jsonPath("$.title", is("State Machine DP Research Paper")))
+                .andExpect(jsonPath("$.status", is("READY")))
+                .andExpect(jsonPath("$.problemIds", hasSize(0)))
+                .andReturn();
+
+        CourseDocument createdDoc = objectMapper.readValue(pdfOnlyRes.getResponse().getContentAsString(), CourseDocument.class);
+        assertTrue(createdDoc.getFilename().endsWith(".pdf"));
+
+        // Generated PDF is immediately readable/downloadable via course documents endpoint
+        MvcResult downloadRes = mockMvc.perform(get("/api/courses/" + course.getId() + "/documents/" + createdDoc.getId() + "/file")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andReturn();
+
+        byte[] pdfBytes = downloadRes.getResponse().getContentAsByteArray();
+        assertTrue(pdfBytes.length > 400);
+        assertEquals("%PDF", new String(pdfBytes, 0, 4, java.nio.charset.StandardCharsets.US_ASCII));
+
+        // Clean up disk artifacts created during test
+        courseDocumentRepository.deleteById(createdDoc.getId());
+
+        // Multi-file upload using "files" list parameter combines multiple attachments
+        org.springframework.mock.web.MockMultipartFile part1 = new org.springframework.mock.web.MockMultipartFile(
+                "files", "part1.txt", "text/plain", "Part 1: Problem statement".getBytes());
+        org.springframework.mock.web.MockMultipartFile part2 = new org.springframework.mock.web.MockMultipartFile(
+                "files", "part2.txt", "text/plain", "Part 2: Constraints and sample".getBytes());
+
+        MvcResult multiRes = mockMvc.perform(multipart("/api/courses/" + course.getId() + "/documents/research-paper")
+                        .file(part1)
+                        .file(part2)
+                        .param("title", "Multi Screenshot Combined Paper")
+                        .param("easyCount", "0")
+                        .param("mediumCount", "0")
+                        .param("hardCount", "0")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.title", is("Multi Screenshot Combined Paper")))
+                .andReturn();
+
+        CourseDocument multiDoc = objectMapper.readValue(multiRes.getResponse().getContentAsString(), CourseDocument.class);
+        assertTrue(multiDoc.getExtractedText().contains("Part 1"));
+        assertTrue(multiDoc.getExtractedText().contains("Part 2"));
+        courseDocumentRepository.deleteById(multiDoc.getId());
+    }
+
     private Course saveCourse(String id, String title, String platform, String userId, Instant createdAt) {
         Course course = new Course(id, title, platform, title + " description");
         course.setUserId(userId);

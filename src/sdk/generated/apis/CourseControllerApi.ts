@@ -63,6 +63,19 @@ export interface GenerateMoreProblemsOperationRequest {
     generateMoreProblemsRequest?: GenerateMoreProblemsRequest;
 }
 
+export interface GenerateResearchPaperRequest {
+    id: string;
+    title?: string;
+    author?: string;
+    track?: string;
+    notes?: string;
+    easyCount?: number;
+    mediumCount?: number;
+    hardCount?: number;
+    files?: Array<Blob>;
+    file?: Blob;
+}
+
 export interface GetCourseByIdRequest {
     id: string;
 }
@@ -206,6 +219,28 @@ export interface CourseControllerApiInterface {
     /**
      */
     generateMoreProblems(requestParameters: GenerateMoreProblemsOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CourseDocument>;
+
+    /**
+     * 
+     * @param {string} id 
+     * @param {string} [title] 
+     * @param {string} [author] 
+     * @param {string} [track] 
+     * @param {string} [notes] 
+     * @param {number} [easyCount] 
+     * @param {number} [mediumCount] 
+     * @param {number} [hardCount] 
+     * @param {Array<Blob>} [files] 
+     * @param {Blob} [file] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof CourseControllerApiInterface
+     */
+    generateResearchPaperRaw(requestParameters: GenerateResearchPaperRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CourseDocument>>;
+
+    /**
+     */
+    generateResearchPaper(requestParameters: GenerateResearchPaperRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CourseDocument>;
 
     /**
      * 
@@ -617,6 +652,102 @@ export class CourseControllerApi extends runtime.BaseAPI implements CourseContro
 
     /**
      */
+    async generateResearchPaperRaw(requestParameters: GenerateResearchPaperRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CourseDocument>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling generateResearchPaper().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['title'] != null) {
+            queryParameters['title'] = requestParameters['title'];
+        }
+
+        if (requestParameters['author'] != null) {
+            queryParameters['author'] = requestParameters['author'];
+        }
+
+        if (requestParameters['track'] != null) {
+            queryParameters['track'] = requestParameters['track'];
+        }
+
+        if (requestParameters['notes'] != null) {
+            queryParameters['notes'] = requestParameters['notes'];
+        }
+
+        if (requestParameters['easyCount'] != null) {
+            queryParameters['easyCount'] = requestParameters['easyCount'];
+        }
+
+        if (requestParameters['mediumCount'] != null) {
+            queryParameters['mediumCount'] = requestParameters['mediumCount'];
+        }
+
+        if (requestParameters['hardCount'] != null) {
+            queryParameters['hardCount'] = requestParameters['hardCount'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearerAuth", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const consumes: runtime.Consume[] = [
+            { contentType: 'multipart/form-data' },
+        ];
+        // @ts-ignore: canConsumeForm may be unused
+        const canConsumeForm = runtime.canConsumeForm(consumes);
+
+        let formParams: { append(param: string, value: any): any };
+        let useForm = false;
+        // use FormData to transmit files using content-type "multipart/form-data"
+        useForm = canConsumeForm;
+        // use FormData to transmit files using content-type "multipart/form-data"
+        useForm = canConsumeForm;
+        if (useForm) {
+            formParams = new FormData();
+        } else {
+            formParams = new URLSearchParams();
+        }
+
+        if (requestParameters['files'] != null) {
+            requestParameters['files'].forEach((element) => {
+                formParams.append('files', element as any);
+            })
+        }
+
+        if (requestParameters['file'] != null) {
+            formParams.append('file', requestParameters['file'] as any);
+        }
+
+        const response = await this.request({
+            path: `/api/courses/{id}/documents/research-paper`.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id']))),
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: formParams,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => CourseDocumentFromJSON(jsonValue));
+    }
+
+    /**
+     */
+    async generateResearchPaper(requestParameters: GenerateResearchPaperRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CourseDocument> {
+        const response = await this.generateResearchPaperRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     */
     async getAllCoursesRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<Course>>> {
         const queryParameters: any = {};
 
@@ -953,10 +1084,10 @@ export class CourseControllerApi extends runtime.BaseAPI implements CourseContro
     async getDocumentWhiteboard(requestParameters: GetDocumentWhiteboardRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProblemWhiteboardDto | null | undefined > {
         const response = await this.getDocumentWhiteboardRaw(requestParameters, initOverrides);
         switch (response.raw.status) {
-            case 204:
-                return null;
             case 200:
                 return await response.value();
+            case 204:
+                return null;
             default:
                 return await response.value();
         }
