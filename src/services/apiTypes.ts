@@ -351,6 +351,19 @@ export interface CourseDto {
   createdAt?: string;
   documentCount?: number;
   problemCount?: number;
+  solvedCount?: number;
+}
+
+export interface CoursePageDto {
+  items: CourseDto[];
+  page: number;
+  size: number;
+  totalItems: number;
+  totalPages: number;
+  hasMore: boolean;
+  totalPdfs: number;
+  totalAssignments: number;
+  totalSolved: number;
 }
 
 export interface ProblemGenerationOptions {
@@ -358,6 +371,10 @@ export interface ProblemGenerationOptions {
   mediumCount?: number;
   hardCount?: number;
   track?: string;
+}
+
+export interface GenerateMoreProblemsOptions extends ProblemGenerationOptions {
+  focusHint?: string;
 }
 
 export interface CourseDocumentDto {

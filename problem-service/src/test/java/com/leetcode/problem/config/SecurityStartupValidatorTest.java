@@ -24,6 +24,14 @@ class SecurityStartupValidatorTest {
     }
 
     @Test
+    void jwtTokenProviderDefaultsToTwelveHourExpiration() {
+        JwtTokenProvider provider = new JwtTokenProvider("0123456789abcdef0123456789abcdef");
+        var claims = provider.extractClaims(provider.generateToken("usr_1", "a@b.com", "LEARNER"));
+        long ttlMs = claims.getExpiration().getTime() - claims.getIssuedAt().getTime();
+        assertEquals(43_200_000L, ttlMs);
+    }
+
+    @Test
     void prodProfileFailsFastOnMissingJwtSecretOpenH2ConsoleWildcardCorsOrDevWorkerToken() {
         MockEnvironment prodEnv = new MockEnvironment().withProperty("spring.profiles.active", "prod");
         prodEnv.setActiveProfiles("prod");

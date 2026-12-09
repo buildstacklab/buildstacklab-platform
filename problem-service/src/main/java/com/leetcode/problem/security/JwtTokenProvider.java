@@ -19,23 +19,24 @@ public class JwtTokenProvider {
 
     private static final Logger log = LoggerFactory.getLogger(JwtTokenProvider.class);
     private static final int MIN_SECRET_BYTES = 32;
+    private static final long DEFAULT_EXPIRATION_MS = 43_200_000L;
 
     private final SecretKey key;
     private final long expirationTimeMs;
     private final boolean explicitStrongSecret;
 
     public JwtTokenProvider(String configuredSecret) {
-        this(configuredSecret, 3600000L);
+        this(configuredSecret, DEFAULT_EXPIRATION_MS);
     }
 
     @Autowired
     public JwtTokenProvider(
             @Value("${jwt.secret:}") String configuredSecret,
-            @Value("${jwt.expiration-ms:3600000}") long expirationTimeMs) {
+            @Value("${jwt.expiration-ms:43200000}") long expirationTimeMs) {
         byte[] secretBytes = configuredSecret != null
                 ? configuredSecret.trim().getBytes(StandardCharsets.UTF_8)
                 : new byte[0];
-        this.expirationTimeMs = expirationTimeMs > 0 ? expirationTimeMs : 3600000L;
+        this.expirationTimeMs = expirationTimeMs > 0 ? expirationTimeMs : DEFAULT_EXPIRATION_MS;
 
         if (secretBytes.length >= MIN_SECRET_BYTES) {
             this.key = Keys.hmacShaKeyFor(secretBytes);

@@ -764,6 +764,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Course"
+  /api/courses/paged:
+    get:
+      tags:
+      - course-controller
+      operationId: getCoursesPaged
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 5
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoursePageDto"
   /api/courses/{id}/documents:
     get:
       tags:
@@ -842,6 +874,34 @@ paths:
                 file:
                   type: string
                   format: binary
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseDocument"
+  /api/courses/{id}/documents/{docId}/problems:
+    post:
+      tags:
+      - course-controller
+      operationId: generateMoreProblems
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: docId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateMoreProblemsRequest"
       responses:
         "200":
           description: OK
@@ -1591,6 +1651,39 @@ components:
           type: string
         enabled:
           type: boolean
+    GenerateMoreProblemsRequest:
+      type: object
+      description: Request payload to generate additional distinct problems from an ingested document
+      properties:
+        track:
+          type: string
+          description: Target learning track (defaults to document's existing track)
+          example: ALGORITHMS
+        easyCount:
+          maximum: 5
+          minimum: 0
+          type: integer
+          description: Number of additional EASY problems to generate
+          format: int32
+          example: 1
+        mediumCount:
+          maximum: 5
+          minimum: 0
+          type: integer
+          description: Number of additional MEDIUM problems to generate
+          format: int32
+          example: 1
+        hardCount:
+          maximum: 5
+          minimum: 0
+          type: integer
+          description: Number of additional HARD problems to generate
+          format: int32
+          example: 0
+        focusHint:
+          type: string
+          description: Optional topic or section focus hint to guide new problems
+          example: Focus on B+ tree splits
     UserTagsSnapshotDto:
       type: object
       properties:
@@ -1657,6 +1750,39 @@ components:
         problemCount:
           type: integer
           format: int32
+        solvedCount:
+          type: integer
+          format: int32
+    CoursePageDto:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Course"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalItems:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+        hasMore:
+          type: boolean
+        totalPdfs:
+          type: integer
+          format: int64
+        totalAssignments:
+          type: integer
+          format: int64
+        totalSolved:
+          type: integer
+          format: int64
     TeachingVoiceRequest:
       required:
       - text

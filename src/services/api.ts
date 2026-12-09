@@ -15,7 +15,9 @@ import type {
   CodeDraftDto,
   CourseDocumentDto,
   CourseDto,
+  CoursePageDto,
   GameIntuitionData,
+  GenerateMoreProblemsOptions,
   ProblemDto,
   ProblemGenerationOptions,
   ProblemIllustrationDto,
@@ -164,6 +166,15 @@ export const api = {
   // Course & Document Management APIs
   getCourses: (): Promise<CourseDto[]> => callNormalized<CourseDto[]>(sdkClient.courses.getAllCourses()),
 
+  getCoursesPaged: (params?: { page?: number; size?: number; q?: string }): Promise<CoursePageDto> =>
+    callNormalized<CoursePageDto>(
+      sdkClient.courses.getCoursesPaged({
+        page: params?.page,
+        size: params?.size,
+        q: params?.q?.trim() ? params.q.trim() : undefined,
+      })
+    ),
+
   createCourse: (course: Partial<CourseDto>): Promise<CourseDto> =>
     callNormalized<CourseDto>(sdkClient.courses.createCourse({ course: toSdkCourse(course) })),
 
@@ -193,6 +204,25 @@ export const api = {
         easyCount: options?.easyCount,
         mediumCount: options?.mediumCount,
         hardCount: options?.hardCount,
+      })
+    ),
+
+  generateMoreDocumentProblems: (
+    courseId: string,
+    docId: string,
+    options: GenerateMoreProblemsOptions
+  ): Promise<CourseDocumentDto> =>
+    callNormalized<CourseDocumentDto>(
+      sdkClient.courses.generateMoreProblems({
+        id: courseId,
+        docId,
+        generateMoreProblemsRequest: {
+          track: options.track,
+          easyCount: options.easyCount ?? 0,
+          mediumCount: options.mediumCount ?? 0,
+          hardCount: options.hardCount ?? 0,
+          focusHint: options.focusHint?.trim() ? options.focusHint.trim() : undefined,
+        },
       })
     ),
 

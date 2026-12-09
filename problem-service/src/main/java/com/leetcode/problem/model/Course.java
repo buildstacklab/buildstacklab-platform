@@ -33,6 +33,9 @@ public class Course {
     @Transient
     private Integer problemCount;
 
+    @Transient
+    private Integer solvedCount;
+
     public Course() {
     }
 
@@ -106,6 +109,14 @@ public class Course {
 
     public void setProblemCount(Integer problemCount) {
         this.problemCount = problemCount;
+    }
+
+    public Integer getSolvedCount() {
+        return solvedCount;
+    }
+
+    public void setSolvedCount(Integer solvedCount) {
+        this.solvedCount = solvedCount;
     }
 
     @Override

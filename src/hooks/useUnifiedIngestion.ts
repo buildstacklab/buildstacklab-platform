@@ -2,6 +2,7 @@ import { useState, useRef, useCallback } from 'react';
 import api, { CourseDocumentDto } from '../services/api';
 import { safeStorageSet } from '../utils/safeStorage';
 import { LabTrackId, getLabTrackMeta } from '../utils/labTracks';
+import { useGenerateMoreProblems } from './useGenerateMoreProblems';
 
 interface UseUnifiedIngestionOptions {
   activeCourseIdRef: React.MutableRefObject<string>;
@@ -54,6 +55,30 @@ export function useUnifiedIngestion({
     },
     [labTrackFilter]
   );
+
+  const handleGenerateMoreSuccess = useCallback(
+    async (updatedDoc: CourseDocumentDto, previousIds: Set<string>) => {
+      await Promise.all([fetchProblemsCatalog(), fetchCourseDocuments(), fetchUserStats()]);
+      if (readingDoc?.id === updatedDoc.id) {
+        setReadingDoc(updatedDoc);
+      }
+      const nextTrack = (updatedDoc.track as LabTrackId | undefined) || 'ALGORITHMS';
+      if (labTrackFilter !== 'ALL' && labTrackFilter !== nextTrack) {
+        setLabTrackFilter(nextTrack);
+        safeStorageSet('learning_lab_track_filter', nextTrack);
+      }
+      const nextProblem = (updatedDoc.problems || []).find((p) => !previousIds.has(p.id));
+      if (nextProblem) {
+        handleSelectProblem(nextProblem.id, updatedDoc.courseId);
+      }
+    },
+    [fetchProblemsCatalog, fetchCourseDocuments, fetchUserStats, readingDoc?.id, setReadingDoc, labTrackFilter, setLabTrackFilter, handleSelectProblem]
+  );
+
+  const generateMore = useGenerateMoreProblems({
+    getCourseId: () => activeCourseIdRef.current || undefined,
+    onSuccess: handleGenerateMoreSuccess,
+  });
 
   const handleConfirmDeleteDocument = useCallback(async () => {
     const targetCourse = activeCourseIdRef.current;
@@ -147,6 +172,7 @@ export function useUnifiedIngestion({
     algoFileInputRef,
     deleteDocModal,
     setDeleteDocModal,
+    generateMore,
     openIngestModal,
     handleConfirmDeleteDocument,
     handleStartUnifiedIngestion,

@@ -1,5 +1,7 @@
 package com.leetcode.problem.service;
 
+import com.leetcode.problem.dto.CoursePageDto;
+import com.leetcode.problem.dto.GenerateMoreProblemsRequest;
 import com.leetcode.problem.model.Course;
 import com.leetcode.problem.model.CourseDocument;
 import com.leetcode.problem.model.Problem;
@@ -7,10 +9,13 @@ import com.leetcode.problem.model.TrackType;
 import com.leetcode.problem.repository.CourseDocumentRepository;
 import com.leetcode.problem.repository.CourseRepository;
 import com.leetcode.problem.repository.ProblemRepository;
+import com.leetcode.problem.repository.SubmissionRepository;
 import com.leetcode.problem.security.ResourceAccessPolicy;
 import com.leetcode.problem.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -28,11 +33,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -42,10 +53,16 @@ public class CourseService {
 
     private static final Logger log = LoggerFactory.getLogger(CourseService.class);
     private static final String STORAGE_DIR = "./data/documents/";
+    private static final int DEFAULT_PAGE_SIZE = 5;
+    private static final int MAX_PAGE_SIZE = 50;
+    private static final String GUEST_USER_ID = "guest_user";
+
+    private record CourseVisibilityScope(boolean includeAll, boolean hasUser, String userId, String solvedUserId) {}
 
     private final CourseRepository courseRepository;
     private final CourseDocumentRepository courseDocumentRepository;
     private final ProblemRepository problemRepository;
+    private final SubmissionRepository submissionRepository;
     private final ProblemService problemService;
     private final PdfTextExtractorService pdfTextExtractorService;
     private final AiProblemGeneratorService aiProblemGeneratorService;
@@ -55,6 +72,7 @@ public class CourseService {
     public CourseService(CourseRepository courseRepository,
                          CourseDocumentRepository courseDocumentRepository,
                          ProblemRepository problemRepository,
+                         SubmissionRepository submissionRepository,
                          ProblemService problemService,
                          PdfTextExtractorService pdfTextExtractorService,
                          AiProblemGeneratorService aiProblemGeneratorService,
@@ -63,6 +81,7 @@ public class CourseService {
         this.courseRepository = courseRepository;
         this.courseDocumentRepository = courseDocumentRepository;
         this.problemRepository = problemRepository;
+        this.submissionRepository = submissionRepository;
         this.problemService = problemService;
         this.pdfTextExtractorService = pdfTextExtractorService;
         this.aiProblemGeneratorService = aiProblemGeneratorService;
@@ -72,16 +91,81 @@ public class CourseService {
 
     @Transactional(readOnly = true)
     public List<Course> getAllCourses() {
+        CourseVisibilityScope scope = resolveVisibilityScope();
         List<Course> courses;
-        if (SecurityUtils.isAdmin()) {
-            courses = courseRepository.findAll();
-        } else if (SecurityUtils.isAuthenticated()) {
-            courses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(SecurityUtils.getCurrentUserId());
+        if (scope.includeAll()) {
+            courses = courseRepository.findAllByOrderByCreatedAtDesc();
         } else {
-            courses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(null);
+            courses = courseRepository.findByUserIdOrUserIdIsNullOrderByCreatedAtDesc(
+                    scope.hasUser() ? scope.userId() : null);
         }
-        enrichCourseCounts(courses);
+        enrichCourseCounts(courses, scope.solvedUserId());
         return courses;
+    }
+
+    @Transactional(readOnly = true)
+    public CoursePageDto getCoursesPaged(int page, int size, String query) {
+        int safePage = Math.max(0, page);
+        int safeSize = size <= 0 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
+        CourseVisibilityScope scope = resolveVisibilityScope();
+
+        String normalizedQuery = normalizeSearchQuery(query);
+        boolean hasQuery = !normalizedQuery.isEmpty();
+        String pattern = hasQuery ? "%" + escapeLikePattern(normalizedQuery) + "%" : "";
+
+        Page<Course> coursePage = courseRepository.findVisiblePage(
+                scope.includeAll(),
+                scope.hasUser(),
+                scope.userId(),
+                hasQuery,
+                pattern,
+                PageRequest.of(safePage, safeSize));
+
+        List<Course> items = coursePage.getContent();
+        enrichCourseCounts(items, scope.solvedUserId());
+
+        long totalPdfs = courseRepository.countVisibleDocuments(
+                scope.includeAll(), scope.hasUser(), scope.userId(), hasQuery, pattern);
+        Map<String, Integer> docProbMap = toCountMap(courseRepository.countVisibleDocProblemsGrouped(
+                scope.includeAll(), scope.hasUser(), scope.userId(), hasQuery, pattern));
+        Map<String, Integer> directProbMap = toCountMap(courseRepository.countVisibleDirectProblemsGrouped(
+                scope.includeAll(), scope.hasUser(), scope.userId(), hasQuery, pattern));
+        long totalAssignments = computeTotalAssignments(docProbMap, directProbMap);
+        long totalSolved = courseRepository.countVisibleSolvedProblems(
+                scope.includeAll(), scope.hasUser(), scope.userId(), hasQuery, pattern, scope.solvedUserId());
+
+        return new CoursePageDto(
+                items,
+                coursePage.getNumber(),
+                coursePage.getSize(),
+                coursePage.getTotalElements(),
+                coursePage.getTotalPages(),
+                coursePage.hasNext(),
+                totalPdfs,
+                totalAssignments,
+                totalSolved);
+    }
+
+    private CourseVisibilityScope resolveVisibilityScope() {
+        boolean includeAll = SecurityUtils.isAdmin();
+        String currentUserId = SecurityUtils.isAuthenticated() ? SecurityUtils.getCurrentUserId() : null;
+        boolean hasUser = currentUserId != null && !currentUserId.isBlank();
+        return new CourseVisibilityScope(
+                includeAll,
+                hasUser,
+                hasUser ? currentUserId : "",
+                hasUser ? currentUserId : GUEST_USER_ID);
+    }
+
+    private static String normalizeSearchQuery(String query) {
+        return query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String escapeLikePattern(String value) {
+        return value
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
     }
 
     @Transactional(readOnly = true)
@@ -165,6 +249,10 @@ public class CourseService {
     }
 
     private void enrichCourseCounts(List<Course> courses) {
+        enrichCourseCounts(courses, resolveVisibilityScope().solvedUserId());
+    }
+
+    private void enrichCourseCounts(List<Course> courses, String solvedUserId) {
         if (courses == null || courses.isEmpty()) {
             return;
         }
@@ -172,12 +260,57 @@ public class CourseService {
         Map<String, Integer> docCounts = toCountMap(courseDocumentRepository.countDocumentsByCourseIds(courseIds));
         Map<String, Integer> docProbCounts = toCountMap(courseDocumentRepository.countDocProblemIdsByCourseIds(courseIds));
         Map<String, Integer> directProbCounts = toCountMap(problemRepository.countProblemsByCourseIds(courseIds));
+        Map<String, Integer> solvedCounts = collectSolvedProblemCounts(courseIds, solvedUserId);
 
         for (Course course : courses) {
             String cid = course.getId();
+            int problemCount = Math.max(docProbCounts.getOrDefault(cid, 0), directProbCounts.getOrDefault(cid, 0));
             course.setDocumentCount(docCounts.getOrDefault(cid, 0));
-            course.setProblemCount(Math.max(docProbCounts.getOrDefault(cid, 0), directProbCounts.getOrDefault(cid, 0)));
+            course.setProblemCount(problemCount);
+            course.setSolvedCount(Math.min(solvedCounts.getOrDefault(cid, 0), problemCount));
         }
+    }
+
+    private Map<String, Integer> collectSolvedProblemCounts(List<String> courseIds, String solvedUserId) {
+        if (courseIds == null || courseIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Set<String>> solvedByCourse = new HashMap<>();
+        mergeSolvedPairs(
+                submissionRepository.findSolvedProblemIdsByCourseFromProblems(courseIds, solvedUserId),
+                solvedByCourse);
+        mergeSolvedPairs(
+                submissionRepository.findSolvedProblemIdsByCourseFromDocuments(courseIds, solvedUserId),
+                solvedByCourse);
+
+        Map<String, Integer> counts = new HashMap<>();
+        for (Map.Entry<String, Set<String>> entry : solvedByCourse.entrySet()) {
+            counts.put(entry.getKey(), entry.getValue().size());
+        }
+        return counts;
+    }
+
+    private void mergeSolvedPairs(List<Object[]> rows, Map<String, Set<String>> solvedByCourse) {
+        if (rows == null) {
+            return;
+        }
+        for (Object[] row : rows) {
+            if (row == null || row.length < 2 || row[0] == null || row[1] == null) {
+                continue;
+            }
+            solvedByCourse.computeIfAbsent((String) row[0], ignored -> new HashSet<>())
+                    .add((String) row[1]);
+        }
+    }
+
+    private long computeTotalAssignments(Map<String, Integer> docCounts, Map<String, Integer> directCounts) {
+        Set<String> allCourseIds = new HashSet<>(docCounts.keySet());
+        allCourseIds.addAll(directCounts.keySet());
+        long total = 0L;
+        for (String cid : allCourseIds) {
+            total += Math.max(docCounts.getOrDefault(cid, 0), directCounts.getOrDefault(cid, 0));
+        }
+        return total;
     }
 
     private Map<String, Integer> toCountMap(List<Object[]> rows) {
@@ -384,39 +517,131 @@ public class CourseService {
     }
 
     public CourseDocument regenerateProblemsForDocument(String courseId, String docId, String track, int easyCount, int mediumCount, int hardCount) {
+        return synthesizeProblemsForDocument(courseId, docId, track, easyCount, mediumCount, hardCount, true, null);
+    }
+
+    public CourseDocument generateMoreProblemsForDocument(String courseId, String docId, GenerateMoreProblemsRequest request) {
+        GenerateMoreProblemsRequest safeReq = request != null ? request : new GenerateMoreProblemsRequest();
+        int easy = safeReq.getEasyCount() != null ? safeReq.getEasyCount() : 0;
+        int medium = safeReq.getMediumCount() != null ? safeReq.getMediumCount() : 0;
+        int hard = safeReq.getHardCount() != null ? safeReq.getHardCount() : 0;
+        return synthesizeProblemsForDocument(
+                courseId,
+                docId,
+                safeReq.getTrack(),
+                easy,
+                medium,
+                hard,
+                false,
+                safeReq.getFocusHint()
+        );
+    }
+
+    private CourseDocument synthesizeProblemsForDocument(String courseId, String docId, String track,
+                                                         int easyCount, int mediumCount, int hardCount,
+                                                         boolean replaceExisting, String focusHint) {
         CourseDocument doc = getDocumentById(docId);
         if (courseId != null && !courseId.equals(doc.getCourseId())) {
             throw new NoSuchElementException("Document not found in course: " + courseId);
         }
         Course course = getCourseById(doc.getCourseId());
         accessPolicy.requireCanWriteCourse(course);
-        String targetTrack = track != null && !track.isBlank() ? track.toUpperCase() : (doc.getTrack() != null ? doc.getTrack() : "ALGORITHMS");
-        doc.setTrack(targetTrack);
 
-        // Remove old problems
-        List<Problem> existing = problemRepository.findByDocumentId(doc.getId());
-        for (Problem p : existing) {
-            problemService.deleteProblem(p.getId());
+        int safeEasy = Math.max(0, easyCount);
+        int safeMedium = Math.max(0, mediumCount);
+        int safeHard = Math.max(0, hardCount);
+        int totalRequested = safeEasy + safeMedium + safeHard;
+        if (!replaceExisting) {
+            if (totalRequested <= 0) {
+                throw new IllegalArgumentException("Please select at least 1 problem to generate.");
+            }
+            if (totalRequested > 15) {
+                throw new IllegalArgumentException("Can generate at most 15 additional problems per request.");
+            }
         }
 
-        // Re-generate with configured counts and target track
+        String targetTrack = (track != null && !track.isBlank())
+                ? TrackType.fromString(track).name()
+                : ((doc.getTrack() != null && !doc.getTrack().isBlank())
+                        ? TrackType.fromString(doc.getTrack()).name()
+                        : TrackType.ALGORITHMS.name());
+        if (replaceExisting || doc.getTrack() == null || doc.getTrack().isBlank()) {
+            doc.setTrack(targetTrack);
+        }
+
+        List<Problem> existing = collectExistingDocumentProblems(doc);
+        if (replaceExisting) {
+            for (Problem p : existing) {
+                problemService.deleteProblem(p.getId());
+            }
+            existing = List.of();
+        }
+
+        String sourceText = firstNonBlankText(doc.getExtractedText(), doc.getExtractedSummary(), "Course document: " + doc.getTitle());
         List<Problem> generatedProblems = aiProblemGeneratorService.generateProblemsForDocument(
-                courseId,
+                doc.getCourseId(),
                 doc.getId(),
                 doc.getTitle(),
-                doc.getExtractedText(),
+                sourceText,
                 targetTrack,
-                easyCount,
-                mediumCount,
-                hardCount
+                safeEasy,
+                safeMedium,
+                safeHard,
+                existing,
+                focusHint
         );
 
-        List<String> problemIds = generatedProblems.stream().map(Problem::getId).collect(Collectors.toList());
-        doc.setProblemIds(problemIds);
-        doc.setProblems(generatedProblems);
-        doc.setStatus("READY");
+        Set<String> mergedIds = new LinkedHashSet<>();
+        List<Problem> mergedProblems = new ArrayList<>();
+        if (!replaceExisting) {
+            for (Problem p : existing) {
+                if (p.getId() != null && mergedIds.add(p.getId())) {
+                    mergedProblems.add(p);
+                }
+            }
+        }
+        for (Problem p : generatedProblems) {
+            if (p.getId() != null && mergedIds.add(p.getId())) {
+                mergedProblems.add(p);
+            }
+        }
+        mergedProblems.forEach(problemService::enrichProblemWithStats);
 
+        doc.setProblemIds(new ArrayList<>(mergedIds));
+        doc.setProblems(mergedProblems);
+        doc.setStatus("READY");
         return courseDocumentRepository.save(doc);
+    }
+
+    private List<Problem> collectExistingDocumentProblems(CourseDocument doc) {
+        Map<String, Problem> byId = new LinkedHashMap<>();
+        for (Problem p : problemRepository.findByDocumentId(doc.getId())) {
+            if (p != null && p.getId() != null) {
+                byId.put(p.getId(), p);
+            }
+        }
+        if (doc.getProblemIds() != null && !doc.getProblemIds().isEmpty()) {
+            List<String> missingIds = doc.getProblemIds().stream()
+                    .filter(pid -> pid != null && !byId.containsKey(pid))
+                    .toList();
+            if (!missingIds.isEmpty()) {
+                for (Problem p : problemRepository.findAllById(missingIds)) {
+                    if (p != null && p.getId() != null) {
+                        byId.put(p.getId(), p);
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(byId.values());
+    }
+
+    private static String firstNonBlankText(String... candidates) {
+        for (String c : candidates) {
+            if (c != null && !c.isBlank()) {
+                return c;
+            }
+        }
+        return "";
     }
 
     private static String sanitizeFilename(String rawFilename) {

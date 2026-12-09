@@ -9,6 +9,7 @@ import com.leetcode.problem.model.TrackType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
@@ -143,6 +144,9 @@ public class AiProblemGeneratorService {
     private final Map<String, String> promptCache = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @Value("${ai.cli.enabled:true}")
+    private boolean agyCliEnabled = true;
+
     public AiProblemGeneratorService(ProblemService problemService, TestCaseService testCaseService) {
         this(problemService, testCaseService, new NodeHarnessRunner(new ObjectMapper()), List.of(), new GroqChatClient());
     }
@@ -191,6 +195,13 @@ public class AiProblemGeneratorService {
 
     public List<Problem> generateProblemsForDocument(String courseId, String documentId, String documentTitle, String content,
                                                      String track, int easyCount, int mediumCount, int hardCount) {
+        return generateProblemsForDocument(courseId, documentId, documentTitle, content,
+                track, easyCount, mediumCount, hardCount, List.of(), null);
+    }
+
+    public List<Problem> generateProblemsForDocument(String courseId, String documentId, String documentTitle, String content,
+                                                     String track, int easyCount, int mediumCount, int hardCount,
+                                                     List<Problem> existingProblems, String focusHint) {
         int safeEasy = Math.max(0, easyCount);
         int safeMedium = Math.max(0, mediumCount);
         int safeHard = Math.max(0, hardCount);
@@ -198,14 +209,16 @@ public class AiProblemGeneratorService {
             safeEasy = 1;
             safeMedium = 1;
         }
+        List<Problem> safeExisting = existingProblems != null ? existingProblems : List.of();
 
         TrackType trackType = TrackType.fromString(track);
-        log.info("AI Problem Generator triggered for document: '{}' (courseId: {}, track: {}) with config: {} Easy, {} Medium, {} Hard",
-                documentTitle, courseId, trackType, safeEasy, safeMedium, safeHard);
+        log.info("AI Problem Generator triggered for document: '{}' (courseId: {}, track: {}, existing: {}) with config: {} Easy, {} Medium, {} Hard",
+                documentTitle, courseId, trackType, safeExisting.size(), safeEasy, safeMedium, safeHard);
 
         if (groqChatClient.isConfigured()) {
             try {
-                List<Problem> groqProblems = invokeGroqLlm(courseId, documentId, documentTitle, content, trackType, safeEasy, safeMedium, safeHard);
+                List<Problem> groqProblems = invokeGroqLlm(courseId, documentId, documentTitle, content,
+                        trackType, safeEasy, safeMedium, safeHard, safeExisting, focusHint);
                 if (groqProblems != null && !groqProblems.isEmpty()) {
                     log.info("Generated {} AI problems via Groq ({}) for '{}' on track {}", groqProblems.size(), groqChatClient.primaryModel(), documentTitle, trackType);
                     return groqProblems;
@@ -216,9 +229,10 @@ public class AiProblemGeneratorService {
         }
 
         File agyBin = new File("/home/pavan/.local/bin/agy");
-        if (agyBin.exists() && agyBin.canExecute()) {
+        if (agyCliEnabled && agyBin.exists() && agyBin.canExecute()) {
             try {
-                List<Problem> realAiProblems = invokeAgyLlm(courseId, documentId, documentTitle, content, trackType, safeEasy, safeMedium, safeHard);
+                List<Problem> realAiProblems = invokeAgyLlm(courseId, documentId, documentTitle, content,
+                        trackType, safeEasy, safeMedium, safeHard, safeExisting, focusHint);
                 if (realAiProblems != null && !realAiProblems.isEmpty()) {
                     log.info("Generated {} AI problems via agy CLI for '{}' on track {}", realAiProblems.size(), documentTitle, trackType);
                     return realAiProblems;
@@ -230,17 +244,20 @@ public class AiProblemGeneratorService {
             log.info("agy LLM CLI not available at {}. Using domain heuristic generator.", agyBin.getAbsolutePath());
         }
 
-        return generateFallbackForTrack(trackType, courseId, documentId, documentTitle, content, safeEasy, safeMedium, safeHard);
+        return generateFallbackForTrack(trackType, courseId, documentId, documentTitle, content,
+                safeEasy, safeMedium, safeHard, safeExisting);
     }
 
     private List<Problem> generateFallbackForTrack(TrackType trackType, String courseId, String documentId,
                                                    String documentTitle, String content,
-                                                   int easyCount, int mediumCount, int hardCount) {
+                                                   int easyCount, int mediumCount, int hardCount,
+                                                   List<Problem> existingProblems) {
         LabTrackPlugin plugin = trackPlugins.get(trackType);
         if (plugin != null) {
             return plugin.generateFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
         }
-        return fallbackCatalog.generateProblems(trackType, courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+        return fallbackCatalog.generateProblems(trackType, courseId, documentId, documentTitle, content,
+                easyCount, mediumCount, hardCount, buildTitleKeySet(existingProblems));
     }
 
     List<Problem> generateSdkFallbackProblems(String courseId, String documentId, String documentTitle, String content,
@@ -249,16 +266,19 @@ public class AiProblemGeneratorService {
     }
 
     private List<Problem> invokeGroqLlm(String courseId, String documentId, String documentTitle, String content,
-                                         TrackType trackType, int easyCount, int mediumCount, int hardCount) throws Exception {
-        String prompt = buildPromptForTrack(trackType, documentTitle, content, 8000, easyCount, mediumCount, hardCount);
+                                         TrackType trackType, int easyCount, int mediumCount, int hardCount,
+                                         List<Problem> existingProblems, String focusHint) throws Exception {
+        String prompt = buildPromptForTrack(trackType, documentTitle, content, 8000,
+                easyCount, mediumCount, hardCount, existingProblems, focusHint);
+        double temperature = existingProblems.isEmpty() ? 0.2 : 0.45;
         Exception lastErr = null;
         for (String model : groqChatClient.modelChain()) {
             try {
                 log.info("Sending prompt to Groq API (model: {}) for '{}' (Track: {}, {} Easy, {} Med, {} Hard)...",
                         model, documentTitle, trackType, easyCount, mediumCount, hardCount);
-                String contentText = callGroqChatJson(model, prompt, 0.2, 8192, 75);
+                String contentText = callGroqChatJson(model, prompt, temperature, 8192, 75);
                 return parseAndPersistGeneratedProblems(GroqChatClient.extractJsonObject(contentText),
-                        courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount);
+                        courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount, existingProblems);
             } catch (Exception e) {
                 lastErr = e;
                 log.warn("Groq model {} failed ({})", model, e.getMessage());
@@ -277,26 +297,40 @@ public class AiProblemGeneratorService {
 
     String buildPromptForTrack(TrackType trackType, String documentTitle, String content,
                                int maxChars, int easyCount, int mediumCount, int hardCount) {
-        String excerpt = extractPromptExcerpt(content, trackType, maxChars);
-        LabTrackPlugin plugin = trackPlugins.get(trackType);
-        if (plugin != null) {
-            return plugin.buildGenerationPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
-        }
-        TrackDefaults spec = TRACK_DEFAULTS.getOrDefault(trackType, TRACK_DEFAULTS.get(TrackType.ALGORITHMS));
-        int total = easyCount + mediumCount + hardCount;
-        StringBuilder diffReqs = new StringBuilder();
-        if (easyCount > 0) diffReqs.append(String.format(spec.easyTierHint(), easyCount));
-        if (mediumCount > 0) diffReqs.append(String.format(spec.mediumTierHint(), mediumCount));
-        if (hardCount > 0) diffReqs.append(String.format(spec.hardTierHint(), hardCount));
+        return buildPromptForTrack(trackType, documentTitle, content, maxChars, easyCount, mediumCount, hardCount, List.of(), null);
+    }
 
-        return loadPromptResource(spec.promptResource())
-                .replace("{{DOCUMENT_TITLE}}", documentTitle != null ? documentTitle : "")
-                .replace("{{EXCERPT}}", excerpt)
-                .replace("{{TOTAL}}", String.valueOf(total))
-                .replace("{{DIFFICULTY_REQUIREMENTS}}", diffReqs.toString());
+    String buildPromptForTrack(TrackType trackType, String documentTitle, String content,
+                               int maxChars, int easyCount, int mediumCount, int hardCount,
+                               List<Problem> existingProblems, String focusHint) {
+        int existingCount = existingProblems != null ? existingProblems.size() : 0;
+        String excerpt = extractPromptExcerpt(content, trackType, maxChars, existingCount);
+        LabTrackPlugin plugin = trackPlugins.get(trackType);
+        String basePrompt;
+        if (plugin != null) {
+            basePrompt = plugin.buildGenerationPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
+        } else {
+            TrackDefaults spec = TRACK_DEFAULTS.getOrDefault(trackType, TRACK_DEFAULTS.get(TrackType.ALGORITHMS));
+            int total = easyCount + mediumCount + hardCount;
+            StringBuilder diffReqs = new StringBuilder();
+            if (easyCount > 0) diffReqs.append(String.format(spec.easyTierHint(), easyCount));
+            if (mediumCount > 0) diffReqs.append(String.format(spec.mediumTierHint(), mediumCount));
+            if (hardCount > 0) diffReqs.append(String.format(spec.hardTierHint(), hardCount));
+
+            basePrompt = loadPromptResource(spec.promptResource())
+                    .replace("{{DOCUMENT_TITLE}}", documentTitle != null ? documentTitle : "")
+                    .replace("{{EXCERPT}}", excerpt)
+                    .replace("{{TOTAL}}", String.valueOf(total))
+                    .replace("{{DIFFICULTY_REQUIREMENTS}}", diffReqs.toString());
+        }
+        return appendNoveltyDirective(basePrompt, existingProblems, focusHint);
     }
 
     String extractPromptExcerpt(String content, TrackType trackType, int maxChars) {
+        return extractPromptExcerpt(content, trackType, maxChars, 0);
+    }
+
+    String extractPromptExcerpt(String content, TrackType trackType, int maxChars, int existingProblemCount) {
         if (content == null || content.isBlank()) return "";
         String trimmed = content.trim();
         LabTrackPlugin plugin = trackPlugins.get(trackType);
@@ -311,7 +345,75 @@ public class AiProblemGeneratorService {
                 return summary;
             }
         }
-        return trimmed.length() > maxChars ? trimmed.substring(0, maxChars) : trimmed;
+        if (trimmed.length() <= maxChars) {
+            return trimmed;
+        }
+        if (existingProblemCount <= 0 || maxChars <= 200) {
+            return trimmed.substring(0, maxChars);
+        }
+        int introLen = Math.min(1200, maxChars / 4);
+        String separator = "\n\n[...continued document section...]\n";
+        int windowLen = Math.max(100, maxChars - introLen - separator.length());
+        int availableTail = trimmed.length() - introLen;
+        if (availableTail <= windowLen) {
+            return trimmed.substring(0, maxChars);
+        }
+        int span = availableTail - windowLen;
+        int stride = Math.max(1200, windowLen / 2);
+        int rawOffset = introLen + (int) (((long) existingProblemCount * stride) % (span + 1));
+        int start = snapToWordBoundary(trimmed, rawOffset, Math.min(trimmed.length() - windowLen, rawOffset + 120));
+        int end = Math.min(trimmed.length(), start + windowLen);
+        return trimmed.substring(0, introLen) + separator + trimmed.substring(start, end);
+    }
+
+    private static int snapToWordBoundary(String text, int offset, int maxForward) {
+        if (offset <= 0 || offset >= text.length() || Character.isWhitespace(text.charAt(offset - 1))) {
+            return offset;
+        }
+        for (int i = offset; i < maxForward && i < text.length(); i++) {
+            if (Character.isWhitespace(text.charAt(i))) {
+                return Math.min(text.length(), i + 1);
+            }
+        }
+        return offset;
+    }
+
+    static String appendNoveltyDirective(String basePrompt, List<Problem> existingProblems, String focusHint) {
+        boolean hasExisting = existingProblems != null && !existingProblems.isEmpty();
+        String sanitizedHint = sanitizeFocusHint(focusHint);
+        if (!hasExisting && sanitizedHint.isEmpty()) {
+            return basePrompt;
+        }
+
+        StringBuilder extra = new StringBuilder(basePrompt);
+        extra.append("\n\n");
+        if (hasExisting) {
+            extra.append("CRITICAL NOVELTY & NON-DUPLICATION REQUIREMENT:\n")
+                 .append("The following problems ALREADY EXIST for this document:\n");
+            int start = Math.max(0, existingProblems.size() - 25);
+            for (int i = start; i < existingProblems.size(); i++) {
+                Problem p = existingProblems.get(i);
+                extra.append("- [").append(p.getDifficulty() != null ? p.getDifficulty().name() : "MEDIUM").append("] ")
+                     .append(p.getTitle() != null ? p.getTitle() : "Untitled");
+                if (p.getTags() != null && !p.getTags().isEmpty()) {
+                    extra.append(" (tags: ").append(String.join(", ", p.getTags().stream().limit(4).toList())).append(")");
+                }
+                extra.append("\n");
+            }
+            extra.append("You MUST invent COMPLETELY NEW, DISTINCT problems covering DIFFERENT concepts, algorithms, sections, or mechanics from the document.\n")
+                 .append("DO NOT reuse, rename, or create minor variations of any existing problem above.\n");
+        }
+        if (!sanitizedHint.isEmpty()) {
+            extra.append("USER FOCUS HINT:\n")
+                 .append("Prioritize topics or concepts related to: \"").append(sanitizedHint).append("\" while staying strictly grounded in the document.\n");
+        }
+        return extra.toString();
+    }
+
+    private static String sanitizeFocusHint(String focusHint) {
+        if (focusHint == null) return "";
+        String cleaned = focusHint.replaceAll("[\\r\\n\\t]+", " ").replace("\"", "'").trim();
+        return cleaned.length() > 240 ? cleaned.substring(0, 240).trim() : cleaned;
     }
 
     private String summarizeOpenApiJson(String json, int maxChars) {
@@ -376,8 +478,10 @@ public class AiProblemGeneratorService {
     }
 
     private List<Problem> invokeAgyLlm(String courseId, String documentId, String documentTitle, String content,
-                                        TrackType trackType, int easyCount, int mediumCount, int hardCount) throws Exception {
-        String prompt = buildPromptForTrack(trackType, documentTitle, content, 4000, easyCount, mediumCount, hardCount);
+                                        TrackType trackType, int easyCount, int mediumCount, int hardCount,
+                                        List<Problem> existingProblems, String focusHint) throws Exception {
+        String prompt = buildPromptForTrack(trackType, documentTitle, content, 4000,
+                easyCount, mediumCount, hardCount, existingProblems, focusHint);
         log.info("Sending prompt to agy LLM agent for '{}' (Track: {}, {} Easy, {} Med, {} Hard)...",
                 documentTitle, trackType, easyCount, mediumCount, hardCount);
         Process proc = new ProcessBuilder("/home/pavan/.local/bin/agy", "--effort", "low", "-p", prompt).start();
@@ -403,11 +507,18 @@ public class AiProblemGeneratorService {
             throw new RuntimeException("agy returned empty stdout. stderr: " + stderrBaos.toString(StandardCharsets.UTF_8).trim());
         }
         return parseAndPersistGeneratedProblems(GroqChatClient.extractJsonObject(stdout),
-                courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount);
+                courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount, existingProblems);
     }
 
     List<Problem> parseAndPersistGeneratedProblems(String jsonStr, String courseId, String documentId, String documentTitle,
                                                    String content, TrackType trackType, int easyCount, int mediumCount, int hardCount) throws Exception {
+        return parseAndPersistGeneratedProblems(jsonStr, courseId, documentId, documentTitle, content,
+                trackType, easyCount, mediumCount, hardCount, List.of());
+    }
+
+    List<Problem> parseAndPersistGeneratedProblems(String jsonStr, String courseId, String documentId, String documentTitle,
+                                                   String content, TrackType trackType, int easyCount, int mediumCount, int hardCount,
+                                                   List<Problem> existingProblems) throws Exception {
         JsonNode problemsNode = objectMapper.readTree(jsonStr).get("problems");
         if (problemsNode == null || !problemsNode.isArray() || problemsNode.isEmpty()) {
             throw new RuntimeException("Missing 'problems' array in JSON response");
@@ -418,15 +529,24 @@ public class AiProblemGeneratorService {
         LabTrackPlugin activePlugin = trackPlugins.get(trackType);
         TrackDefaults spec = TRACK_DEFAULTS.getOrDefault(trackType, TRACK_DEFAULTS.get(TrackType.ALGORITHMS));
 
+        Set<String> seenTitleKeys = buildTitleKeySet(existingProblems);
+        Set<String> seenSlugs = buildSlugSet(existingProblems);
+
         List<Problem> result = new ArrayList<>();
         for (int i = 0; i < problemsNode.size() && result.size() < totalExpected; i++) {
             JsonNode pNode = problemsNode.get(i);
-            Problem p = new Problem();
-
             String defaultPrefix = activePlugin != null ? activePlugin.defaultTitlePrefix() : spec.titlePrefix();
             String rawTitle = pNode.hasNonNull("title") ? pNode.get("title").asText() : defaultPrefix + (i + 1);
-            p.setTitle(cleanLatexMath(rawTitle));
-            p.setSlug(p.getTitle().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-") + "-" + (System.currentTimeMillis() % 10000));
+            String cleanedTitle = cleanLatexMath(rawTitle);
+            String titleKey = FallbackProblemCatalog.normalizeTitleKey(cleanedTitle);
+            if (!titleKey.isEmpty() && !seenTitleKeys.add(titleKey)) {
+                log.warn("Skipping duplicate generated problem title '{}' for doc {}", cleanedTitle, documentId);
+                continue;
+            }
+
+            Problem p = new Problem();
+            p.setTitle(cleanedTitle);
+            p.setSlug(allocateUniqueSlug(cleanedTitle, seenSlugs));
             p.setDifficulty(allocateDifficulty(pNode.path("difficulty").asText("").trim().toUpperCase(Locale.ROOT), remaining));
             p.setDescription(cleanLatexMath(pNode.hasNonNull("description") ? pNode.get("description").asText() : "Auto-generated from: " + documentTitle));
             p.setCourseId(courseId);
@@ -475,13 +595,53 @@ public class AiProblemGeneratorService {
         }
 
         if (result.size() < totalExpected && (remaining[0] > 0 || remaining[1] > 0 || remaining[2] > 0)) {
-            log.warn("LLM returned {} problems, expected {} (remaining E={}, M={}, H={}). Backfilling...",
+            log.warn("LLM yielded {} unique problems, expected {} (remaining E={}, M={}, H={}). Backfilling...",
                     result.size(), totalExpected, remaining[0], remaining[1], remaining[2]);
+            List<Problem> combinedExisting = new ArrayList<>((existingProblems != null ? existingProblems.size() : 0) + result.size());
+            if (existingProblems != null) combinedExisting.addAll(existingProblems);
+            combinedExisting.addAll(result);
             List<Problem> backfilled = generateFallbackForTrack(
-                    trackType, courseId, documentId, documentTitle, content, remaining[0], remaining[1], remaining[2]);
+                    trackType, courseId, documentId, documentTitle, content, remaining[0], remaining[1], remaining[2], combinedExisting);
             if (backfilled != null) result.addAll(backfilled);
         }
         return result;
+    }
+
+    private static Set<String> buildTitleKeySet(List<Problem> existingProblems) {
+        Set<String> keys = new HashSet<>();
+        if (existingProblems == null) return keys;
+        for (Problem p : existingProblems) {
+            if (p != null && p.getTitle() != null) {
+                String k = FallbackProblemCatalog.normalizeTitleKey(p.getTitle());
+                if (!k.isEmpty()) keys.add(k);
+            }
+        }
+        return keys;
+    }
+
+    private static Set<String> buildSlugSet(List<Problem> existingProblems) {
+        Set<String> slugs = new HashSet<>();
+        if (existingProblems == null) return slugs;
+        for (Problem p : existingProblems) {
+            if (p != null && p.getSlug() != null && !p.getSlug().isBlank()) {
+                slugs.add(p.getSlug());
+            }
+        }
+        return slugs;
+    }
+
+    private static String allocateUniqueSlug(String title, Set<String> seenSlugs) {
+        String base = (title != null ? title : "problem")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-|-$", "");
+        if (base.isEmpty()) base = "problem";
+        String candidate = base + "-" + (System.currentTimeMillis() % 10000);
+        int attempt = 2;
+        while (!seenSlugs.add(candidate)) {
+            candidate = base + "-" + (System.currentTimeMillis() % 10000) + "-" + attempt++;
+        }
+        return candidate;
     }
 
     private Difficulty allocateDifficulty(String diffStr, int[] remaining) {

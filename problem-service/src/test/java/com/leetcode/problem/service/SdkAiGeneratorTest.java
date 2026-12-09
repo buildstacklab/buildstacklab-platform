@@ -198,4 +198,45 @@ class SdkAiGeneratorTest {
                 """, tcs);
         assertEquals(SubmissionStatus.ACCEPTED, runRes.getStatus(), () -> "Results: " + runRes.getTestCaseResults());
     }
+
+    @Test
+    void parseAndPersistFiltersLlmDuplicatesAndBackfillsUniqueProblems() throws Exception {
+        Course c = new Course("course_dedup_test", "DP & Arrays", "BuildStackLab", "Test");
+        createdCourseId = courseRepository.save(c).getId();
+
+        Problem existing = new Problem("prob_existing_dp", "Subarray Sum Equals K", "subarray-sum-equals-k-1",
+                com.leetcode.problem.model.Difficulty.MEDIUM, "Existing");
+        existing.setCourseId(createdCourseId);
+        existing.setDocumentId("doc_dedup_1");
+        problemRepository.save(existing);
+
+        String llmJson = """
+                {
+                  "problems": [
+                    {
+                      "title": "1. Subarray Sum Equals K",
+                      "difficulty": "MEDIUM",
+                      "description": "Duplicate returned by LLM",
+                      "starterTemplates": {},
+                      "testCases": []
+                    },
+                    {
+                      "title": "Sliding Window Sum Variant",
+                      "difficulty": "EASY",
+                      "description": "Fresh algorithmic problem",
+                      "starterTemplates": {},
+                      "testCases": []
+                    }
+                  ]
+                }
+                """;
+
+        List<Problem> persisted = aiProblemGeneratorService.parseAndPersistGeneratedProblems(
+                llmJson, createdCourseId, "doc_dedup_1", "Arrays Notes", "sliding window prefix sum",
+                TrackType.ALGORITHMS, 1, 1, 0, List.of(existing));
+
+        assertEquals(2, persisted.size());
+        assertTrue(persisted.stream().anyMatch(p -> "Sliding Window Sum Variant".equals(p.getTitle())));
+        assertFalse(persisted.stream().anyMatch(p -> p.getTitle().contains("Subarray Sum Equals K")));
+    }
 }

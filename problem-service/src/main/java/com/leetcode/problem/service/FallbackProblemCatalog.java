@@ -23,6 +23,19 @@ final class FallbackProblemCatalog {
     private static final Pattern ENDPOINT_PATTERN = Pattern.compile("(?<![\\w.-])(/(?:api|v[0-9]+)(?:/[a-zA-Z0-9_{}.-]+)+)");
 
     private record BundleRule(List<String> keywords, String easyKey, String mediumKey, String hardKey) {}
+    private record SdkVariant(Difficulty difficulty, String category, String titleSuffix, boolean includeRetry) {}
+
+    private static final List<SdkVariant> SDK_VARIANTS = List.of(
+            new SdkVariant(Difficulty.EASY, "Transport & Auth", "Auth Transport Wrapper", false),
+            new SdkVariant(Difficulty.EASY, "URL & Query Serialization", "Typed Query & Path Builder", false),
+            new SdkVariant(Difficulty.EASY, "Response Parsing", "JSON Envelope Unwrapper", false),
+            new SdkVariant(Difficulty.MEDIUM, "Resilience & Errors", "Resilient Retry & Error Mapping", true),
+            new SdkVariant(Difficulty.MEDIUM, "Idempotency & Headers", "Idempotent Mutation Client", true),
+            new SdkVariant(Difficulty.MEDIUM, "Concurrency Control", "In-Flight Request Deduplicator", true),
+            new SdkVariant(Difficulty.HARD, "Pagination & SDK Design", "Typed Paginated SDK Client", true),
+            new SdkVariant(Difficulty.HARD, "Streaming & Cursors", "Async Cursor Pagination Stream", true),
+            new SdkVariant(Difficulty.HARD, "Fault Tolerance", "Circuit-Breaking SDK Transport", true)
+    );
 
     private static final Map<TrackType, String> TRACK_FILES = Map.of(
             TrackType.ALGORITHMS, "algorithms.json",
@@ -88,9 +101,18 @@ final class FallbackProblemCatalog {
 
     List<Problem> generateProblems(TrackType trackType, String courseId, String documentId, String documentTitle,
                                    String content, int easyCount, int mediumCount, int hardCount) {
+        return generateProblems(trackType, courseId, documentId, documentTitle, content,
+                easyCount, mediumCount, hardCount, Set.of());
+    }
+
+    List<Problem> generateProblems(TrackType trackType, String courseId, String documentId, String documentTitle,
+                                   String content, int easyCount, int mediumCount, int hardCount,
+                                   Set<String> excludedTitleKeys) {
         TrackType resolvedTrack = trackType != null ? trackType : TrackType.ALGORITHMS;
+        Set<String> usedKeys = new HashSet<>(excludedTitleKeys != null ? excludedTitleKeys : Set.of());
         if (resolvedTrack == TrackType.SDK) {
-            return generateSdkProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+            return generateSdkProblems(courseId, documentId, documentTitle, content,
+                    easyCount, mediumCount, hardCount, usedKeys);
         }
 
         String textLower = ((documentTitle != null ? documentTitle : "") + " " + (content != null ? content : ""))
@@ -98,13 +120,24 @@ final class FallbackProblemCatalog {
         BundleRule bundle = resolveBundle(resolvedTrack, textLower);
 
         List<Problem> created = new ArrayList<>(easyCount + mediumCount + hardCount);
-        addRepeated(created, resolvedTrack, bundle.easyKey(), easyCount, courseId, documentId);
-        addRepeated(created, resolvedTrack, bundle.mediumKey(), mediumCount, courseId, documentId);
-        addRepeated(created, resolvedTrack, bundle.hardKey(), hardCount, courseId, documentId);
+        addDistinctPresets(created, resolvedTrack, Difficulty.EASY, bundle.easyKey(), easyCount, courseId, documentId, usedKeys);
+        addDistinctPresets(created, resolvedTrack, Difficulty.MEDIUM, bundle.mediumKey(), mediumCount, courseId, documentId, usedKeys);
+        addDistinctPresets(created, resolvedTrack, Difficulty.HARD, bundle.hardKey(), hardCount, courseId, documentId, usedKeys);
         return created;
     }
 
+    static String normalizeTitleKey(String title) {
+        if (title == null || title.isBlank()) return "";
+        String stripped = title.trim().replaceFirst("^\\d+[.\\s):-]+", "");
+        String cleaned = stripped.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
+        return cleaned;
+    }
+
     Problem instantiatePreset(TrackType trackType, String presetKey, String courseId, String documentId) {
+        return instantiatePreset(trackType, presetKey, courseId, documentId, null);
+    }
+
+    private Problem instantiatePreset(TrackType trackType, String presetKey, String courseId, String documentId, String titleSuffix) {
         JsonNode catalog = catalogCache.computeIfAbsent(trackType, this::readCatalog);
         JsonNode spec = catalog.get(presetKey);
         if (spec == null || spec.isMissingNode()) {
@@ -112,8 +145,9 @@ final class FallbackProblemCatalog {
         }
 
         Problem p = new Problem();
-        p.setTitle(spec.path("title").asText());
-        p.setSlug(spec.path("slugPrefix").asText("problem") + "-" + (System.currentTimeMillis() % 10000));
+        String baseTitle = spec.path("title").asText();
+        p.setTitle(titleSuffix != null && !titleSuffix.isBlank() ? baseTitle + " " + titleSuffix : baseTitle);
+        p.setSlug(spec.path("slugPrefix").asText("problem") + "-" + UUID.randomUUID().toString().substring(0, 8));
         p.setDifficulty(Difficulty.valueOf(spec.path("difficulty").asText("MEDIUM")));
         p.setTrack(TrackType.fromString(spec.path("track").asText(trackType.name())));
         if (spec.hasNonNull("category")) p.setCategory(spec.get("category").asText());
@@ -153,24 +187,99 @@ final class FallbackProblemCatalog {
 
     List<Problem> generateSdkProblems(String courseId, String documentId, String documentTitle, String content,
                                       int easyCount, int mediumCount, int hardCount) {
+        return generateSdkProblems(courseId, documentId, documentTitle, content,
+                easyCount, mediumCount, hardCount, new HashSet<>());
+    }
+
+    List<Problem> generateSdkProblems(String courseId, String documentId, String documentTitle, String content,
+                                      int easyCount, int mediumCount, int hardCount, Set<String> usedKeys) {
         String endpointHint = extractFirstEndpointHint(content);
         String clientCls = sanitizeClassName(documentTitle);
         if (!clientCls.endsWith("Client")) clientCls = clientCls + "Client";
 
         List<Problem> out = new ArrayList<>(easyCount + mediumCount + hardCount);
-        for (int i = 0; i < easyCount; i++) {
-            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, Difficulty.EASY, "Transport & Auth",
-                    clientCls + " — Auth Transport Wrapper (" + endpointHint + ")", clientCls, endpointHint, false));
-        }
-        for (int i = 0; i < mediumCount; i++) {
-            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, Difficulty.MEDIUM, "Resilience & Errors",
-                    clientCls + " — Resilient Retry & Error Mapping (" + endpointHint + ")", clientCls, endpointHint, true));
-        }
-        for (int i = 0; i < hardCount; i++) {
-            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, Difficulty.HARD, "Pagination & SDK Design",
-                    clientCls + " — Typed Paginated SDK Client (" + endpointHint + ")", clientCls, endpointHint, true));
-        }
+        addDistinctSdkVariants(out, Difficulty.EASY, easyCount, courseId, documentId, documentTitle, clientCls, endpointHint, usedKeys);
+        addDistinctSdkVariants(out, Difficulty.MEDIUM, mediumCount, courseId, documentId, documentTitle, clientCls, endpointHint, usedKeys);
+        addDistinctSdkVariants(out, Difficulty.HARD, hardCount, courseId, documentId, documentTitle, clientCls, endpointHint, usedKeys);
         return out;
+    }
+
+    private void addDistinctSdkVariants(List<Problem> out, Difficulty difficulty, int count,
+                                        String courseId, String documentId, String documentTitle,
+                                        String clientCls, String endpointHint, Set<String> usedKeys) {
+        if (count <= 0) return;
+        List<SdkVariant> candidates = SDK_VARIANTS.stream()
+                .filter(v -> v.difficulty() == difficulty)
+                .toList();
+        for (int i = 0; i < count; i++) {
+            SdkVariant chosen = candidates.get(i % candidates.size());
+            String candidateTitle = null;
+            for (SdkVariant variant : candidates) {
+                String t = clientCls + " — " + variant.titleSuffix() + " (" + endpointHint + ")";
+                if (!usedKeys.contains(normalizeTitleKey(t))) {
+                    chosen = variant;
+                    candidateTitle = t;
+                    break;
+                }
+            }
+            if (candidateTitle == null) {
+                String base = clientCls + " — " + chosen.titleSuffix() + " (" + endpointHint + ")";
+                candidateTitle = base + " " + nextVariantSuffix(base, usedKeys);
+            }
+            usedKeys.add(normalizeTitleKey(candidateTitle));
+            out.add(createSdkFallbackLab(courseId, documentId, documentTitle, difficulty, chosen.category(),
+                    candidateTitle, clientCls, endpointHint, chosen.includeRetry()));
+        }
+    }
+
+    private void addDistinctPresets(List<Problem> out, TrackType track, Difficulty difficulty,
+                                    String preferredKey, int count, String courseId, String documentId,
+                                    Set<String> usedKeys) {
+        if (count <= 0) return;
+        JsonNode catalog = getCatalog(track);
+        List<String> candidateKeys = new ArrayList<>();
+        if (preferredKey != null && catalog.has(preferredKey)) {
+            candidateKeys.add(preferredKey);
+        }
+        catalog.fieldNames().forEachRemaining(k -> {
+            if (!k.equals(preferredKey) && difficulty.name().equalsIgnoreCase(catalog.get(k).path("difficulty").asText())) {
+                candidateKeys.add(k);
+            }
+        });
+        if (candidateKeys.isEmpty() && preferredKey != null) {
+            candidateKeys.add(preferredKey);
+        }
+
+        for (int i = 0; i < count; i++) {
+            String selectedKey = candidateKeys.get(i % candidateKeys.size());
+            String titleSuffix = null;
+            boolean foundUnused = false;
+            for (String key : candidateKeys) {
+                String title = catalog.get(key).path("title").asText("");
+                if (!usedKeys.contains(normalizeTitleKey(title))) {
+                    selectedKey = key;
+                    foundUnused = true;
+                    break;
+                }
+            }
+            if (!foundUnused) {
+                String baseTitle = catalog.get(selectedKey).path("title").asText("Lab");
+                titleSuffix = nextVariantSuffix(baseTitle, usedKeys);
+            }
+            Problem created = instantiatePreset(track, selectedKey, courseId, documentId, titleSuffix);
+            usedKeys.add(normalizeTitleKey(created.getTitle()));
+            out.add(created);
+        }
+    }
+
+    private static String nextVariantSuffix(String baseTitle, Set<String> usedKeys) {
+        int variant = 2;
+        String suffix = "(Variant " + variant + ")";
+        while (usedKeys.contains(normalizeTitleKey(baseTitle + " " + suffix))) {
+            variant++;
+            suffix = "(Variant " + variant + ")";
+        }
+        return suffix;
     }
 
     JsonNode getCatalog(TrackType trackType) {
@@ -188,12 +297,6 @@ final class FallbackProblemCatalog {
             }
         }
         return sb.length() > 0 ? sb.toString() : "Solution";
-    }
-
-    private void addRepeated(List<Problem> out, TrackType track, String key, int count, String courseId, String documentId) {
-        for (int i = 0; i < count; i++) {
-            out.add(instantiatePreset(track, key, courseId, documentId));
-        }
     }
 
     private BundleRule resolveBundle(TrackType track, String textLower) {
