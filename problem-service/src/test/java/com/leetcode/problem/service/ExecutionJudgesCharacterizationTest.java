@@ -326,4 +326,58 @@ class ExecutionJudgesCharacterizationTest {
         CodeExecutionJudge.JudgeResult cppr = systemsJudge.evaluate(p, "C++", cppOk, cases);
         assertEquals(SubmissionStatus.ACCEPTED, cppr.getStatus(), () -> "Results: " + cppr.getTestCaseResults());
     }
+
+    @Test
+    void algorithmJudgeEvaluatesJavaLongAndBooleanMatrices() {
+        Problem p = new Problem("p_tastiness", "Max Tastiness", "max-tastiness", Difficulty.MEDIUM, "Long 2D matrix input.");
+        p.setTrack(TrackType.ALGORITHMS);
+        p.setStarterTemplates(Map.of(
+                "Java", "class Solution {\n    public long maxTastiness(int n, long[][] courses) {\n        return 0L;\n    }\n}"
+        ));
+        List<TestCase> cases = List.of(
+                new TestCase("l1", "p_tastiness", "n = 4, courses = [[0,5],[1,3],[0,4],[1,2]]", "18", true, "Case 1"),
+                new TestCase("l2", "p_tastiness", "n = 3, courses = [[1,10],[1,5],[1,7]]", "25", true, "Case 2"),
+                new TestCase("l3", "p_tastiness", "n = 2, courses = [[0,3000000000],[1,2000000000]]", "5000000002", false, "64-bit Case"),
+                new TestCase("l4", "p_tastiness", "n = 0, courses = []", "0", false, "Empty Case")
+        );
+        String javaOk = """
+                class Solution {
+                    public long maxTastiness(int n, long[][] courses) {
+                        long total = n;
+                        for (long[] c : courses) {
+                            total += c[1];
+                        }
+                        return total;
+                    }
+                }
+                """;
+        CodeExecutionJudge.JudgeResult res = algoJudge.evaluate(p, "Java", javaOk, cases);
+        assertEquals(SubmissionStatus.ACCEPTED, res.getStatus(), () -> "Results: " + res.getTestCaseResults());
+        assertEquals(4, res.getPassedTestCases());
+
+        Problem matrixProblem = new Problem("p_mat", "Matrix Flags", "matrix-flags", Difficulty.EASY, "Boolean and long matrices.");
+        matrixProblem.setTrack(TrackType.ALGORITHMS);
+        matrixProblem.setStarterTemplates(Map.of(
+                "Java", "class Solution {\n    public long[][] transform(boolean[] rowMask, boolean[][] gridMask, long[][] vals) {\n        return new long[0][0];\n    }\n}"
+        ));
+        List<TestCase> matrixCases = List.of(
+                new TestCase("m1", "p_mat", "rowMask = [true, false], gridMask = [[true, false], [false, true]], vals = [[1, 2], [3, 4]]", "[[1, 0], [0, 0]]", true, "Mask 1")
+        );
+        String javaMatrixOk = """
+                class Solution {
+                    public long[][] transform(boolean[] rowMask, boolean[][] gridMask, long[][] vals) {
+                        long[][] out = new long[vals.length][vals[0].length];
+                        for (int r = 0; r < vals.length; r++) {
+                            if (!rowMask[r]) continue;
+                            for (int c = 0; c < vals[r].length; c++) {
+                                out[r][c] = gridMask[r][c] ? vals[r][c] : 0L;
+                            }
+                        }
+                        return out;
+                    }
+                }
+                """;
+        CodeExecutionJudge.JudgeResult matRes = algoJudge.evaluate(matrixProblem, "Java", javaMatrixOk, matrixCases);
+        assertEquals(SubmissionStatus.ACCEPTED, matRes.getStatus(), () -> "Results: " + matRes.getTestCaseResults());
+    }
 }

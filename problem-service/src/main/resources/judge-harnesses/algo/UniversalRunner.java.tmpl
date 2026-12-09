@@ -43,15 +43,81 @@ public class UniversalRunner {
         return values;
     }
 
+    private static String stripQuotes(String raw) {
+        String s = raw.trim();
+        return (s.startsWith("\"") && s.endsWith("\"") && s.length() >= 2)
+                ? s.substring(1, s.length() - 1) : s;
+    }
+
+    private static String[] parse1DTokens(String raw) {
+        String clean = raw.trim();
+        if (clean.startsWith("[") && clean.endsWith("]")) {
+            clean = clean.substring(1, clean.length() - 1).trim();
+        }
+        return clean.isEmpty() ? new String[0] : clean.split(",");
+    }
+
+    private static List<String[]> parse2DRows(String raw) {
+        String clean = raw.trim();
+        if (clean.startsWith("[") && clean.endsWith("]")) {
+            clean = clean.substring(1, clean.length() - 1).trim();
+        }
+        List<String[]> rows = new ArrayList<>();
+        int idx = 0;
+        while (idx < clean.length()) {
+            int open = clean.indexOf('[', idx);
+            if (open == -1) break;
+            int close = clean.indexOf(']', open);
+            if (close == -1) break;
+            String inner = clean.substring(open + 1, close).trim();
+            rows.add(inner.isEmpty() ? new String[0] : inner.split(","));
+            idx = close + 1;
+        }
+        return rows;
+    }
+
+    private static Object toTypedArray(String[] parts, Class<?> componentType) {
+        int n = parts.length;
+        if (componentType == int.class) {
+            int[] arr = new int[n];
+            for (int i = 0; i < n; i++) arr[i] = Integer.parseInt(parts[i].trim());
+            return arr;
+        }
+        if (componentType == long.class) {
+            long[] arr = new long[n];
+            for (int i = 0; i < n; i++) arr[i] = Long.parseLong(parts[i].trim());
+            return arr;
+        }
+        if (componentType == double.class) {
+            double[] arr = new double[n];
+            for (int i = 0; i < n; i++) arr[i] = Double.parseDouble(parts[i].trim());
+            return arr;
+        }
+        if (componentType == boolean.class) {
+            boolean[] arr = new boolean[n];
+            for (int i = 0; i < n; i++) arr[i] = Boolean.parseBoolean(parts[i].trim());
+            return arr;
+        }
+        if (componentType == char.class) {
+            char[] arr = new char[n];
+            for (int i = 0; i < n; i++) {
+                String c = parts[i].replace("'", "").replace("\"", "").trim();
+                arr[i] = c.isEmpty() ? ' ' : c.charAt(0);
+            }
+            return arr;
+        }
+        if (componentType == String.class) {
+            String[] arr = new String[n];
+            for (int i = 0; i < n; i++) arr[i] = stripQuotes(parts[i]);
+            return arr;
+        }
+        return null;
+    }
+
     public static Object convertArg(String raw, Class<?> targetType) {
         if (raw == null) return null;
         raw = raw.trim();
-        if (targetType == String.class) {
-            if (raw.startsWith("\"") && raw.endsWith("\"") && raw.length() >= 2) {
-                return raw.substring(1, raw.length() - 1);
-            }
-            return raw;
-        }
+        if (targetType == String.class) return stripQuotes(raw);
         if (targetType == int.class || targetType == Integer.class) return Integer.parseInt(raw);
         if (targetType == long.class || targetType == Long.class) return Long.parseLong(raw);
         if (targetType == boolean.class || targetType == Boolean.class) return Boolean.parseBoolean(raw);
@@ -61,126 +127,27 @@ public class UniversalRunner {
             String c = raw.replace("'", "").replace("\"", "");
             return c.isEmpty() ? ' ' : c.charAt(0);
         }
-        if (targetType == int[].class) {
-            String clean = raw.replaceAll("[\\[\\]\\s]", "");
-            if (clean.isEmpty()) return new int[0];
-            String[] parts = clean.split(",");
-            int[] arr = new int[parts.length];
-            for (int i = 0; i < parts.length; i++) arr[i] = Integer.parseInt(parts[i].trim());
-            return arr;
-        }
-        if (targetType == long[].class) {
-            String clean = raw.replaceAll("[\\[\\]\\s]", "");
-            if (clean.isEmpty()) return new long[0];
-            String[] parts = clean.split(",");
-            long[] arr = new long[parts.length];
-            for (int i = 0; i < parts.length; i++) arr[i] = Long.parseLong(parts[i].trim());
-            return arr;
-        }
-        if (targetType == double[].class) {
-            String clean = raw.replaceAll("[\\[\\]\\s]", "");
-            if (clean.isEmpty()) return new double[0];
-            String[] parts = clean.split(",");
-            double[] arr = new double[parts.length];
-            for (int i = 0; i < parts.length; i++) arr[i] = Double.parseDouble(parts[i].trim());
-            return arr;
-        }
-        if (targetType == String[].class) {
-            String clean = raw.trim();
-            if (clean.startsWith("[") && clean.endsWith("]")) clean = clean.substring(1, clean.length() - 1);
-            if (clean.trim().isEmpty()) return new String[0];
-            String[] parts = clean.split(",");
-            String[] arr = new String[parts.length];
-            for (int i = 0; i < parts.length; i++) {
-                String p = parts[i].trim();
-                if (p.startsWith("\"") && p.endsWith("\"") && p.length() >= 2) p = p.substring(1, p.length() - 1);
-                arr[i] = p;
-            }
-            return arr;
-        }
-        if (targetType == int[][].class) {
-            String clean = raw.trim();
-            if (clean.startsWith("[") && clean.endsWith("]")) clean = clean.substring(1, clean.length() - 1).trim();
-            if (clean.isEmpty()) return new int[0][0];
-            List<int[]> rows = new ArrayList<>();
-            int idx = 0;
-            while (idx < clean.length()) {
-                int open = clean.indexOf('[', idx);
-                if (open == -1) break;
-                int close = clean.indexOf(']', open);
-                if (close == -1) break;
-                String inner = clean.substring(open + 1, close).trim();
-                if (inner.isEmpty()) {
-                    rows.add(new int[0]);
-                } else {
-                    String[] parts = inner.split(",");
-                    int[] row = new int[parts.length];
-                    for (int i = 0; i < parts.length; i++) row[i] = Integer.parseInt(parts[i].trim());
-                    rows.add(row);
-                }
-                idx = close + 1;
-            }
-            return rows.toArray(new int[rows.size()][]);
-        }
-        if (targetType == double[][].class) {
-            String clean = raw.trim();
-            if (clean.startsWith("[") && clean.endsWith("]")) clean = clean.substring(1, clean.length() - 1).trim();
-            if (clean.isEmpty()) return new double[0][0];
-            List<double[]> rows = new ArrayList<>();
-            int idx = 0;
-            while (idx < clean.length()) {
-                int open = clean.indexOf('[', idx);
-                if (open == -1) break;
-                int close = clean.indexOf(']', open);
-                if (close == -1) break;
-                String inner = clean.substring(open + 1, close).trim();
-                if (inner.isEmpty()) {
-                    rows.add(new double[0]);
-                } else {
-                    String[] parts = inner.split(",");
-                    double[] row = new double[parts.length];
-                    for (int i = 0; i < parts.length; i++) row[i] = Double.parseDouble(parts[i].trim());
-                    rows.add(row);
-                }
-                idx = close + 1;
-            }
-            return rows.toArray(new double[rows.size()][]);
-        }
-        if (targetType == String[][].class) {
-            String clean = raw.trim();
-            if (clean.startsWith("[") && clean.endsWith("]")) clean = clean.substring(1, clean.length() - 1).trim();
-            if (clean.isEmpty()) return new String[0][0];
-            List<String[]> rows = new ArrayList<>();
-            int idx = 0;
-            while (idx < clean.length()) {
-                int open = clean.indexOf('[', idx);
-                if (open == -1) break;
-                int close = clean.indexOf(']', open);
-                if (close == -1) break;
-                String inner = clean.substring(open + 1, close).trim();
-                if (inner.isEmpty()) {
-                    rows.add(new String[0]);
-                } else {
-                    String[] parts = inner.split(",");
-                    String[] row = new String[parts.length];
-                    for (int i = 0; i < parts.length; i++) {
-                        String p = parts[i].trim();
-                        if (p.startsWith("\"") && p.endsWith("\"") && p.length() >= 2) p = p.substring(1, p.length() - 1);
-                        row[i] = p;
-                    }
-                    rows.add(row);
-                }
-                idx = close + 1;
-            }
-            return rows.toArray(new String[rows.size()][]);
-        }
         if (targetType == ListNode.class) {
-            String clean = raw.replaceAll("[\\[\\]\\s]", "");
-            if (clean.isEmpty()) return null;
-            String[] parts = clean.split(",");
-            int[] arr = new int[parts.length];
-            for (int i = 0; i < parts.length; i++) arr[i] = Integer.parseInt(parts[i].trim());
-            return ListNode.fromArray(arr);
+            String[] parts = parse1DTokens(raw);
+            return parts.length == 0 ? null : ListNode.fromArray((int[]) toTypedArray(parts, int.class));
+        }
+        if (targetType.isArray()) {
+            Class<?> elem = targetType.getComponentType();
+            if (!elem.isArray()) {
+                Object arr = toTypedArray(parse1DTokens(raw), elem);
+                return arr != null ? arr : raw;
+            }
+            Class<?> cell = elem.getComponentType();
+            if (!cell.isArray()) {
+                List<String[]> rows = parse2DRows(raw);
+                Object matrix = Array.newInstance(elem, rows.size());
+                for (int r = 0; r < rows.size(); r++) {
+                    Object row = toTypedArray(rows.get(r), cell);
+                    if (row == null) return raw;
+                    Array.set(matrix, r, row);
+                }
+                return matrix;
+            }
         }
         return raw;
     }
@@ -192,7 +159,9 @@ public class UniversalRunner {
         }
         if (res == null) return "null";
         if (res instanceof int[][]) return Arrays.deepToString((int[][]) res);
+        if (res instanceof long[][]) return Arrays.deepToString((long[][]) res);
         if (res instanceof double[][]) return Arrays.deepToString((double[][]) res);
+        if (res instanceof boolean[][]) return Arrays.deepToString((boolean[][]) res);
         if (res instanceof String[][]) return Arrays.deepToString((String[][]) res);
         if (res instanceof char[][]) return Arrays.deepToString((char[][]) res);
         if (res instanceof int[]) return Arrays.toString((int[]) res);
