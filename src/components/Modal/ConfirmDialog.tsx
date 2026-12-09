@@ -63,9 +63,9 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   return (
     <ModalShell isOpen={isOpen} onClose={handleClose} disabled={isProcessing} maxWidth={maxWidth} titleId="confirm-dialog-title">
       <div className="bsl-modal-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div className="bsl-modal-header-left">
           <div className={`bsl-modal-icon-badge bsl-modal-icon-badge--${iconTone}`}>{icon}</div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <h3 id="confirm-dialog-title" className="bsl-modal-title">{title}</h3>
             {subtitle && <p className="bsl-modal-subtitle">{subtitle}</p>}
           </div>

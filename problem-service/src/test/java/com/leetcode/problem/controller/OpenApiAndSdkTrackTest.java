@@ -81,6 +81,8 @@ class OpenApiAndSdkTrackTest {
                 .andExpect(content().string(containsString("application/json")))
                 .andExpect(content().string(containsString("operationId: updateCourse")))
                 .andExpect(content().string(containsString("operationId: patchCourse")))
+                .andExpect(content().string(containsString("operationId: generateMoreProblems")))
+                .andExpect(content().string(containsString("GenerateMoreProblemsRequest:")))
                 .andExpect(content().string(containsString("UserTagsSnapshotDto:")))
                 .andExpect(content().string(containsString("ProblemTagRequest:")))
                 .andExpect(content().string(containsString("GameIntuitionDto:")))

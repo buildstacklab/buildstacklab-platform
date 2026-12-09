@@ -351,6 +351,19 @@ export interface CourseDto {
   createdAt?: string;
   documentCount?: number;
   problemCount?: number;
+  solvedCount?: number;
+}
+
+export interface CoursePageDto {
+  items: CourseDto[];
+  page: number;
+  size: number;
+  totalItems: number;
+  totalPages: number;
+  hasMore: boolean;
+  totalPdfs: number;
+  totalAssignments: number;
+  totalSolved: number;
 }
 
 export interface ProblemGenerationOptions {
@@ -358,6 +371,10 @@ export interface ProblemGenerationOptions {
   mediumCount?: number;
   hardCount?: number;
   track?: string;
+}
+
+export interface GenerateMoreProblemsOptions extends ProblemGenerationOptions {
+  focusHint?: string;
 }
 
 export interface CourseDocumentDto {
@@ -485,3 +502,76 @@ export type UserTagsSnapshot = {
   availableTags: string[];
   systemTags?: string[];
 };
+
+export interface VoiceWordTimingDto {
+  word: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface TeachingVoiceAlignedDto {
+  audioBase64: string;
+  mimeType: string;
+  durationMs: number;
+  cached: boolean;
+  words: VoiceWordTimingDto[];
+}
+
+export interface TeachingBoardRequest {
+  title?: string;
+  content: string;
+  topic?: string;
+  targetMinutes?: number;
+}
+
+export interface TeachingBoardElementDto {
+  type?: string;
+  text?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  x2?: number;
+  y2?: number;
+  color?: string;
+  items?: string[];
+  triggerWord?: string;
+  gesture?: string;
+  activeIndices?: number[];
+  id?: string;
+  targetId?: string;
+  targetToken?: string;
+  xLabel?: string;
+  yLabel?: string;
+  curve?: string;
+  layers?: string[];
+}
+
+export interface TeachingBoardStepDto {
+  stepNumber?: number;
+  heading?: string;
+  narration?: string;
+  durationSec?: number;
+  takeaway?: string;
+  workedExample?: string;
+  cueWords?: string[];
+  keepPrevious?: boolean;
+  sceneGroup?: string;
+  elements?: TeachingBoardElementDto[];
+}
+
+export interface TeachingBoardLessonDto {
+  title?: string;
+  topic?: string;
+  summary?: string;
+  estimatedMinutes?: number;
+  sourceMode?: string;
+  concreteExample?: string;
+  pedagogyMode?: string;
+  steps?: TeachingBoardStepDto[];
+}
+
+export interface TeachingVoiceRequest {
+  text: string;
+  voiceId?: string;
+}

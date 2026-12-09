@@ -15,7 +15,9 @@ import type {
   CodeDraftDto,
   CourseDocumentDto,
   CourseDto,
+  CoursePageDto,
   GameIntuitionData,
+  GenerateMoreProblemsOptions,
   ProblemDto,
   ProblemGenerationOptions,
   ProblemIllustrationDto,
@@ -24,6 +26,10 @@ import type {
   SpatialMentalModelRequest,
   SubmissionRecordDto,
   SubmissionResponseDto,
+  TeachingBoardLessonDto,
+  TeachingBoardRequest,
+  TeachingVoiceAlignedDto,
+  TeachingVoiceRequest,
   TestCaseDto,
   UserDto,
   UserStatsDto,
@@ -160,6 +166,15 @@ export const api = {
   // Course & Document Management APIs
   getCourses: (): Promise<CourseDto[]> => callNormalized<CourseDto[]>(sdkClient.courses.getAllCourses()),
 
+  getCoursesPaged: (params?: { page?: number; size?: number; q?: string }): Promise<CoursePageDto> =>
+    callNormalized<CoursePageDto>(
+      sdkClient.courses.getCoursesPaged({
+        page: params?.page,
+        size: params?.size,
+        q: params?.q?.trim() ? params.q.trim() : undefined,
+      })
+    ),
+
   createCourse: (course: Partial<CourseDto>): Promise<CourseDto> =>
     callNormalized<CourseDto>(sdkClient.courses.createCourse({ course: toSdkCourse(course) })),
 
@@ -192,11 +207,69 @@ export const api = {
       })
     ),
 
+  generateMoreDocumentProblems: (
+    courseId: string,
+    docId: string,
+    options: GenerateMoreProblemsOptions
+  ): Promise<CourseDocumentDto> =>
+    callNormalized<CourseDocumentDto>(
+      sdkClient.courses.generateMoreProblems({
+        id: courseId,
+        docId,
+        generateMoreProblemsRequest: {
+          track: options.track,
+          easyCount: options.easyCount ?? 0,
+          mediumCount: options.mediumCount ?? 0,
+          hardCount: options.hardCount ?? 0,
+          focusHint: options.focusHint?.trim() ? options.focusHint.trim() : undefined,
+        },
+      })
+    ),
+
   getDocumentFileUrl: (courseId: string, docId: string, download: boolean = false): string =>
     sdkClient.buildUrl(
       `/api/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(docId)}/file`,
       download ? { download: true } : undefined
     ),
+
+  fetchAuthorizedBlob: async (url: string, signal?: AbortSignal): Promise<Blob> => {
+    const headers: Record<string, string> = {};
+    const token = readAuthToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const res = await fetch(url, { headers, signal });
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}: ${res.statusText}`);
+    }
+    return await res.blob();
+  },
+
+  triggerBlobDownload: (blobUrl: string, filename: string): void => {
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+
+  downloadAuthorizedFile: async (url: string, filename: string): Promise<void> => {
+    const blob = await api.fetchAuthorizedBlob(url);
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      api.triggerBlobDownload(objectUrl, filename);
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+    }
+  },
+
+  openAuthorizedFileInNewTab: async (url: string): Promise<void> => {
+    const blob = await api.fetchAuthorizedBlob(url);
+    const objectUrl = URL.createObjectURL(blob);
+    window.open(objectUrl, '_blank', 'noopener,noreferrer');
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+  },
 
   // Cloud Code Drafts
   saveCodeDraft: (
@@ -279,6 +352,18 @@ export const api = {
 
   getSpatialMentalModel: (req: SpatialMentalModelRequest): Promise<SpatialMentalModelDto | null> =>
     sdkClient.tryCall(async () => await sdkClient.ai.generateMentalModel({ spatialMentalModelRequest: req }), null),
+
+  generateTeachingBoardLesson: (req: TeachingBoardRequest): Promise<TeachingBoardLessonDto | null> =>
+    sdkClient.tryCall(async () => await sdkClient.teachingBoard.generateTeachingBoardLesson({ teachingBoardRequest: req }), null),
+
+  synthesizeTeachingVoice: (req: TeachingVoiceRequest): Promise<Blob | null> =>
+    sdkClient.tryCall(async () => (await sdkClient.teachingBoard.synthesizeTeachingVoice({ teachingVoiceRequest: req })) ?? null, null),
+
+  synthesizeAlignedTeachingVoice: (req: TeachingVoiceRequest): Promise<TeachingVoiceAlignedDto | null> =>
+    sdkClient.tryCall(async () => {
+      const res = await sdkClient.teachingBoard.synthesizeAlignedTeachingVoice({ teachingVoiceRequest: req });
+      return res ? normalizeDto<TeachingVoiceAlignedDto>(res) : null;
+    }, null),
 
   // OpenAPI Contract Spec
   getOpenApiSpec: (): Promise<Record<string, unknown> | null> => sdkClient.getOpenApiSpec(),

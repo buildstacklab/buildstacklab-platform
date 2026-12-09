@@ -6,6 +6,7 @@ import {
   ProblemControllerApi,
   ProblemIllustrationControllerApi,
   SubmissionControllerApi,
+  TeachingBoardControllerApi,
   TestCaseControllerApi,
   querystring,
   type FetchAPI,
@@ -161,6 +162,7 @@ export function createBuildStackClient(config: BuildStackClientConfig = {}) {
     submissions: new SubmissionControllerApi(configuration),
     illustrations: new ProblemIllustrationControllerApi(configuration),
     ai: new AiAssistantControllerApi(configuration),
+    teachingBoard: new TeachingBoardControllerApi(configuration),
 
     buildUrl(path: string, query?: HTTPQuery): string {
       return buildSdkUrl(baseUrl, path, query);

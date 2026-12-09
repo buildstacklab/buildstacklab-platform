@@ -214,8 +214,15 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
             const found = catalog.courseDocuments.find((d) => d.id === doc.id);
             if (found) catalog.setReadingDoc(found);
           }}
+          onGenerateMoreProblems={(doc) => {
+            const found = catalog.courseDocuments.find((d) => d.id === doc.id);
+            if (found) ingestion.generateMore.openModal(found);
+          }}
           onDownloadDocument={(doc) => {
-            if (catalog.activeCourseIdRef.current) window.open(api.getDocumentFileUrl(catalog.activeCourseIdRef.current, doc.id, true), '_blank');
+            if (catalog.activeCourseIdRef.current) {
+              const url = api.getDocumentFileUrl(catalog.activeCourseIdRef.current, doc.id, true);
+              void api.downloadAuthorizedFile(url, doc.filename || `${doc.title || doc.id}.pdf`);
+            }
           }}
           onDeleteDocument={(docId, docTitle) => ingestion.setDeleteDocModal({ isOpen: true, docId, docTitle })}
           searchQuery={catalog.algoSearchQuery}
@@ -441,6 +448,7 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
         onOpenDeleteDocModal={(docId, docTitle) => ingestion.setDeleteDocModal({ isOpen: true, docId, docTitle })}
         onCloseDeleteDocModal={() => ingestion.setDeleteDocModal({ isOpen: false, docId: '', docTitle: '' })}
         onConfirmDeleteDocument={ingestion.handleConfirmDeleteDocument}
+        generateMore={ingestion.generateMore}
         readingDoc={catalog.readingDoc}
         onCloseReadingDoc={() => catalog.setReadingDoc(null)}
         activeCourse={catalog.activeCourse}

@@ -1,5 +1,7 @@
 package com.leetcode.problem.controller;
 
+import com.leetcode.problem.dto.CoursePageDto;
+import com.leetcode.problem.dto.GenerateMoreProblemsRequest;
 import com.leetcode.problem.dto.ProblemWhiteboardDto;
 import com.leetcode.problem.dto.ProblemWhiteboardRequest;
 import com.leetcode.problem.model.Course;
@@ -41,6 +43,14 @@ public class CourseController {
     @GetMapping
     public ResponseEntity<List<Course>> getAllCourses() {
         return ResponseEntity.ok(courseService.getAllCourses());
+    }
+
+    @GetMapping("/paged")
+    public ResponseEntity<CoursePageDto> getCoursesPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "5") int size,
+            @RequestParam(required = false) String q) {
+        return ResponseEntity.ok(courseService.getCoursesPaged(page, size, q));
     }
 
     @PostMapping
@@ -135,6 +145,15 @@ public class CourseController {
             @RequestParam(value = "mediumCount", defaultValue = "1") int mediumCount,
             @RequestParam(value = "hardCount", defaultValue = "0") int hardCount) {
         return ResponseEntity.ok(courseService.regenerateProblemsForDocument(id, docId, track, easyCount, mediumCount, hardCount));
+    }
+
+    @PostMapping(value = "/{id}/documents/{docId}/problems", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("@accessPolicy.canManageDocument(#id, #docId)")
+    public ResponseEntity<CourseDocument> generateMoreProblems(
+            @PathVariable String id,
+            @PathVariable String docId,
+            @RequestBody(required = false) GenerateMoreProblemsRequest request) {
+        return ResponseEntity.ok(courseService.generateMoreProblemsForDocument(id, docId, request));
     }
 
     @GetMapping("/{id}/documents/{docId}/file")

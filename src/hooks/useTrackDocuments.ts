@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import api, { CourseDocumentDto } from '../services/api';
+import { useGenerateMoreProblems } from './useGenerateMoreProblems';
 
 interface UseTrackDocumentsOptions {
   courseId?: string;
@@ -125,6 +126,31 @@ export function useTrackDocuments({
     [courseId, track, stripExtension, ingestFile, easyCount, mediumCount, hardCount, onProblemsRefresh, fetchDocuments, onProblemCountChange]
   );
 
+  const handleGenerateMoreSuccess = useCallback(
+    async (updatedDoc: CourseDocumentDto) => {
+      if (readingDoc?.id === updatedDoc.id) {
+        setReadingDoc(updatedDoc);
+      }
+      await Promise.all([onProblemsRefresh(), fetchDocuments()]);
+      onProblemCountChange?.();
+      onRefreshUserStats?.();
+    },
+    [readingDoc?.id, onProblemsRefresh, fetchDocuments, onProblemCountChange, onRefreshUserStats]
+  );
+
+  const generateMore = useGenerateMoreProblems({
+    getCourseId: () => courseId,
+    onSuccess: handleGenerateMoreSuccess,
+  });
+
+  const openGenerateMoreById = useCallback(
+    (doc: { id: string }) => {
+      const found = documents.find((d) => d.id === doc.id);
+      if (found) generateMore.openModal(found);
+    },
+    [documents, generateMore]
+  );
+
   const openDeleteDocModal = useCallback((docId: string, docTitle: string) => {
     setDeleteDocModal({ isOpen: true, docId, docTitle });
   }, []);
@@ -144,9 +170,10 @@ export function useTrackDocuments({
   }, [courseId, deleteDocModal.docId, readingDoc?.id, onDocumentRemoved, onProblemsRefresh, fetchDocuments, onProblemCountChange, onRefreshUserStats]);
 
   const handleDownloadDocument = useCallback(
-    (doc: { id: string }) => {
-      const url = courseId ? api.getDocumentFileUrl(courseId, doc.id, true) : '#';
-      window.open(url, '_blank');
+    (doc: { id: string; filename?: string; title?: string }) => {
+      if (!courseId) return;
+      const url = api.getDocumentFileUrl(courseId, doc.id, true);
+      void api.downloadAuthorizedFile(url, doc.filename || `${doc.title || doc.id}.pdf`);
     },
     [courseId]
   );
@@ -178,6 +205,8 @@ export function useTrackDocuments({
     ingestStatusText,
     fileInputRef,
     deleteDocModal,
+    generateMore,
+    openGenerateMoreById,
     fetchDocuments,
     handleIngestSubmit,
     openDeleteDocModal,

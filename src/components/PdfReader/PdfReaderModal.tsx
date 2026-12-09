@@ -16,11 +16,13 @@ import {
   Minimize2,
   PenTool,
   Columns,
+  Video,
 } from 'lucide-react';
 import api, { CourseDocumentDto } from '../../services/api';
 import { FloatingAiDefinitionCard, SelectedTextPosition } from './FloatingAiDefinitionCard';
 import { InteractivePdfViewer } from './InteractivePdfViewer';
 import { PdfWhiteboard } from './PdfWhiteboard';
+import { TeachingWhiteboard } from './TeachingWhiteboard';
 import { MindsEyeModal } from './MindsEyeModal';
 import { ResizableSplitPane } from '../Common/ResizableSplitPane';
 import { SegmentedTabs } from '../Common/SegmentedTabs';
@@ -43,7 +45,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   courseTitle,
   coursePlatform,
 }) => {
-  const [tabState, setTabState] = useState<{ docId?: string; tab: 'pdf' | 'whiteboard' | 'text' }>({
+  const [tabState, setTabState] = useState<{ docId?: string; tab: 'pdf' | 'whiteboard' | 'teach' | 'text' }>({
     docId: doc?.id,
     tab: 'pdf',
   });
@@ -74,7 +76,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
       ? 'text'
       : 'pdf';
   const setActiveTab = useCallback(
-    (tab: 'pdf' | 'whiteboard' | 'text') => setTabState({ docId: doc?.id, tab }),
+    (tab: 'pdf' | 'whiteboard' | 'teach' | 'text') => setTabState({ docId: doc?.id, tab }),
     [doc?.id]
   );
 
@@ -128,14 +130,12 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   useEffect(() => {
     if (!fetchKey) return;
 
+    const controller = new AbortController();
     let isMounted = true;
     let createdUrl: string | null = null;
 
-    fetch(fileUrl)
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`Server returned HTTP ${res.status}: ${res.statusText}`);
-        return res.blob();
-      })
+    api
+      .fetchAuthorizedBlob(fileUrl, controller.signal)
       .then((blob) => {
         createdUrl = URL.createObjectURL(blob);
         if (!isMounted) {
@@ -153,6 +153,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
 
     return () => {
       isMounted = false;
+      controller.abort();
       if (createdUrl) {
         URL.revokeObjectURL(createdUrl);
         createdUrl = null;
@@ -191,7 +192,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
       : `${(doc.fileSize / 1024).toFixed(1)} KB`
     : '';
 
-  const handleTabChange = (tab: 'pdf' | 'whiteboard' | 'text') => {
+  const handleTabChange = (tab: 'pdf' | 'whiteboard' | 'teach' | 'text') => {
     setActiveTab(tab);
     if (tab !== 'pdf') setIsSplitView(false);
   };
@@ -227,6 +228,12 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                 label: 'Whiteboard',
                 icon: <PenTool size={13} />,
                 title: 'Dedicated infinite whiteboard for this PDF with Night Mode',
+              },
+              {
+                id: 'teach',
+                label: 'AI Lesson',
+                icon: <Video size={13} />,
+                title: 'Narrated AI Whiteboard Lesson + Voice Studio',
               },
               { id: 'text', label: 'Study Notes', icon: <FileCode size={13} /> },
             ]}
@@ -286,19 +293,26 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
               <span>{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
             </button>
 
-            <a
-              href={downloadUrl}
-              download={doc.filename || `${doc.title}.pdf`}
+            <button
+              type="button"
+              onClick={() => {
+                const fname = doc.filename || `${doc.title}.pdf`;
+                if (blobUrl) api.triggerBlobDownload(blobUrl, fname);
+                else void api.downloadAuthorizedFile(downloadUrl, fname);
+              }}
               className="pdf-hdr-btn pdf-hdr-btn--solid"
               title="Download original PDF file"
             >
               <Download size={14} />
               <span>Download</span>
-            </a>
+            </button>
 
             <button
               type="button"
-              onClick={() => window.open(blobUrl || fileUrl, '_blank')}
+              onClick={() => {
+                if (blobUrl) window.open(blobUrl, '_blank', 'noopener,noreferrer');
+                else void api.openAuthorizedFileInNewTab(fileUrl);
+              }}
               className="pdf-hdr-btn"
               title="Open in new browser tab / window"
             >
@@ -336,13 +350,13 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
                       >
                         Read Study Notes Instead
                       </button>
-                      <a
-                        href={downloadUrl}
-                        download={doc.filename || `${doc.title}.pdf`}
-                        style={{ backgroundColor: '#F7F6F5', color: '#191919', border: '1px solid #E3E1DE', borderRadius: '4px', padding: '8px 16px', fontSize: '12px', fontWeight: 600, textDecoration: 'none' }}
+                      <button
+                        type="button"
+                        onClick={() => void api.downloadAuthorizedFile(downloadUrl, doc.filename || `${doc.title}.pdf`)}
+                        style={{ backgroundColor: '#F7F6F5', color: '#191919', border: '1px solid #E3E1DE', borderRadius: '4px', padding: '8px 16px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
                       >
                         Download PDF File
-                      </a>
+                      </button>
                     </div>
                   </div>
                 ) : blobUrl ? (
@@ -394,6 +408,16 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             {activeTab === 'whiteboard' && (
               <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
                 <PdfWhiteboard documentId={doc.id} documentTitle={doc.title} isSplitView={false} />
+              </div>
+            )}
+
+            {activeTab === 'teach' && (
+              <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+                <TeachingWhiteboard
+                  documentId={doc.id}
+                  documentTitle={doc.title}
+                  extractedText={doc.extractedText || ''}
+                />
               </div>
             )}
 

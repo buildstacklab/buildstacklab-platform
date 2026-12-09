@@ -17,6 +17,8 @@ import * as runtime from '../runtime';
 import type {
   Course,
   CourseDocument,
+  CoursePageDto,
+  GenerateMoreProblemsRequest,
   Problem,
   ProblemWhiteboardDto,
   ProblemWhiteboardRequest,
@@ -26,6 +28,10 @@ import {
     CourseToJSON,
     CourseDocumentFromJSON,
     CourseDocumentToJSON,
+    CoursePageDtoFromJSON,
+    CoursePageDtoToJSON,
+    GenerateMoreProblemsRequestFromJSON,
+    GenerateMoreProblemsRequestToJSON,
     ProblemFromJSON,
     ProblemToJSON,
     ProblemWhiteboardDtoFromJSON,
@@ -51,6 +57,12 @@ export interface DeleteDocumentWhiteboardRequest {
     docId: string;
 }
 
+export interface GenerateMoreProblemsOperationRequest {
+    id: string;
+    docId: string;
+    generateMoreProblemsRequest?: GenerateMoreProblemsRequest;
+}
+
 export interface GetCourseByIdRequest {
     id: string;
 }
@@ -63,6 +75,12 @@ export interface GetCourseDocumentsRequest {
 export interface GetCourseProblemsRequest {
     id: string;
     track?: string;
+}
+
+export interface GetCoursesPagedRequest {
+    page?: number;
+    size?: number;
+    q?: string;
 }
 
 export interface GetDocumentByIdRequest {
@@ -176,6 +194,21 @@ export interface CourseControllerApiInterface {
 
     /**
      * 
+     * @param {string} id 
+     * @param {string} docId 
+     * @param {GenerateMoreProblemsRequest} [generateMoreProblemsRequest] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof CourseControllerApiInterface
+     */
+    generateMoreProblemsRaw(requestParameters: GenerateMoreProblemsOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CourseDocument>>;
+
+    /**
+     */
+    generateMoreProblems(requestParameters: GenerateMoreProblemsOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CourseDocument>;
+
+    /**
+     * 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof CourseControllerApiInterface
@@ -226,6 +259,21 @@ export interface CourseControllerApiInterface {
     /**
      */
     getCourseProblems(requestParameters: GetCourseProblemsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<Problem>>;
+
+    /**
+     * 
+     * @param {number} [page] 
+     * @param {number} [size] 
+     * @param {string} [q] 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof CourseControllerApiInterface
+     */
+    getCoursesPagedRaw(requestParameters: GetCoursesPagedRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CoursePageDto>>;
+
+    /**
+     */
+    getCoursesPaged(requestParameters: GetCoursesPagedRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CoursePageDto>;
 
     /**
      * 
@@ -520,6 +568,55 @@ export class CourseControllerApi extends runtime.BaseAPI implements CourseContro
 
     /**
      */
+    async generateMoreProblemsRaw(requestParameters: GenerateMoreProblemsOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CourseDocument>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling generateMoreProblems().'
+            );
+        }
+
+        if (requestParameters['docId'] == null) {
+            throw new runtime.RequiredError(
+                'docId',
+                'Required parameter "docId" was null or undefined when calling generateMoreProblems().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearerAuth", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/api/courses/{id}/documents/{docId}/problems`.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id']))).replace(`{${"docId"}}`, encodeURIComponent(String(requestParameters['docId']))),
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: GenerateMoreProblemsRequestToJSON(requestParameters['generateMoreProblemsRequest']),
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => CourseDocumentFromJSON(jsonValue));
+    }
+
+    /**
+     */
+    async generateMoreProblems(requestParameters: GenerateMoreProblemsOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CourseDocument> {
+        const response = await this.generateMoreProblemsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     */
     async getAllCoursesRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<Course>>> {
         const queryParameters: any = {};
 
@@ -672,6 +769,50 @@ export class CourseControllerApi extends runtime.BaseAPI implements CourseContro
      */
     async getCourseProblems(requestParameters: GetCourseProblemsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<Problem>> {
         const response = await this.getCourseProblemsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     */
+    async getCoursesPagedRaw(requestParameters: GetCoursesPagedRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CoursePageDto>> {
+        const queryParameters: any = {};
+
+        if (requestParameters['page'] != null) {
+            queryParameters['page'] = requestParameters['page'];
+        }
+
+        if (requestParameters['size'] != null) {
+            queryParameters['size'] = requestParameters['size'];
+        }
+
+        if (requestParameters['q'] != null) {
+            queryParameters['q'] = requestParameters['q'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearerAuth", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/api/courses/paged`,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => CoursePageDtoFromJSON(jsonValue));
+    }
+
+    /**
+     */
+    async getCoursesPaged(requestParameters: GetCoursesPagedRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CoursePageDto> {
+        const response = await this.getCoursesPagedRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

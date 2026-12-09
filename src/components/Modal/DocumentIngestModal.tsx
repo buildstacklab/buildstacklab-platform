@@ -24,6 +24,7 @@ interface DocumentIngestModalProps {
   documentsHeading?: string;
   docCountUnit?: string;
   deleteTooltip?: string;
+  onGenerateMoreProblems?: (doc: CourseDocumentDto) => void;
   onDeleteDocument?: (docId: string, docTitle: string) => void;
   ingestFile: File | null;
   setIngestFile: (file: File | null) => void;
@@ -60,6 +61,7 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
   documentsHeading,
   docCountUnit = 'labs',
   deleteTooltip = 'Delete document and generated items',
+  onGenerateMoreProblems,
   onDeleteDocument,
   ingestFile,
   setIngestFile,
@@ -85,10 +87,10 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
   >
     <div className="bsl-modal-header">
       <div className="bsl-modal-header-left">
-        <div className="bsl-modal-icon" style={{ backgroundColor: '#F7F6F5', color: '#000', border: '1px solid #E3E1DE' }}>
+        <div className="bsl-modal-icon-badge bsl-modal-icon-badge--neutral">
           {icon}
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <h3 className="bsl-modal-title">{title}</h3>
           <p className="bsl-modal-subtitle">{subtitle}</p>
         </div>
@@ -173,7 +175,7 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
         </div>
       )}
 
-      {onDeleteDocument && documents.length > 0 && (
+      {(onDeleteDocument || onGenerateMoreProblems) && documents.length > 0 && (
         <div style={{ borderTop: '1px solid #E3E1DE', paddingTop: '12px' }}>
           <div style={{ fontSize: '11px', fontWeight: 700, color: '#6B6966', textTransform: 'uppercase', marginBottom: '6px' }}>
             {documentsHeading || 'Ingested Literature in this Course'} ({documents.length})
@@ -190,14 +192,31 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
                     ({doc.problems?.length || doc.problemIds?.length || 0} {docCountUnit})
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onDeleteDocument(doc.id, doc.title)}
-                  title={deleteTooltip}
-                  className="track-icon-btn track-icon-btn--danger"
-                >
-                  <Trash2 size={13} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                  {onGenerateMoreProblems && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onGenerateMoreProblems(doc);
+                      }}
+                      title="Generate more distinct problems from this document"
+                      className="track-icon-btn"
+                    >
+                      <Sparkles size={13} />
+                    </button>
+                  )}
+                  {onDeleteDocument && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteDocument(doc.id, doc.title)}
+                      title={deleteTooltip}
+                      className="track-icon-btn track-icon-btn--danger"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>

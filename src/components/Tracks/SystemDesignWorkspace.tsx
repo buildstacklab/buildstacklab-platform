@@ -581,6 +581,7 @@ export const SystemDesignWorkspace: React.FC<HostedTrackWorkspaceProps> = ({
         })),
         onReadDocument: docs.handleReadDocumentById,
         onDownloadDocument: docs.handleDownloadDocument,
+        onGenerateMoreProblems: docs.openGenerateMoreById,
         onDeleteDocument: docs.openDeleteDocModal,
         searchQuery: catalog.searchQuery,
         onSearchChange: catalog.setSearchQuery,

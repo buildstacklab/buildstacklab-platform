@@ -4,10 +4,12 @@ import TrackSidebar, { TrackSidebarProps } from '../../Sidebar/TrackSidebar';
 import ResizableSplitPane from '../../Common/ResizableSplitPane';
 import DocumentIngestModal from '../../Modal/DocumentIngestModal';
 import DeleteDocumentModal from '../../Modal/DeleteDocumentModal';
+import GenerateMoreProblemsModal from '../../Modal/GenerateMoreProblemsModal';
 import { PdfReaderModal } from '../../PdfReader/PdfReaderModal';
 import { MindsEyeModal } from '../../PdfReader/MindsEyeModal';
 import type { CourseDocumentDto } from '../../../services/api';
 import type { MindsEyeSubject } from '../../../hooks/useMindsEyeLaunch';
+import type { GenerateMoreController } from '../../../hooks/useGenerateMoreProblems';
 
 interface TrackDocsBinding {
   documents: CourseDocumentDto[];
@@ -27,6 +29,7 @@ interface TrackDocsBinding {
   ingestStatusText: string;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   deleteDocModal: { isOpen: boolean; docId: string; docTitle: string };
+  generateMore: GenerateMoreController;
   openDeleteDocModal: (id: string, title: string) => void;
   closeDeleteDocModal: () => void;
   confirmDeleteDocument: () => Promise<void>;
@@ -160,14 +163,24 @@ export const TrackWorkspaceShell: React.FC<TrackWorkspaceShellProps> = ({
                           {doc.title}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => docsHook.openDeleteDocModal(doc.id, doc.title)}
-                        title={`Delete "${doc.title}" and remove its generated labs`}
-                        className="track-icon-btn track-icon-btn--danger"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => docsHook.generateMore.openModal(doc)}
+                          title={`Generate more distinct problems from "${doc.title}"`}
+                          className="track-icon-btn"
+                        >
+                          <Sparkles size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => docsHook.openDeleteDocModal(doc.id, doc.title)}
+                          title={`Delete "${doc.title}" and remove its generated labs`}
+                          className="track-icon-btn track-icon-btn--danger"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -198,6 +211,7 @@ export const TrackWorkspaceShell: React.FC<TrackWorkspaceShellProps> = ({
       documentsHeading={ingestConfig.documentsHeading}
       docCountUnit={ingestConfig.docCountUnit}
       deleteTooltip={ingestConfig.deleteTooltip}
+      onGenerateMoreProblems={ingestConfig.showDocumentsList ? docsHook.generateMore.openModal : undefined}
       onDeleteDocument={ingestConfig.showDocumentsList ? docsHook.openDeleteDocModal : undefined}
       ingestFile={docsHook.ingestFile}
       setIngestFile={docsHook.setIngestFile}
@@ -229,6 +243,14 @@ export const TrackWorkspaceShell: React.FC<TrackWorkspaceShellProps> = ({
       onConfirm={docsHook.confirmDeleteDocument}
       documentTitle={docsHook.deleteDocModal.docTitle}
       trackName={trackName}
+    />
+
+    <GenerateMoreProblemsModal
+      document={docsHook.generateMore.targetDoc}
+      isGenerating={docsHook.generateMore.isGenerating}
+      errorMessage={docsHook.generateMore.errorMessage}
+      onClose={docsHook.generateMore.closeModal}
+      onSubmit={docsHook.generateMore.submit}
     />
 
     {mindsEye?.launch && mindsEye.payload && (

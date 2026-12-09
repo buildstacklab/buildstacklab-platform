@@ -14,6 +14,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Tag,
+  Sparkles,
 } from 'lucide-react';
 import { formatTagLabel } from '../../hooks/useProblemTags';
 import { useSidebarCollapse } from '../../hooks/useSidebarCollapse';
@@ -63,6 +64,7 @@ export interface TrackSidebarProps {
   onSelectDocFilter?: (docId: string | null) => void;
   onReadDocument?: (doc: TrackSidebarDocument) => void;
   onDownloadDocument?: (doc: TrackSidebarDocument) => void;
+  onGenerateMoreProblems?: (doc: TrackSidebarDocument) => void;
   onDeleteDocument?: (docId: string, docTitle: string) => void;
   searchQuery: string;
   onSearchChange: (query: string) => void;
@@ -112,6 +114,7 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
   onSelectDocFilter,
   onReadDocument,
   onDownloadDocument,
+  onGenerateMoreProblems,
   onDeleteDocument,
   searchQuery,
   onSearchChange,
@@ -366,6 +369,21 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                    {onGenerateMoreProblems && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onGenerateMoreProblems(doc);
+                        }}
+                        title="Generate more distinct problems from this document"
+                        aria-label={`Generate more problems from ${doc.title}`}
+                        className="track-icon-btn"
+                        style={{ padding: '2px' }}
+                      >
+                        <Sparkles size={13} />
+                      </button>
+                    )}
                     {onReadDocument && (
                       <button
                         type="button"

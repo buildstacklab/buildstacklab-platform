@@ -12,10 +12,12 @@ import PdfReaderModal from './PdfReader/PdfReaderModal';
 import { MindsEyeModal } from './PdfReader/MindsEyeModal';
 import DeleteDocumentModal from './Modal/DeleteDocumentModal';
 import DocumentIngestModal from './Modal/DocumentIngestModal';
+import GenerateMoreProblemsModal from './Modal/GenerateMoreProblemsModal';
 import ConfirmDialog from './Modal/ConfirmDialog';
 import CourseFormModal from './Modal/CourseFormModal';
 import { LAB_TRACK_OPTIONS, LabTrackId, getLabTrackMeta } from '../utils/labTracks';
 import { useMindsEyeLaunch } from '../hooks/useMindsEyeLaunch';
+import type { GenerateMoreController } from '../hooks/useGenerateMoreProblems';
 
 interface LeetCodeLayoutModalsProps {
   isCatalogOpen: boolean;
@@ -49,6 +51,7 @@ interface LeetCodeLayoutModalsProps {
   onOpenDeleteDocModal: (docId: string, docTitle: string) => void;
   onCloseDeleteDocModal: () => void;
   onConfirmDeleteDocument: () => Promise<void>;
+  generateMore: GenerateMoreController;
   readingDoc: CourseDocumentDto | null;
   onCloseReadingDoc: () => void;
   activeCourse?: CourseDto;
@@ -96,6 +99,7 @@ export const LeetCodeLayoutModals: React.FC<LeetCodeLayoutModalsProps> = ({
   onOpenDeleteDocModal,
   onCloseDeleteDocModal,
   onConfirmDeleteDocument,
+  generateMore,
   readingDoc,
   onCloseReadingDoc,
   activeCourse,
@@ -150,6 +154,7 @@ export const LeetCodeLayoutModals: React.FC<LeetCodeLayoutModalsProps> = ({
         documents={courseDocuments}
         documentsHeading="Ingested Literature & Specs in this Course"
         docCountUnit="labs"
+        onGenerateMoreProblems={generateMore.openModal}
         onDeleteDocument={onOpenDeleteDocModal}
         ingestFile={algoIngestFile}
         setIngestFile={setAlgoIngestFile}
@@ -219,6 +224,14 @@ export const LeetCodeLayoutModals: React.FC<LeetCodeLayoutModalsProps> = ({
         onConfirm={onConfirmDeleteDocument}
         documentTitle={deleteDocModal.docTitle}
         trackName="Engineering Labs"
+      />
+
+      <GenerateMoreProblemsModal
+        document={generateMore.targetDoc}
+        isGenerating={generateMore.isGenerating}
+        errorMessage={generateMore.errorMessage}
+        onClose={generateMore.closeModal}
+        onSubmit={generateMore.submit}
       />
 
       <ConfirmDialog

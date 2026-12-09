@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   GraduationCap,
   BookOpen,
@@ -11,9 +11,10 @@ import {
   Pencil,
   Code2,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
-import api, { CourseDto, CourseDocumentDto, UserStatsDto } from '../../services/api';
-import PdfReaderModal from '../PdfReader/PdfReaderModal';
+import api, { CourseDto, CoursePageDto, UserStatsDto } from '../../services/api';
 import DeleteCourseModal from '../Modal/DeleteCourseModal';
 import CourseFormModal from '../Modal/CourseFormModal';
 import UserMenu from '../Common/UserMenu';
@@ -27,17 +28,31 @@ interface CourseraHomePageProps {
   onCoursesChanged?: () => void;
 }
 
+const PAGE_SIZE = 5;
+const SEARCH_DEBOUNCE_MS = 250;
+
 export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
   onSelectCourse,
-  userStats,
   onRefreshStats,
   onCoursesChanged,
 }) => {
   const [courseToDelete, setCourseToDelete] = useState<CourseDto | null>(null);
 
   const [courses, setCourses] = useState<CourseDto[]>([]);
-  const [courseDocumentsMap, setCourseDocumentsMap] = useState<Record<string, CourseDocumentDto[]>>({});
+  const [page, setPage] = useState<number>(0);
+  const [totalPages, setTotalPages] = useState<number>(0);
+  const [totalItems, setTotalItems] = useState<number>(0);
+  const [totalPdfs, setTotalPdfs] = useState<number>(0);
+  const [totalAssignments, setTotalAssignments] = useState<number>(0);
+  const [totalSolved, setTotalSolved] = useState<number>(0);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [activeQuery, setActiveQuery] = useState<string>('');
+  const latestRequestIdRef = useRef<number>(0);
+  const searchTimerRef = useRef<number | null>(null);
+  const activeQueryRef = useRef<string>('');
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Course Creation / Editing Modal State
   const [courseModalState, setCourseModalState] = useState<{
@@ -45,58 +60,102 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
     course: CourseDto | null;
   }>({ isOpen: false, course: null });
 
-  // PDF reading modal
-  const [readingDoc, setReadingDoc] = useState<{
-    doc: CourseDocumentDto;
-    courseTitle: string;
-    coursePlatform: string;
-  } | null>(null);
+  const applyPageResult = useCallback((result: CoursePageDto) => {
+    setCourses(result.items);
+    setPage(result.page);
+    setTotalPages(result.totalPages);
+    setTotalItems(result.totalItems);
+    setTotalPdfs(result.totalPdfs);
+    setTotalAssignments(result.totalAssignments);
+    setTotalSolved(result.totalSolved);
+  }, []);
 
-  const loadCoursesData = async () => {
-    try {
-      const list = await api.getCourses();
-      setCourses(list);
-
-      const docMap: Record<string, CourseDocumentDto[]> = {};
-      await Promise.all(
-        list.map(async (c) => {
-          try {
-            docMap[c.id] = await api.getCourseDocuments(c.id);
-          } catch {
-            docMap[c.id] = [];
-          }
-        })
-      );
-      setCourseDocumentsMap(docMap);
-    } catch (err) {
-      console.warn('Failed to load courses on home page:', err);
-    }
-  };
+  const fetchCoursesPage = useCallback(
+    async (targetPage: number, query: string) => {
+      const requestId = ++latestRequestIdRef.current;
+      setIsLoading(true);
+      try {
+        const result = await api.getCoursesPaged({
+          page: Math.max(0, targetPage),
+          size: PAGE_SIZE,
+          q: query || undefined,
+        });
+        if (requestId === latestRequestIdRef.current) {
+          applyPageResult(result);
+        }
+      } catch (err) {
+        if (requestId === latestRequestIdRef.current) {
+          console.warn('Failed to load courses on home page:', err);
+        }
+      } finally {
+        if (requestId === latestRequestIdRef.current) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [applyPageResult]
+  );
 
   useEffect(() => {
-    let active = true;
+    let cancelled = false;
+    const requestId = ++latestRequestIdRef.current;
     api
-      .getCourses()
-      .then(async (list) => {
-        if (!active) return;
-        setCourses(list);
-        const docMap: Record<string, CourseDocumentDto[]> = {};
-        await Promise.all(
-          list.map(async (c) => {
-            try {
-              docMap[c.id] = await api.getCourseDocuments(c.id);
-            } catch {
-              docMap[c.id] = [];
-            }
-          })
-        );
-        if (active) setCourseDocumentsMap(docMap);
+      .getCoursesPaged({ page: 0, size: PAGE_SIZE })
+      .then((result) => {
+        if (!cancelled && requestId === latestRequestIdRef.current) {
+          applyPageResult(result);
+        }
       })
-      .catch((err) => console.warn('Failed to load courses on home page:', err));
+      .catch((err) => {
+        if (!cancelled && requestId === latestRequestIdRef.current) {
+          console.warn('Failed to load courses on home page:', err);
+        }
+      })
+      .finally(() => {
+        if (!cancelled && requestId === latestRequestIdRef.current) {
+          setIsLoading(false);
+        }
+      });
+
     return () => {
-      active = false;
+      cancelled = true;
+      if (searchTimerRef.current !== null) {
+        window.clearTimeout(searchTimerRef.current);
+      }
     };
-  }, []);
+  }, [applyPageResult]);
+
+  const handleSearchChange = (nextValue: string) => {
+    setSearchQuery(nextValue);
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+
+    const trimmed = nextValue.trim();
+    if (!trimmed) {
+      if (activeQueryRef.current !== '') {
+        activeQueryRef.current = '';
+        setActiveQuery('');
+        void fetchCoursesPage(0, '');
+      }
+      return;
+    }
+
+    searchTimerRef.current = window.setTimeout(() => {
+      searchTimerRef.current = null;
+      if (trimmed !== activeQueryRef.current) {
+        activeQueryRef.current = trimmed;
+        setActiveQuery(trimmed);
+        void fetchCoursesPage(0, trimmed);
+      }
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
+  const goToPage = (targetPage: number) => {
+    void fetchCoursesPage(targetPage, activeQueryRef.current);
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleOpenCreateModal = () => {
     setCourseModalState({ isOpen: true, course: null });
@@ -114,14 +173,26 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
   const handleSubmitCourseModal = async (data: { title: string; platform: string }) => {
     if (courseModalState.course) {
       const updated = await api.updateCourse(courseModalState.course.id, data);
-      setCourses((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
+      setCourses((prev) =>
+        prev.map((c) =>
+          c.id === updated.id
+            ? {
+                ...c,
+                ...updated,
+                documentCount: updated.documentCount ?? c.documentCount,
+                problemCount: updated.problemCount ?? c.problemCount,
+                solvedCount: updated.solvedCount ?? c.solvedCount,
+              }
+            : c
+        )
+      );
       onCoursesChanged?.();
       return;
     }
 
     const created = await api.createCourse(data);
     onCoursesChanged?.();
-    await loadCoursesData();
+    await fetchCoursesPage(0, activeQueryRef.current);
     onSelectCourse(created.id);
   };
 
@@ -135,7 +206,8 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
     if (!courseToDelete) return;
     try {
       await api.deleteCourse(courseToDelete.id);
-      await loadCoursesData();
+      const nextPageAfterDelete = courses.length === 1 && page > 0 ? page - 1 : page;
+      await fetchCoursesPage(nextPageAfterDelete, activeQueryRef.current);
       onCoursesChanged?.();
       onRefreshStats?.();
     } catch (err) {
@@ -143,64 +215,14 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
     }
   };
 
-  // Filter courses by search
-  const filteredCourses = useMemo(() => {
-    if (!searchQuery.trim()) return courses;
-    const q = searchQuery.toLowerCase();
-    return courses.filter((c) => {
-      const matchTitle = c.title.toLowerCase().includes(q);
-      const matchPlatform = c.platform.toLowerCase().includes(q);
-      const docs = courseDocumentsMap[c.id] || [];
-      const matchDoc = docs.some((d) => d.title.toLowerCase().includes(q));
-      return matchTitle || matchPlatform || matchDoc;
-    });
-  }, [courses, searchQuery, courseDocumentsMap]);
-
-  // Aggregate stats
-  const totalPdfs = useMemo(() => {
-    let count = 0;
-    Object.values(courseDocumentsMap).forEach((docs) => (count += docs.length));
-    return count;
-  }, [courseDocumentsMap]);
-
-  const totalAssignments = useMemo(() => {
-    let count = 0;
-    Object.values(courseDocumentsMap).forEach((docs) => {
-      docs.forEach((d) => {
-        count += (d.problems?.length || d.problemIds?.length || 0);
-      });
-    });
-    return count;
-  }, [courseDocumentsMap]);
-
-  const solvedProblemSet = useMemo(
-    () => new Set(userStats?.solvedProblemIds || []),
-    [userStats?.solvedProblemIds]
-  );
-
-  // Solved assignments strictly belonging to the enrolled courses (fixes 5 / 2 math bug)
-  const enrolledSolvedCount = useMemo(() => {
-    if (solvedProblemSet.size === 0) return 0;
-    let count = 0;
-    Object.values(courseDocumentsMap).forEach((docs) => {
-      docs.forEach((d) => {
-        (d.problems || []).forEach((p) => {
-          if (solvedProblemSet.has(p.id)) {
-            count++;
-          }
-        });
-      });
-    });
-    return Math.min(count, totalAssignments);
-  }, [courseDocumentsMap, solvedProblemSet, totalAssignments]);
-
   const overallMasteryPercent = useMemo(() => {
     if (totalAssignments === 0) return 0;
-    return Math.round((enrolledSolvedCount / totalAssignments) * 100);
-  }, [enrolledSolvedCount, totalAssignments]);
+    return Math.min(100, Math.round((totalSolved / totalAssignments) * 100));
+  }, [totalSolved, totalAssignments]);
 
   return (
     <div
+      ref={scrollContainerRef}
       className="coursera-home-scroll"
       style={{
         height: '100vh',
@@ -211,11 +233,10 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
         backgroundColor: '#F7F6F5',
         color: '#191919',
         fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
-        display: 'flex',
-        flexDirection: 'column',
         WebkitOverflowScrolling: 'touch',
       }}
     >
+      <div style={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* 1. BuildStackLab Home Navbar */}
       <header style={{
         backgroundColor: '#FFFFFF',
@@ -289,7 +310,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Search courses or topics..."
               style={{
                 width: '100%',
@@ -304,7 +325,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => handleSearchChange('')}
                 style={{ background: 'none', border: 'none', color: '#8A8784', cursor: 'pointer', padding: '1px' }}
               >
                 <X size={13} />
@@ -317,7 +338,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
       </header>
 
       {/* Main Home Container */}
-      <main style={{ flex: '1 0 auto', padding: '24px 36px 48px', maxWidth: '1280px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
+      <main style={{ flex: '1 0 auto', padding: '24px 36px 28px', maxWidth: '1280px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
         {/* 2. Compact Learning Hub Progress Banner */}
         <section style={{
           backgroundColor: '#FFFFFF',
@@ -351,7 +372,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12px', color: '#6B6966', flexWrap: 'wrap' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                 <BookOpen size={14} color="#000000" />
-                <strong style={{ color: '#191919' }}>{courses.length}</strong> Courses
+                <strong style={{ color: '#191919' }}>{totalItems}</strong> Courses
               </span>
               <span style={{ color: '#E3E1DE' }}>•</span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
@@ -361,7 +382,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
               <span style={{ color: '#E3E1DE' }}>•</span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                 <CheckCircle2 size={14} color="#059669" />
-                <strong style={{ color: '#191919' }}>{enrolledSolvedCount} / {totalAssignments}</strong> Solved
+                <strong style={{ color: '#191919' }}>{totalSolved} / {totalAssignments}</strong> Solved
                 <span style={{
                   fontSize: '10px',
                   fontWeight: 700,
@@ -420,24 +441,12 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
             gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))',
             gap: '24px',
           }}>
-            {filteredCourses.map((course) => {
-              const docs = courseDocumentsMap[course.id] || [];
+            {courses.map((course) => {
               const bannerGrad = getPlatformBannerGradient(course.platform);
               const CoursePlatformIcon = getPlatformLogoComponent(course.platform);
-              const problemCount = docs.reduce((sum, d) => sum + (d.problems?.length || d.problemIds?.length || 0), 0);
-
-              // Calculate solved count for this course in O(1) per problem
-              let courseSolvedCount = 0;
-              if (solvedProblemSet.size > 0) {
-                docs.forEach((d) => {
-                  (d.problems || []).forEach((p) => {
-                    if (solvedProblemSet.has(p.id)) {
-                      courseSolvedCount++;
-                    }
-                  });
-                });
-              }
-
+              const docCount = course.documentCount ?? 0;
+              const problemCount = course.problemCount ?? 0;
+              const courseSolvedCount = Math.min(course.solvedCount ?? 0, problemCount);
               const progressPercent = problemCount > 0 ? Math.round((courseSolvedCount / problemCount) * 100) : 0;
 
               return (
@@ -549,7 +558,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flex: 1 }}>
                         <FileText size={15} color="#DC2626" />
                         <span style={{ fontSize: '12px', fontWeight: 700, color: '#191919' }}>
-                          {docs.length} {docs.length === 1 ? 'PDF Uploaded' : 'PDFs Uploaded'}
+                          {docCount} {docCount === 1 ? 'PDF Uploaded' : 'PDFs Uploaded'}
                         </span>
                       </div>
                       <div style={{ width: '1px', height: '18px', backgroundColor: '#E3E1DE' }} />
@@ -635,8 +644,146 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
               </div>
             </div>
           </div>
+
+          {!isLoading && activeQuery && courses.length === 0 && (
+            <div style={{
+              marginTop: '20px',
+              padding: '20px',
+              borderRadius: '8px',
+              border: '1px solid #E3E1DE',
+              backgroundColor: '#FFFFFF',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+            }}>
+              <span style={{ fontSize: '13px', color: '#6B6966' }}>
+                No courses matched <strong style={{ color: '#191919' }}>"{activeQuery}"</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSearchChange('')}
+                style={{
+                  backgroundColor: '#F7F6F5',
+                  border: '1px solid #E3E1DE',
+                  borderRadius: '5px',
+                  padding: '6px 12px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: '#191919',
+                  cursor: 'pointer',
+                }}
+              >
+                Clear search
+              </button>
+            </div>
+          )}
         </section>
       </main>
+
+      {(isLoading || totalItems > 0) && (() => {
+        const safeTotalPages = Math.max(1, totalPages);
+        const startItem = courses.length === 0 ? 0 : page * PAGE_SIZE + 1;
+        const endItem = page * PAGE_SIZE + courses.length;
+        const canGoPrev = !isLoading && page > 0;
+        const canGoNext = !isLoading && page + 1 < safeTotalPages;
+
+        return (
+          <footer style={{
+            position: 'sticky',
+            bottom: 0,
+            zIndex: 30,
+            flexShrink: 0,
+            backgroundColor: 'rgba(255, 255, 255, 0.96)',
+            backdropFilter: 'blur(8px)',
+            borderTop: '1px solid #E3E1DE',
+            boxShadow: '0 -2px 10px rgba(0, 0, 0, 0.04)',
+          }}>
+            <div style={{
+              maxWidth: '1280px',
+              margin: '0 auto',
+              width: '100%',
+              boxSizing: 'border-box',
+              padding: '12px 36px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '12px',
+            }}>
+              <div style={{ fontSize: '12px', color: '#6B6966', fontWeight: 500 }}>
+                {isLoading
+                  ? 'Loading courses...'
+                  : `Showing ${startItem}–${endItem} of ${totalItems} ${totalItems === 1 ? 'course' : 'courses'}`}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  aria-label="Previous page"
+                  disabled={!canGoPrev}
+                  onClick={() => goToPage(page - 1)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px',
+                    backgroundColor: '#FFFFFF',
+                    color: '#191919',
+                    border: '1px solid #D5D2CD',
+                    borderRadius: '6px',
+                    padding: '6px 10px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: canGoPrev ? 'pointer' : 'not-allowed',
+                    opacity: canGoPrev ? 1 : 0.45,
+                  }}
+                >
+                  <ChevronLeft size={15} />
+                  <span>Prev</span>
+                </button>
+
+                <span style={{
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: '#191919',
+                  padding: '0 6px',
+                  minWidth: '82px',
+                  textAlign: 'center',
+                }}>
+                  Page {page + 1} of {safeTotalPages}
+                </span>
+
+                <button
+                  type="button"
+                  aria-label="Next page"
+                  disabled={!canGoNext}
+                  onClick={() => goToPage(page + 1)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px',
+                    backgroundColor: '#FFFFFF',
+                    color: '#191919',
+                    border: '1px solid #D5D2CD',
+                    borderRadius: '6px',
+                    padding: '6px 10px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: canGoNext ? 'pointer' : 'not-allowed',
+                    opacity: canGoNext ? 1 : 0.45,
+                  }}
+                >
+                  <span>Next</span>
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
+          </footer>
+        );
+      })()}
+      </div>
 
       {/* Course Creation & Editing Modal */}
       <CourseFormModal
@@ -644,15 +791,6 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
         onClose={handleCloseCourseModal}
         initialCourse={courseModalState.course}
         onSubmit={handleSubmitCourseModal}
-      />
-
-      {/* PDF Reader Modal */}
-      <PdfReaderModal
-        isOpen={Boolean(readingDoc)}
-        onClose={() => setReadingDoc(null)}
-        document={readingDoc?.doc || null}
-        courseTitle={readingDoc?.courseTitle}
-        coursePlatform={readingDoc?.coursePlatform}
       />
 
       {/* Delete Course Confirmation Modal */}

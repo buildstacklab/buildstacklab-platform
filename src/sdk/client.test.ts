@@ -132,6 +132,90 @@ export async function runSdkClientTests(): Promise<void> {
     assert.equal(typeof courses[0].createdAt, 'string');
     assert.equal(courses[0].createdAt, '2026-12-05T03:00:00.000Z');
 
+    // Paginated courses endpoint trims query parameters and normalizes nested item dates
+    calls.length = 0;
+    responder = () =>
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 'c_paint',
+              title: 'paintTransformer',
+              platform: 'BuildStackLab',
+              createdAt: '2026-12-06T04:00:00.000Z',
+              documentCount: 1,
+              problemCount: 4,
+              solvedCount: 1,
+            },
+          ],
+          page: 0,
+          size: 12,
+          totalItems: 1,
+          totalPages: 1,
+          hasMore: false,
+          totalPdfs: 1,
+          totalAssignments: 4,
+          totalSolved: 1,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const pagedCourses = await api.getCoursesPaged({ page: 0, size: 12, q: '  paint  ' });
+    assert.equal(calls[0].url, 'http://localhost:8080/api/courses/paged?page=0&size=12&q=paint');
+    assert.equal(pagedCourses.items.length, 1);
+    assert.equal(pagedCourses.items[0].solvedCount, 1);
+    assert.equal(pagedCourses.items[0].createdAt, '2026-12-06T04:00:00.000Z');
+    assert.equal(pagedCourses.totalSolved, 1);
+
+    // Blank query strings are omitted cleanly from URL query params
+    calls.length = 0;
+    await api.getCoursesPaged({ page: 1, size: 12, q: '   ' });
+    assert.equal(calls[0].url, 'http://localhost:8080/api/courses/paged?page=1&size=12');
+
+    // Generate-more document problems sends JSON payload, omits blank focusHint, and normalizes uploadedAt
+    calls.length = 0;
+    responder = () =>
+      new Response(
+        JSON.stringify({
+          id: 'd1',
+          courseId: 'c1',
+          title: 'Storage Notes',
+          filename: 'storage.pdf',
+          status: 'READY',
+          uploadedAt: '2026-12-09T12:00:00.000Z',
+          problemIds: ['p1', 'p2', 'p3'],
+          problems: [{ id: 'p1', title: 'WAL' }, { id: 'p2', title: 'Buffer Pool' }, { id: 'p3', title: 'B+ Tree' }],
+          track: 'DATABASE',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const updatedDoc = await api.generateMoreDocumentProblems('c1', 'd1', {
+      track: 'DATABASE',
+      easyCount: 1,
+      mediumCount: 0,
+      hardCount: 1,
+      focusHint: '  B+ tree splits  ',
+    });
+    assert.equal(calls[0].url, 'http://localhost:8080/api/courses/c1/documents/d1/problems');
+    assert.equal(calls[0].init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
+      track: 'DATABASE',
+      easyCount: 1,
+      mediumCount: 0,
+      hardCount: 1,
+      focusHint: 'B+ tree splits',
+    });
+    assert.equal(updatedDoc.uploadedAt, '2026-12-09T12:00:00.000Z');
+    assert.equal(updatedDoc.problemIds.length, 3);
+
+    calls.length = 0;
+    await api.generateMoreDocumentProblems('c1', 'd1', {
+      easyCount: 0,
+      mediumCount: 1,
+      hardCount: 0,
+      focusHint: '   ',
+    });
+    assert.equal(JSON.parse(String(calls[0].init?.body)).focusHint, undefined);
+
     // Typed GameIntuitionDto decodes cleanly without raw string parsing
     responder = () =>
       new Response(

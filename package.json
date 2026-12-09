@@ -13,11 +13,14 @@
     "sdk:generate": "npm run sdk:validate && openapi-generator-cli generate -c openapi/generator-config.yaml"
   },
   "dependencies": {
+    "hersheytext": "^2.0.0",
     "lucide-react": "^1.77.0",
     "pdfjs-dist": "^3.11.174",
+    "perfect-freehand": "^1.2.3",
     "prismjs": "^1.30.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "roughjs": "^4.6.6"
   },
   "devDependencies": {
     "@openapitools/openapi-generator-cli": "^2.44.0",

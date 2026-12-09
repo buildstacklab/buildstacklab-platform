@@ -67,6 +67,12 @@ export interface Course {
      * @memberof Course
      */
     problemCount?: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof Course
+     */
+    solvedCount?: number;
 }
 
 /**
@@ -94,6 +100,7 @@ export function CourseFromJSONTyped(json: any, ignoreDiscriminator: boolean): Co
         'createdAt': json['createdAt'] == null ? undefined : (new Date(json['createdAt'])),
         'documentCount': json['documentCount'] == null ? undefined : json['documentCount'],
         'problemCount': json['problemCount'] == null ? undefined : json['problemCount'],
+        'solvedCount': json['solvedCount'] == null ? undefined : json['solvedCount'],
     };
 }
 
@@ -116,6 +123,7 @@ export function CourseToJSONTyped(value?: Course | null, ignoreDiscriminator: bo
         'createdAt': value['createdAt'] == null ? undefined : ((value['createdAt']).toISOString()),
         'documentCount': value['documentCount'],
         'problemCount': value['problemCount'],
+        'solvedCount': value['solvedCount'],
     };
 }
 

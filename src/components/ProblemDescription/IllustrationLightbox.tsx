@@ -15,8 +15,9 @@ import {
   Image as ImageIcon,
   Move,
 } from 'lucide-react';
-import type { ProblemIllustrationDto } from '../../services/api';
+import api, { ProblemIllustrationDto } from '../../services/api';
 import { useFloatingWindow } from '../../hooks/useFloatingWindow';
+import AuthorizedImage from '../Common/AuthorizedImage';
 
 interface IllustrationLightboxProps {
   items: ProblemIllustrationDto[];
@@ -224,10 +225,15 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
             {isFloatingWindow ? <Maximize2 size={12} /> : <Minimize2 size={12} />}
             <span>{isFloatingWindow ? 'Full View' : 'Floating'}</span>
           </button>
-          <a href={activeItem.url} download={activeItem.filename} className="pic-lb-btn" style={{ fontWeight: 500 }}>
+          <button
+            type="button"
+            onClick={() => void api.downloadAuthorizedFile(activeItem.url, activeItem.filename || `${activeItem.title}.png`)}
+            className="pic-lb-btn"
+            style={{ fontWeight: 500 }}
+          >
             <Download size={12} />
             <span>Save</span>
-          </a>
+          </button>
           <button type="button" onClick={() => onRequestDelete(activeItem)} className="pic-lb-btn pic-lb-del" title="Delete illustration">
             <Trash2 size={12} />
           </button>
@@ -272,7 +278,7 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
           style={{ position: 'relative', transform: `translate(${pan.x}px, ${pan.y}px)`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', transition: isPanning || activeHandle ? 'none' : 'transform 0.1s ease-out' }}
         >
           <div style={{ position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'center center', transition: activeHandle ? 'none' : 'transform 0.12s ease-out', display: 'inline-block' }}>
-            <img
+            <AuthorizedImage
               ref={imageRef}
               src={activeItem.url}
               alt={activeItem.title}

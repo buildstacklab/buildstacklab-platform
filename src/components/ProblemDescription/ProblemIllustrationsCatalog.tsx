@@ -18,6 +18,7 @@ import api, { ProblemIllustrationDto } from '../../services/api';
 import { extractClipboardImages } from '../../utils/clipboardImages';
 import { useClipboardFeedback } from '../../hooks/useClipboardFeedback';
 import ConfirmDialog from '../Modal/ConfirmDialog';
+import AuthorizedImage from '../Common/AuthorizedImage';
 import { IllustrationLightbox } from './IllustrationLightbox';
 
 interface ProblemIllustrationsCatalogProps {
@@ -321,7 +322,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
             {illustrations.map((item, idx) => (
               <div key={item.id} className="pic-card">
                 <div onClick={() => setPreviewIndex(idx)} className="pic-card-thumb" title="Click to inspect full resolution">
-                  <img src={item.url} alt={item.title} loading="lazy" />
+                  <AuthorizedImage src={item.url} alt={item.title} loading="lazy" />
                   <div style={{ position: 'absolute', top: '6px', right: '6px', padding: '2px 5px', borderRadius: '3px', backgroundColor: 'rgba(0, 0, 0, 0.75)', color: '#FFFFFF', fontSize: '9.5px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '3px' }}>
                     <Maximize2 size={9} />
                     <span>View</span>
@@ -383,17 +384,17 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                   </button>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <a
-                      href={item.url}
-                      download={item.filename}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
                       title="Download image"
-                      onClick={(e) => e.stopPropagation()}
-                      style={{ padding: '3px 5px', borderRadius: '3px', border: '1px solid #E3E1DE', backgroundColor: '#FFFFFF', color: '#4A4845', display: 'flex', alignItems: 'center', textDecoration: 'none' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void api.downloadAuthorizedFile(item.url, item.filename || `${item.title}.png`);
+                      }}
+                      style={{ padding: '3px 5px', borderRadius: '3px', border: '1px solid #E3E1DE', backgroundColor: '#FFFFFF', color: '#4A4845', display: 'flex', alignItems: 'center', cursor: 'pointer' }}
                     >
                       <Download size={11} />
-                    </a>
+                    </button>
 
                     <button
                       type="button"
@@ -443,7 +444,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
         highlightBox={
           deleteTarget && (
             <div style={{ width: '100%', height: '110px', borderRadius: '6px', backgroundColor: '#F7F6F5', border: '1px solid #EAE7E3', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <img src={deleteTarget.url} alt={deleteTarget.title} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+              <AuthorizedImage src={deleteTarget.url} alt={deleteTarget.title} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
             </div>
           )
         }
