@@ -16,7 +16,8 @@ Requirements:
 - Respond ONLY with valid, parseable JSON. Do not include conversational text.
 - Write comprehensive markdown descriptions detailing functional and non-functional requirements (QPS, SLA, availability).
 - DO NOT use raw LaTeX dollar signs ($ or $$). Instead, use clean formatting (`capacity`, `O(1)`, `O(log N)`, `< 1 ms`).
-- Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", or "HARD").
+- Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", "HARD", or "SUPER_HARD").
+- For "SUPER_HARD" problems: design mission-critical distributed infrastructure (e.g., Multi-Raft consensus KV engines, geo-replicated serializable distributed transactions with Paxos/Spanner TrueTime, or zero-data-loss active-active financial clearinghouse engines).
 - "testHarnessCode": MUST be a valid JSON string (escaped) containing:
   {
     "scale": "500,000 QPS @ < 5ms P99",

@@ -28,9 +28,20 @@ public interface LabTrackPlugin {
     /** 1. Problem Description & Generation prompt. */
     String buildGenerationPrompt(String documentTitle, String excerpt, int easyCount, int mediumCount, int hardCount);
 
+    default String buildGenerationPrompt(String documentTitle, String excerpt,
+                                         int easyCount, int mediumCount, int hardCount, int superHardCount) {
+        return buildGenerationPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
+    }
+
     /** Offline fallback generator when no remote LLM or CLI is available. */
     List<Problem> generateFallbackProblems(String courseId, String documentId, String documentTitle,
                                            String content, int easyCount, int mediumCount, int hardCount);
+
+    default List<Problem> generateFallbackProblems(String courseId, String documentId, String documentTitle,
+                                                   String content, int easyCount, int mediumCount,
+                                                   int hardCount, int superHardCount) {
+        return generateFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+    }
 
     default String defaultTitlePrefix() {
         return "Lab ";

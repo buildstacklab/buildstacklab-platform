@@ -13,6 +13,8 @@ Total items in "problems" MUST BE EXACTLY {{TOTAL}}. Do NOT stop early or return
 Requirements:
 - Track: SDK ENGINEERING. Focus strictly on designing ergonomic, resilient, type-safe client SDKs wrapping the endpoints, auth schemes, errors, and payloads described in the source document.
 - Respond ONLY with valid, parseable JSON. No prose outside JSON.
+- Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", "HARD", or "SUPER_HARD").
+- For "SUPER_HARD" challenges: combine resilient multi-concern SDK architecture (e.g., adaptive token-bucket rate limiter + circuit breaker + idempotent jittered retries + streaming cursor abort signals or offline conflict queue).
 - Set "category" concisely (e.g. "Transport Layer", "Authentication", "Resilience & Errors", "Resource Modules", "Pagination & Streaming").
 - starterTemplates MUST provide clean multi-line 4-space indented starter code for BOTH "TypeScript" (primary, using `export interface` and `export class <DomainClient>` with `constructor(config)` and `// TODO:` stubs + compiling default returns) and "JavaScript" (`export class <DomainClient>`). Do NOT include dummy `class Solution { solve() }` code!
 - testCases MUST contain 3 runnable JSON contract test cases compatible with our mock-fetch SdkEngineeringJudge:

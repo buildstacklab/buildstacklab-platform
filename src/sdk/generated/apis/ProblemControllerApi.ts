@@ -777,10 +777,10 @@ export class ProblemControllerApi extends runtime.BaseAPI implements ProblemCont
     async getDraft(requestParameters: GetDraftRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CodeDraftDto | null | undefined > {
         const response = await this.getDraftRaw(requestParameters, initOverrides);
         switch (response.raw.status) {
-            case 200:
-                return await response.value();
             case 204:
                 return null;
+            case 200:
+                return await response.value();
             default:
                 return await response.value();
         }

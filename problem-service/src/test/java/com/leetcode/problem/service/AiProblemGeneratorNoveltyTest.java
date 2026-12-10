@@ -107,4 +107,26 @@ class AiProblemGeneratorNoveltyTest {
         assertNotEquals(batch1.get(0).getTitle(), batch2.get(0).getTitle());
         assertNotEquals(batch1.get(1).getTitle(), batch2.get(1).getTitle());
     }
+
+    @Test
+    void superHardPromptAndFallbackAllocateSuperHardDifficulty() {
+        String prompt = service.buildPromptForTrack(
+                TrackType.ALGORITHMS,
+                "Advanced Trees & Flows",
+                "Heavy-light decomposition, convex hull trick, min-cost max-flow.",
+                4000,
+                0, 0, 0, 1,
+                List.of(),
+                "Convex hull optimization"
+        );
+        assertTrue(prompt.contains("EXACTLY 1"));
+        assertTrue(prompt.contains("\"difficulty\": \"SUPER_HARD\""));
+
+        List<Problem> superHardFallback = catalog.generateProblems(
+                TrackType.ALGORITHMS, "c1", "d1", "Trees & DP",
+                "divide and conquer", 0, 0, 1, 1, new HashSet<>());
+        assertEquals(2, superHardFallback.size());
+        assertEquals(1L, superHardFallback.stream().filter(p -> p.getDifficulty() == Difficulty.HARD).count());
+        assertEquals(1L, superHardFallback.stream().filter(p -> p.getDifficulty() == Difficulty.SUPER_HARD).count());
+    }
 }

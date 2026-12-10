@@ -15,7 +15,8 @@ Requirements:
 - Respond ONLY with valid, parseable JSON. Do not include introductory or concluding conversational text.
 - Write problem descriptions in clear, intuitive database kernel engineering style explaining the storage invariants and ACID rules.
 - DO NOT use raw LaTeX dollar signs ($ or $$). Instead, use clean formatting (`capacity`, `O(log N)`, `O(1)`).
-- Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", or "HARD").
+- Each problem's "difficulty" MUST strictly match the requested tier ("EASY", "MEDIUM", "HARD", or "SUPER_HARD").
+- For "SUPER_HARD" problems: target deep storage kernel engineering (e.g., full Serializable Snapshot Isolation cycle detection / Wait-Die deadlock upgrades, ARIES fuzzy checkpoint + CLRs recovery, concurrent B+ Tree latch-crabbing splits/merges, or LSM leveled compaction with bloom/tombstone bounds).
 - Specify clear "invariants": [3-4 strict database storage constraints like "Log Sequence Number (LSN) strictly monotonically increasing", "All leaf pages must reside at identical depth", "Zero dirty frames unwritten before commit", "Compaction guarantees sorted non-overlapping runs"].
 - "category": e.g., "Indexing & Storage", "Durability & ACID", "Caching & In-Memory", "Transaction Isolation", "Storage Engines", "Query Engine".
 - starterTemplates: MUST contain well-structured, multi-line STARTER BOILERPLATE (scaffolding/stubs) for all 5 languages: "Java", "Python3", "C++", "TypeScript", and "JavaScript".

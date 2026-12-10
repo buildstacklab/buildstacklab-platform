@@ -218,14 +218,14 @@ paths:
         schema:
           type: string
       responses:
+        "204":
+          description: No draft saved yet
         "200":
           description: Saved code draft found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CodeDraftDto"
-        "204":
-          description: No draft saved yet
     put:
       tags:
       - problem-controller
@@ -357,14 +357,14 @@ paths:
         schema:
           type: string
       responses:
+        "204":
+          description: No document whiteboard saved yet
         "200":
           description: Saved document whiteboard found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemWhiteboardDto"
-        "204":
-          description: No document whiteboard saved yet
     put:
       tags:
       - course-controller
@@ -435,9 +435,6 @@ paths:
               $ref: "#/components/schemas/TeachingVoiceRequest"
         required: true
       responses:
-        "204":
-          description: Voice provider unconfigured or unavailable; client should use
-            browser speech synthesis
         "200":
           description: Synthesized MP3 audio clip (base64) with word-level alignment
             timestamps
@@ -445,6 +442,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeachingVoiceAlignedDto"
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
   /api/teaching-board/lesson:
     post:
       tags:
@@ -831,6 +831,13 @@ paths:
           type: integer
           format: int32
           default: 0
+      - name: superHardCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
       requestBody:
         content:
           multipart/form-data:
@@ -886,6 +893,13 @@ paths:
           format: int32
           default: 1
       - name: hardCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: superHardCount
         in: query
         required: false
         schema:
@@ -974,6 +988,13 @@ paths:
           format: int32
           default: 1
       - name: hardCount
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: superHardCount
         in: query
         required: false
         schema:
@@ -1654,6 +1675,7 @@ components:
           - EASY
           - MEDIUM
           - HARD
+          - SUPER_HARD
         description:
           type: string
         courseId:
@@ -2296,6 +2318,13 @@ components:
           description: Number of additional HARD problems to generate
           format: int32
           example: 0
+        superHardCount:
+          maximum: 5
+          minimum: 0
+          type: integer
+          description: Number of additional SUPER_HARD problems to generate
+          format: int32
+          example: 0
         focusHint:
           type: string
           description: Optional topic or section focus hint to guide new problems
@@ -2827,6 +2856,12 @@ components:
           type: integer
           format: int32
         totalHard:
+          type: integer
+          format: int32
+        superHardSolved:
+          type: integer
+          format: int32
+        totalSuperHard:
           type: integer
           format: int32
         solvedProblemIds:
