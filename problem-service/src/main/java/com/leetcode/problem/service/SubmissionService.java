@@ -182,6 +182,7 @@ public class SubmissionService {
         int easySolved = 0, totalEasy = 0;
         int mediumSolved = 0, totalMedium = 0;
         int hardSolved = 0, totalHard = 0;
+        int superHardSolved = 0, totalSuperHard = 0;
 
         for (Problem p : allProblems) {
             Difficulty diff = p.getDifficulty();
@@ -196,6 +197,9 @@ public class SubmissionService {
             } else if (diff == Difficulty.HARD) {
                 totalHard++;
                 if (isSolved) hardSolved++;
+            } else if (diff == Difficulty.SUPER_HARD) {
+                totalSuperHard++;
+                if (isSolved) superHardSolved++;
             }
         }
 
@@ -209,6 +213,8 @@ public class SubmissionService {
         dto.setTotalMedium(totalMedium);
         dto.setHardSolved(hardSolved);
         dto.setTotalHard(totalHard);
+        dto.setSuperHardSolved(superHardSolved);
+        dto.setTotalSuperHard(totalSuperHard);
         dto.setSolvedProblemIds(solvedIds);
         dto.setAttemptedProblemIds(attemptedIds);
         dto.setTotalSubmissions(userSubmissions.size());

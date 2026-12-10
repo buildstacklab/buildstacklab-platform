@@ -22,7 +22,11 @@ final class FallbackProblemCatalog {
     private static final String CATALOG_DIR = "/fallback-problems/";
     private static final Pattern ENDPOINT_PATTERN = Pattern.compile("(?<![\\w.-])(/(?:api|v[0-9]+)(?:/[a-zA-Z0-9_{}.-]+)+)");
 
-    private record BundleRule(List<String> keywords, String easyKey, String mediumKey, String hardKey) {}
+    private record BundleRule(List<String> keywords, String easyKey, String mediumKey, String hardKey, String superHardKey) {
+        BundleRule(List<String> keywords, String easyKey, String mediumKey, String hardKey) {
+            this(keywords, easyKey, mediumKey, hardKey, null);
+        }
+    }
     private record SdkVariant(Difficulty difficulty, String category, String titleSuffix, boolean includeRetry) {}
 
     private static final List<SdkVariant> SDK_VARIANTS = List.of(
@@ -34,7 +38,9 @@ final class FallbackProblemCatalog {
             new SdkVariant(Difficulty.MEDIUM, "Concurrency Control", "In-Flight Request Deduplicator", true),
             new SdkVariant(Difficulty.HARD, "Pagination & SDK Design", "Typed Paginated SDK Client", true),
             new SdkVariant(Difficulty.HARD, "Streaming & Cursors", "Async Cursor Pagination Stream", true),
-            new SdkVariant(Difficulty.HARD, "Fault Tolerance", "Circuit-Breaking SDK Transport", true)
+            new SdkVariant(Difficulty.HARD, "Fault Tolerance", "Circuit-Breaking SDK Transport", true),
+            new SdkVariant(Difficulty.SUPER_HARD, "Resilience & Rate Limiting", "Token-Bucket + Circuit-Breaker Client", true),
+            new SdkVariant(Difficulty.SUPER_HARD, "Offline Sync & Conflict", "Delta-Sync Idempotent Queue Client", true)
     );
 
     private static final Map<TrackType, String> TRACK_FILES = Map.of(
@@ -82,10 +88,10 @@ final class FallbackProblemCatalog {
     );
 
     private static final Map<TrackType, BundleRule> DEFAULT_BUNDLES = Map.of(
-            TrackType.ALGORITHMS, new BundleRule(List.of(), "algo-easy", "algo-medium", "algo-hard"),
-            TrackType.SYSTEMS, new BundleRule(List.of(), "counter", "queue", "philosophers"),
-            TrackType.DATABASE, new BundleRule(List.of(), "buffer-pool", "wal", "bplus-tree"),
-            TrackType.SYS_DESIGN, new BundleRule(List.of(), "rate-limiter", "url-shortener", "payment-webhook")
+            TrackType.ALGORITHMS, new BundleRule(List.of(), "algo-easy", "algo-medium", "algo-hard", "algo-super-hard"),
+            TrackType.SYSTEMS, new BundleRule(List.of(), "counter", "queue", "philosophers", "lock-free-ring"),
+            TrackType.DATABASE, new BundleRule(List.of(), "buffer-pool", "wal", "bplus-tree", "ssi-lock-manager"),
+            TrackType.SYS_DESIGN, new BundleRule(List.of(), "rate-limiter", "url-shortener", "payment-webhook", "distributed-consensus-kv")
     );
 
     private final ObjectMapper objectMapper;
@@ -102,27 +108,39 @@ final class FallbackProblemCatalog {
     List<Problem> generateProblems(TrackType trackType, String courseId, String documentId, String documentTitle,
                                    String content, int easyCount, int mediumCount, int hardCount) {
         return generateProblems(trackType, courseId, documentId, documentTitle, content,
-                easyCount, mediumCount, hardCount, Set.of());
+                easyCount, mediumCount, hardCount, 0, Set.of());
     }
 
     List<Problem> generateProblems(TrackType trackType, String courseId, String documentId, String documentTitle,
                                    String content, int easyCount, int mediumCount, int hardCount,
                                    Set<String> excludedTitleKeys) {
+        return generateProblems(trackType, courseId, documentId, documentTitle, content,
+                easyCount, mediumCount, hardCount, 0, excludedTitleKeys);
+    }
+
+    List<Problem> generateProblems(TrackType trackType, String courseId, String documentId, String documentTitle,
+                                   String content, int easyCount, int mediumCount, int hardCount,
+                                   int superHardCount, Set<String> excludedTitleKeys) {
         TrackType resolvedTrack = trackType != null ? trackType : TrackType.ALGORITHMS;
         Set<String> usedKeys = new HashSet<>(excludedTitleKeys != null ? excludedTitleKeys : Set.of());
         if (resolvedTrack == TrackType.SDK) {
             return generateSdkProblems(courseId, documentId, documentTitle, content,
-                    easyCount, mediumCount, hardCount, usedKeys);
+                    easyCount, mediumCount, hardCount, superHardCount, usedKeys);
         }
 
         String textLower = ((documentTitle != null ? documentTitle : "") + " " + (content != null ? content : ""))
                 .toLowerCase(Locale.ROOT);
         BundleRule bundle = resolveBundle(resolvedTrack, textLower);
+        String superHardKey = bundle.superHardKey() != null
+                ? bundle.superHardKey()
+                : DEFAULT_BUNDLES.getOrDefault(resolvedTrack, DEFAULT_BUNDLES.get(TrackType.ALGORITHMS)).superHardKey();
 
-        List<Problem> created = new ArrayList<>(easyCount + mediumCount + hardCount);
+        int capacity = Math.max(0, easyCount) + Math.max(0, mediumCount) + Math.max(0, hardCount) + Math.max(0, superHardCount);
+        List<Problem> created = new ArrayList<>(capacity);
         addDistinctPresets(created, resolvedTrack, Difficulty.EASY, bundle.easyKey(), easyCount, courseId, documentId, usedKeys);
         addDistinctPresets(created, resolvedTrack, Difficulty.MEDIUM, bundle.mediumKey(), mediumCount, courseId, documentId, usedKeys);
         addDistinctPresets(created, resolvedTrack, Difficulty.HARD, bundle.hardKey(), hardCount, courseId, documentId, usedKeys);
+        addDistinctPresets(created, resolvedTrack, Difficulty.SUPER_HARD, superHardKey, superHardCount, courseId, documentId, usedKeys);
         return created;
     }
 
@@ -188,19 +206,27 @@ final class FallbackProblemCatalog {
     List<Problem> generateSdkProblems(String courseId, String documentId, String documentTitle, String content,
                                       int easyCount, int mediumCount, int hardCount) {
         return generateSdkProblems(courseId, documentId, documentTitle, content,
-                easyCount, mediumCount, hardCount, new HashSet<>());
+                easyCount, mediumCount, hardCount, 0, new HashSet<>());
     }
 
     List<Problem> generateSdkProblems(String courseId, String documentId, String documentTitle, String content,
                                       int easyCount, int mediumCount, int hardCount, Set<String> usedKeys) {
+        return generateSdkProblems(courseId, documentId, documentTitle, content,
+                easyCount, mediumCount, hardCount, 0, usedKeys);
+    }
+
+    List<Problem> generateSdkProblems(String courseId, String documentId, String documentTitle, String content,
+                                      int easyCount, int mediumCount, int hardCount, int superHardCount, Set<String> usedKeys) {
         String endpointHint = extractFirstEndpointHint(content);
         String clientCls = sanitizeClassName(documentTitle);
         if (!clientCls.endsWith("Client")) clientCls = clientCls + "Client";
 
-        List<Problem> out = new ArrayList<>(easyCount + mediumCount + hardCount);
+        int capacity = Math.max(0, easyCount) + Math.max(0, mediumCount) + Math.max(0, hardCount) + Math.max(0, superHardCount);
+        List<Problem> out = new ArrayList<>(capacity);
         addDistinctSdkVariants(out, Difficulty.EASY, easyCount, courseId, documentId, documentTitle, clientCls, endpointHint, usedKeys);
         addDistinctSdkVariants(out, Difficulty.MEDIUM, mediumCount, courseId, documentId, documentTitle, clientCls, endpointHint, usedKeys);
         addDistinctSdkVariants(out, Difficulty.HARD, hardCount, courseId, documentId, documentTitle, clientCls, endpointHint, usedKeys);
+        addDistinctSdkVariants(out, Difficulty.SUPER_HARD, superHardCount, courseId, documentId, documentTitle, clientCls, endpointHint, usedKeys);
         return out;
     }
 

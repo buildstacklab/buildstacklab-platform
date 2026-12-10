@@ -2,6 +2,8 @@ package com.leetcode.problem.config;
 
 import com.leetcode.problem.model.Course;
 import com.leetcode.problem.model.CourseDocument;
+import com.leetcode.problem.model.Difficulty;
+import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.model.ProblemIllustration;
 import com.leetcode.problem.model.TrackType;
 import com.leetcode.problem.repository.CourseDocumentRepository;
@@ -57,8 +59,9 @@ class FlywaySchemaGovernanceTest {
     void flywayBaselineSchemaMatchesEntitiesAndPersistsBinaryPayloads() {
         flyway.validate();
         MigrationInfo[] applied = flyway.info().applied();
-        assertEquals(1, applied.length, "Expected V1 baseline migration to be applied");
+        assertEquals(2, applied.length, "Expected V1 and V2 migrations to be applied");
         assertEquals("1", applied[0].getVersion().toString());
+        assertEquals("2", applied[1].getVersion().toString());
 
         assertEquals(6, problemRepository.findByTrack(TrackType.SDK).size(),
                 "SdkCurriculumSeeder should seed all 6 TypeScript SDK labs against Flyway schema");
@@ -68,6 +71,7 @@ class FlywaySchemaGovernanceTest {
         String docId = "doc_gov_" + suffix;
         String nullDocId = "doc_gov_null_" + suffix;
         String illId = "ill_gov_" + suffix;
+        String probId = "prob_gov_" + suffix;
 
         byte[] binaryPayload = new byte[512];
         for (int i = 0; i < binaryPayload.length; i++) {
@@ -77,6 +81,10 @@ class FlywaySchemaGovernanceTest {
         try {
             transactionTemplate.executeWithoutResult(status -> {
                 courseRepository.save(new Course(courseId, "Governance Course", "BuildStackLab", "Flyway check"));
+
+                Problem superHardProb = new Problem(probId, "Super Hard Governance Check", "sh-gov-" + suffix, Difficulty.SUPER_HARD, "Desc");
+                superHardProb.setCourseId(courseId);
+                problemRepository.save(superHardProb);
 
                 CourseDocument doc = new CourseDocument(docId, courseId, "Binary Spec", "spec.pdf", (long) binaryPayload.length);
                 doc.setContentType("application/pdf");
@@ -104,8 +112,13 @@ class FlywaySchemaGovernanceTest {
                 ProblemIllustration reloadedIll = illustrationRepository.findById(illId).orElseThrow();
                 assertArrayEquals(binaryPayload, reloadedIll.getFileData(),
                         "ProblemIllustration binary fileData must survive storage without OID/LOB corruption");
+
+                Problem reloadedProb = problemRepository.findById(probId).orElseThrow();
+                assertEquals(Difficulty.SUPER_HARD, reloadedProb.getDifficulty(),
+                        "SUPER_HARD difficulty must persist and reload cleanly via Flyway V2 schema");
             });
         } finally {
+            problemRepository.deleteById(probId);
             illustrationRepository.deleteById(illId);
             courseDocumentRepository.deleteById(docId);
             courseDocumentRepository.deleteById(nullDocId);
