@@ -23,7 +23,7 @@ export interface DatabaseChallenge {
   id: string;
   title: string;
   slug?: string;
-  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'SUPER_HARD';
   category:
     | 'Indexing & Storage'
     | 'Durability & ACID'

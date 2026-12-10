@@ -193,6 +193,7 @@ export async function runSdkClientTests(): Promise<void> {
       easyCount: 1,
       mediumCount: 0,
       hardCount: 1,
+      superHardCount: 1,
       focusHint: '  B+ tree splits  ',
     });
     assert.equal(calls[0].url, 'http://localhost:8080/api/courses/c1/documents/d1/problems');
@@ -202,6 +203,7 @@ export async function runSdkClientTests(): Promise<void> {
       easyCount: 1,
       mediumCount: 0,
       hardCount: 1,
+      superHardCount: 1,
       focusHint: 'B+ tree splits',
     });
     assert.equal(updatedDoc.uploadedAt, '2026-12-09T12:00:00.000Z');

@@ -49,6 +49,8 @@ interface LeetCodeLayoutModalsProps {
   setAlgoMediumCount: (n: number) => void;
   algoHardCount: number;
   setAlgoHardCount: (n: number) => void;
+  algoSuperHardCount: number;
+  setAlgoSuperHardCount: (n: number) => void;
   isAlgoIngesting: boolean;
   algoIngestStatusText: string;
   algoFileInputRef: React.RefObject<HTMLInputElement | null>;
@@ -105,6 +107,8 @@ export const LeetCodeLayoutModals: React.FC<LeetCodeLayoutModalsProps> = ({
   setAlgoMediumCount,
   algoHardCount,
   setAlgoHardCount,
+  algoSuperHardCount,
+  setAlgoSuperHardCount,
   isAlgoIngesting,
   algoIngestStatusText,
   algoFileInputRef,
@@ -180,6 +184,8 @@ export const LeetCodeLayoutModals: React.FC<LeetCodeLayoutModalsProps> = ({
         setMediumCount={setAlgoMediumCount}
         hardCount={algoHardCount}
         setHardCount={setAlgoHardCount}
+        superHardCount={algoSuperHardCount}
+        setSuperHardCount={setAlgoSuperHardCount}
         isIngesting={isAlgoIngesting}
         ingestStatusText={algoIngestStatusText}
         fileInputRef={algoFileInputRef}

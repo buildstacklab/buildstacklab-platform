@@ -1,4 +1,4 @@
-export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD';
+export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'SUPER_HARD';
 
 export interface ProblemDto {
   id: string;
@@ -370,6 +370,7 @@ export interface ProblemGenerationOptions {
   easyCount?: number;
   mediumCount?: number;
   hardCount?: number;
+  superHardCount?: number;
   track?: string;
 }
 
@@ -409,6 +410,8 @@ export interface UserStatsDto {
   totalMedium: number;
   hardSolved: number;
   totalHard: number;
+  superHardSolved?: number;
+  totalSuperHard?: number;
   solvedProblemIds: string[];
   attemptedProblemIds: string[];
   totalSubmissions: number;

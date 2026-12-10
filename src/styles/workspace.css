@@ -102,7 +102,7 @@
 
 /* Difficulty Mix Selector */
 .bsl-mix-compact {
-  display: inline-flex; align-items: center; gap: 8px; background: #fff;
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; background: #fff;
   border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px 8px;
 }
 .bsl-mix-pill {

@@ -24,7 +24,7 @@ export interface HarnessLabChallenge {
   id: string;
   title: string;
   slug?: string;
-  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'SUPER_HARD';
   category: string;
   description: string;
   invariants: string[];

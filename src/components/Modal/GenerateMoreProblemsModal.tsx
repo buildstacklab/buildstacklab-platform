@@ -22,9 +22,10 @@ const GenerateMoreFormBody: React.FC<{
   const [easyCount, setEasyCount] = useState<number>(1);
   const [mediumCount, setMediumCount] = useState<number>(1);
   const [hardCount, setHardCount] = useState<number>(0);
+  const [superHardCount, setSuperHardCount] = useState<number>(0);
   const [focusHint, setFocusHint] = useState<string>('');
 
-  const totalToAdd = easyCount + mediumCount + hardCount;
+  const totalToAdd = easyCount + mediumCount + hardCount + superHardCount;
   const existingTitles = (document.problems || []).map((p) => p.title).filter(Boolean);
   const existingCount = Math.max(existingTitles.length, document.problemIds?.length || 0);
 
@@ -38,6 +39,7 @@ const GenerateMoreFormBody: React.FC<{
           easyCount,
           mediumCount,
           hardCount,
+          superHardCount,
           focusHint,
         });
       }}
@@ -101,6 +103,8 @@ const GenerateMoreFormBody: React.FC<{
           setMediumCount={setMediumCount}
           hardCount={hardCount}
           setHardCount={setHardCount}
+          superHardCount={superHardCount}
+          setSuperHardCount={setSuperHardCount}
           maxPerDifficulty={5}
           minTotal={1}
         />

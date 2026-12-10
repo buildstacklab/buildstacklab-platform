@@ -205,6 +205,7 @@ export const api = {
         easyCount: options?.easyCount,
         mediumCount: options?.mediumCount,
         hardCount: options?.hardCount,
+        superHardCount: options?.superHardCount,
       })
     ),
 
@@ -227,6 +228,7 @@ export const api = {
         easyCount: options.easyCount ?? 0,
         mediumCount: options.mediumCount ?? 0,
         hardCount: options.hardCount ?? 0,
+        superHardCount: options.superHardCount ?? 0,
       })
     );
   },
@@ -245,6 +247,7 @@ export const api = {
           easyCount: options.easyCount ?? 0,
           mediumCount: options.mediumCount ?? 0,
           hardCount: options.hardCount ?? 0,
+          superHardCount: options.superHardCount ?? 0,
           focusHint: options.focusHint?.trim() ? options.focusHint.trim() : undefined,
         },
       })
