@@ -85,7 +85,7 @@ export const TopicChooserView: React.FC<TopicChooserViewProps> = ({
           Detected Topics in this Document ({topics.length})
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '10px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: '10px' }}>
           {topics.map((topic, tIdx) => (
             <div key={tIdx} onClick={() => onSelectTopic(topic.title, topic.snippet)} className="me-topic-card">
               <div>

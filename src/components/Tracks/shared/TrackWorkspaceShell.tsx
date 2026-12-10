@@ -257,6 +257,7 @@ export const TrackWorkspaceShell: React.FC<TrackWorkspaceShellProps> = ({
       <MindsEyeModal
         isOpen={true}
         onClose={mindsEye.onClose}
+        problemId={mindsEye.launch.problem.id}
         selectedContent={mindsEye.launch.problem.title}
         contextText={mindsEye.payload.contextText}
         documentTitle={mindsEye.launch.problem.title}

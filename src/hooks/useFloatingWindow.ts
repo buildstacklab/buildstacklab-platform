@@ -168,12 +168,30 @@ export function useFloatingWindow({
     [initialPosition]
   );
 
+  const expandTo = useCallback(
+    (targetW: number, targetH?: number) => {
+      if (isMaximized || typeof window === 'undefined') return;
+      const maxW = Math.max(minWidth, window.innerWidth - 24);
+      const maxH = Math.max(minHeight, window.innerHeight - 24);
+      const nextW = Math.min(maxW, Math.max(size.width, targetW));
+      const nextH = targetH ? Math.min(maxH, Math.max(size.height, targetH)) : size.height;
+      if (nextW === size.width && nextH === size.height) return;
+      setSize({ width: nextW, height: nextH });
+      setPosition((p) => ({
+        x: Math.max(12, Math.min(p.x, window.innerWidth - nextW - 12)),
+        y: Math.max(12, Math.min(p.y, window.innerHeight - nextH - 12)),
+      }));
+    },
+    [isMaximized, minWidth, minHeight, size.width, size.height]
+  );
+
   return {
     floating,
     setFloating,
     position,
     setPosition,
     resetPosition,
+    expandTo,
     size,
     isMaximized,
     isDragging,
