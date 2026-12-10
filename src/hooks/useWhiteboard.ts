@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo, useId } from 'react';
 import type { WhiteboardDto } from '../services/api';
 import { safeStorageSet } from '../utils/safeStorage';
 import {
@@ -54,6 +54,7 @@ export function useWhiteboard({
   showTopIndicator = false,
   layoutKey = '',
 }: UseWhiteboardOptions) {
+  const instanceId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const baseCanvasRef = useRef<HTMLCanvasElement>(null);
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -301,6 +302,20 @@ export function useWhiteboard({
     };
   }, [entityKey, storageKey, canSaveRemote, initialLocal, redrawBaseCanvas, autoFrameStrokes, flushPendingSave]);
 
+  useEffect(() => {
+    const handleSiblingSync = (e: Event) => {
+      const detail = (e as CustomEvent<{ storageKey?: string; sourceId?: string; json?: string }>).detail;
+      if (!detail || detail.storageKey !== storageKey || detail.sourceId === instanceId || !detail.json) return;
+      const parsed = parseWhiteboardPayload(detail.json);
+      strokesRef.current = parsed.strokes;
+      setStrokes(parsed.strokes);
+      if (typeof parsed.isNightMode === 'boolean') onSyncNightRef.current?.(parsed.isNightMode);
+      redrawBaseCanvas(parsed.strokes);
+    };
+    window.addEventListener('bsl-whiteboard-sync', handleSiblingSync);
+    return () => window.removeEventListener('bsl-whiteboard-sync', handleSiblingSync);
+  }, [storageKey, instanceId, redrawBaseCanvas]);
+
   const persistStrokes = useCallback(
     (nextStrokes: Stroke[], nightOverride?: boolean) => {
       const payload: WhiteboardStoragePayload = {
@@ -311,6 +326,11 @@ export function useWhiteboard({
       };
       const json = JSON.stringify(payload);
       safeStorageSet(storageKey, json, { maxChars: 180_000 });
+      window.dispatchEvent(
+        new CustomEvent('bsl-whiteboard-sync', {
+          detail: { storageKey, sourceId: instanceId, json },
+        })
+      );
 
       if (!canSaveRemote || !onSaveRef.current) return;
       setSaveStatus('saving');
@@ -327,7 +347,7 @@ export function useWhiteboard({
         }
       }, debounceMs);
     },
-    [storageKey, canSaveRemote, debounceMs]
+    [storageKey, instanceId, canSaveRemote, debounceMs]
   );
 
   const updateCursorReticle = (screenX: number, screenY: number) => {

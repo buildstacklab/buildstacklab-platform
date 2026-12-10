@@ -498,6 +498,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
 
           {mindsEyeTarget && (
             <MindsEyeModal
+              documentId={doc.id}
               selectedContent={mindsEyeTarget.content}
               contextText={mindsEyeTarget.context}
               documentTitle={doc.title}

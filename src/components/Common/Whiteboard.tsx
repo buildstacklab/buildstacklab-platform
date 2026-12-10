@@ -55,6 +55,7 @@ interface WhiteboardProps {
   topBanner?: React.ReactNode;
   isFloating?: boolean;
   onToggleFloating?: () => void;
+  allowPopOut?: boolean;
   hidePlaceholder?: boolean;
   placeholderDescription?: string;
 }
@@ -79,6 +80,7 @@ const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
   topBanner,
   isFloating,
   onToggleFloating,
+  allowPopOut = true,
   hidePlaceholder = false,
   placeholderDescription = 'The scratchpad is floating freely on your screen so you can sketch notes alongside your workspace.',
 }) => {
@@ -301,15 +303,17 @@ const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
 
           {toolbarRightSlot}
 
-          <button
-            type="button"
-            onClick={() => fw.setFloating(!fw.floating)}
-            title={fw.floating ? 'Dock whiteboard into panel' : 'Pop out whiteboard into floating window'}
-            className={`wb-popout-btn${fw.floating ? ' is-floating' : ''}`}
-          >
-            {fw.floating ? <Minimize2 size={12} /> : <ExternalLink size={12} />}
-            <span>{fw.floating ? 'Dock' : 'Pop out'}</span>
-          </button>
+          {allowPopOut && (
+            <button
+              type="button"
+              onClick={() => fw.setFloating(!fw.floating)}
+              title={fw.floating ? 'Dock whiteboard into panel' : 'Pop out whiteboard into floating window'}
+              className={`wb-popout-btn${fw.floating ? ' is-floating' : ''}`}
+            >
+              {fw.floating ? <Minimize2 size={12} /> : <ExternalLink size={12} />}
+              <span>{fw.floating ? 'Dock' : 'Pop out'}</span>
+            </button>
+          )}
 
           <div
             title={

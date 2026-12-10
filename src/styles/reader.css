@@ -201,8 +201,8 @@
 }
 .me-header {
   padding: 12px 18px; border-bottom: 1px solid #E3E1DE; display: flex;
-  align-items: center; justify-content: space-between; background: #F7F6F5;
-  user-select: none; flex-shrink: 0;
+  align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  background: #F7F6F5; user-select: none; flex-shrink: 0;
 }
 .me-hdr-pill {
   display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 5px;

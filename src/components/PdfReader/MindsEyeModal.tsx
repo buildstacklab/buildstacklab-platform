@@ -14,11 +14,14 @@ import {
   Maximize2,
   Minimize2,
   Move,
+  PenTool,
 } from 'lucide-react';
 import api, { SpatialMentalModelDto, SpatialMentalModelRequest } from '../../services/api';
 import { useFloatingWindow } from '../../hooks/useFloatingWindow';
 import { useClipboardFeedback } from '../../hooks/useClipboardFeedback';
 import { SegmentedTabs } from '../Common/SegmentedTabs';
+import { ResizableSplitPane } from '../Common/ResizableSplitPane';
+import Whiteboard from '../Common/Whiteboard';
 import {
   EMPTY_REGENERATE_GUIDANCE,
   extractTopicsFromDocument,
@@ -40,6 +43,9 @@ interface MindsEyeModalProps {
   contextText?: string;
   documentTitle?: string;
   documentText?: string;
+  problemId?: string;
+  documentId?: string;
+  defaultWhiteboardOpen?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onOpenCodeEditor?: (codeSnippet?: string) => void;
@@ -50,6 +56,9 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   contextText = '',
   documentTitle,
   documentText = '',
+  problemId,
+  documentId,
+  defaultWhiteboardOpen = false,
   isOpen,
   onClose,
   onOpenCodeEditor,
@@ -68,6 +77,15 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [hasAnsweredProbe, setHasAnsweredProbe] = useState(false);
+  const [showWhiteboard, setShowWhiteboard] = useState(defaultWhiteboardOpen);
+  const nightStorageKey = documentId ? 'pdf_whiteboard_night_mode' : 'mindseye_whiteboard_night_mode';
+  const [isWbNightMode, setIsWbNightMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(nightStorageKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const requestSeqRef = useRef(0);
   const fw = useFloatingWindow({ centered: true, minWidth: 480, minHeight: 380 });
@@ -237,21 +255,200 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
     setActiveStageIdx(idx);
   }, []);
 
+  const handleToggleWhiteboard = useCallback(() => {
+    const next = !showWhiteboard;
+    setShowWhiteboard(next);
+    if (next) fw.expandTo(1180, 740);
+  }, [showWhiteboard, fw]);
+
+  const handleToggleWbNightMode = useCallback(() => {
+    setIsWbNightMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(nightStorageKey, String(next));
+      } catch {}
+      return next;
+    });
+  }, [nightStorageKey]);
+
+  const handleSyncWbNightMode = useCallback(
+    (night: boolean) => {
+      setIsWbNightMode(night);
+      try {
+        localStorage.setItem(nightStorageKey, String(night));
+      } catch {}
+    },
+    [nightStorageKey]
+  );
+
+  const handleLoadWbRemote = useCallback(() => {
+    if (problemId) return api.getProblemWhiteboard(problemId);
+    if (documentId) return api.getDocumentWhiteboard(documentId);
+    return Promise.resolve(null);
+  }, [problemId, documentId]);
+
+  const handleSaveWbRemote = useCallback(
+    (json: string) => {
+      if (problemId) return api.saveProblemWhiteboard(problemId, json);
+      if (documentId) return api.saveDocumentWhiteboard(documentId, json);
+      return Promise.resolve(null);
+    },
+    [problemId, documentId]
+  );
+
   if (!isOpen) return null;
 
   const copiedStory = feedback.activeKey === 'story';
   const copiedCode = feedback.activeKey === 'code';
   const copiedActIndex = typeof feedback.activeKey === 'number' ? feedback.activeKey : null;
+  const wbLabelSource = documentTitle || activeContent || 'mindseye';
+  const wbEntityKey = problemId
+    ? problemId
+    : documentId
+    ? `pdf:${documentId}`
+    : `mindseye:${wbLabelSource.slice(0, 64)}`;
+  const wbStorageKey = problemId
+    ? `learning_whiteboard_${problemId}`
+    : documentId
+    ? `pdf_whiteboard_${documentId}`
+    : `mindseye_whiteboard_${wbLabelSource.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)}`;
+  const wbFileSlug = wbLabelSource.replace(/[^a-zA-Z0-9_-]/g, '_') || 'mindseye';
+
+  const simulationPane = isSelectingTopic ? (
+    <TopicChooserView
+      topics={filteredTopics}
+      searchQuery={topicSearchQuery}
+      selectedContent={selectedContent}
+      contextText={contextText}
+      documentText={documentText}
+      onSearchChange={setTopicSearchQuery}
+      onSelectTopic={(topicTitle, topicCtx) => {
+        setRegenGuidance(EMPTY_REGENERATE_GUIDANCE);
+        loadModelForTopic(topicTitle, topicCtx);
+      }}
+    />
+  ) : (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <SegmentedTabs
+        className="seg-tabs seg-tabs--stepper"
+        activeId={currentStep}
+        onChange={(step) => !loading && setCurrentStep(step)}
+        items={[
+          { id: '1', label: '1. Mental Story', icon: <BookOpen size={13} />, disabled: loading },
+          { id: '2', label: '2. Reality Probe', icon: <ShieldCheck size={13} />, disabled: loading },
+          { id: '3', label: '3. Code Bridge', icon: <Code size={13} />, disabled: loading },
+        ]}
+      />
+
+      <div style={{ backgroundColor: '#F7F6F5', borderBottom: '1px solid #E3E1DE', padding: '8px 20px', fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', userSelect: 'none' }} onClick={() => setShowContextScope((p) => !p)}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#191919', minWidth: 0 }}>
+            <BookOpen size={13} color="#6B6966" />
+            <span style={{ fontWeight: 600 }}>Active Topic:</span>
+            <span style={{ color: '#000000', fontWeight: 600, maxWidth: '420px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              "{activeContent}"
+            </span>
+          </div>
+          <button type="button" style={{ background: 'none', border: 'none', color: '#6B6966', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '2px', fontSize: '11px', fontWeight: 600, flexShrink: 0 }}>
+            <span>{showContextScope ? 'Hide Full Context' : 'Expanded Context (+2,500 chars)'}</span>
+            {showContextScope ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+        </div>
+
+        {showContextScope && (
+          <div style={{ marginTop: '6px', padding: '10px 12px', backgroundColor: '#FFFFFF', border: '1px solid #E3E1DE', borderRadius: '6px', fontSize: '11px', color: '#4B4845', maxHeight: '120px', overflowY: 'auto', lineHeight: 1.5, fontFamily: '"JetBrains Mono", monospace' }}>
+            <div style={{ fontWeight: 700, color: '#191919', marginBottom: '4px' }}>Textbook Context Fed to AI Simulation Engine:</div>
+            {activeContext || activeContent}
+          </div>
+        )}
+      </div>
+
+      {showRegeneratePanel && (
+        <RegenerateGuidancePanel
+          values={regenGuidance}
+          loading={loading}
+          onChange={setRegenGuidance}
+          onSubmit={() => loadModelForTopic(activeContent, activeContext, true, regenGuidance)}
+          onReset={() => setRegenGuidance(EMPTY_REGENERATE_GUIDANCE)}
+          onClose={() => setShowRegeneratePanel(false)}
+        />
+      )}
+
+      <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
+        {loading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '60px 20px', gap: '14px' }}>
+            <div style={{ width: '36px', height: '36px', borderRadius: '50%', border: '3px solid #E3E1DE', borderTopColor: '#191919', animation: 'spin 1s linear infinite' }} />
+            <p style={{ fontSize: '14px', fontWeight: 600, color: '#191919', margin: 0 }}>
+              {hasCustomGuidance(regenGuidance)
+                ? 'Regenerating Spatial Model with Your Guidance...'
+                : 'Synthesizing Spatial Problem Model with Groq...'}
+            </p>
+            <p style={{ fontSize: '12px', color: '#6B6966', margin: 0, textAlign: 'center', maxWidth: '440px' }}>
+              Reconstructing physical coordinates, invariant rules, and visual mental simulation for "{activeContent.slice(0, 40)}".
+            </p>
+          </div>
+        ) : model ? (
+          <>
+            {currentStep === '1' && (
+              <ScenePlayerStep
+                model={model}
+                stages={stages}
+                activeStageIdx={activeStageIdx}
+                showAllScenes={showAllScenes}
+                isAutoPlaying={isAutoPlaying}
+                copiedStory={copiedStory}
+                copiedActIndex={copiedActIndex}
+                onToggleAllScenes={() => setShowAllScenes((p) => !p)}
+                onSelectStage={handleSelectStage}
+                onToggleAutoPlay={() => {
+                  if (!isAutoPlaying && activeStageIdx >= stages.length - 1) setActiveStageIdx(0);
+                  setIsAutoPlaying((p) => !p);
+                }}
+                onCopyStory={handleCopyStory}
+                onCopyAct={handleCopyAct}
+                onGoToProbe={() => setCurrentStep('2')}
+              />
+            )}
+
+            {currentStep === '2' && (
+              <RealityProbeStep
+                probe={model.realityProbe}
+                selectedOption={selectedOption}
+                hasAnswered={hasAnsweredProbe}
+                onSelectOption={(idx) => {
+                  setSelectedOption(idx);
+                  setHasAnsweredProbe(true);
+                }}
+                onNextStep={() => setCurrentStep('3')}
+              />
+            )}
+
+            {currentStep === '3' && (
+              <CodeBridgeStep
+                codeBridge={model.codeBridge}
+                copiedCode={copiedCode}
+                onCopyCode={() => model.codeBridge?.starterSnippet && feedback.copy(model.codeBridge.starterSnippet, 'code')}
+                onClose={onClose}
+                onOpenCodeEditor={onOpenCodeEditor}
+              />
+            )}
+          </>
+        ) : (
+          <div style={{ textAlign: 'center', padding: '40px 20px', color: '#6B6966' }}>No mental model data available.</div>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div className="me-overlay">
       <div
         className="me-window"
         style={{
-          left: `${fw.isMaximized ? 10 : fw.position.x}px`,
-          top: `${fw.isMaximized ? 10 : fw.position.y}px`,
-          width: fw.isMaximized ? 'calc(100vw - 20px)' : `${fw.size.width}px`,
-          height: fw.isMaximized ? 'calc(100vh - 20px)' : `${fw.size.height}px`,
+          left: `${fw.isMaximized ? 0 : fw.position.x}px`,
+          top: `${fw.isMaximized ? 0 : fw.position.y}px`,
+          width: fw.isMaximized ? '100vw' : `${fw.size.width}px`,
+          height: fw.isMaximized ? '100vh' : `${fw.size.height}px`,
           borderRadius: fw.isMaximized ? '0px' : '10px',
           userSelect: fw.isDragging || fw.isResizing ? 'none' : 'auto',
         }}
@@ -332,7 +529,17 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
               </button>
             )}
 
-            <button type="button" onClick={fw.handleToggleMaximize} style={{ background: 'none', border: 'none', color: '#6B6966', cursor: 'pointer', padding: '4px', borderRadius: '4px', display: 'flex' }} title={fw.isMaximized ? 'Restore window size' : 'Maximize window'}>
+            <button
+              type="button"
+              onClick={handleToggleWhiteboard}
+              className={`me-hdr-pill${showWhiteboard ? ' is-active' : ''}`}
+              title={showWhiteboard ? 'Close split-view whiteboard notes' : 'Open split-view whiteboard notes alongside simulation'}
+            >
+              <PenTool size={12} color={showWhiteboard ? '#0369A1' : '#6B6966'} />
+              <span>Whiteboard</span>
+            </button>
+
+            <button type="button" onClick={fw.handleToggleMaximize} style={{ background: 'none', border: 'none', color: '#6B6966', cursor: 'pointer', padding: '4px', borderRadius: '4px', display: 'flex' }} title={fw.isMaximized ? 'Restore window size' : 'Fullscreen'}>
               {fw.isMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
 
@@ -342,131 +549,48 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
           </div>
         </div>
 
-        {isSelectingTopic ? (
-          <TopicChooserView
-            topics={filteredTopics}
-            searchQuery={topicSearchQuery}
-            selectedContent={selectedContent}
-            contextText={contextText}
-            documentText={documentText}
-            onSearchChange={setTopicSearchQuery}
-            onSelectTopic={(topicTitle, topicCtx) => {
-              setRegenGuidance(EMPTY_REGENERATE_GUIDANCE);
-              loadModelForTopic(topicTitle, topicCtx);
-            }}
-          />
-        ) : (
-          <>
-            <SegmentedTabs
-              className="seg-tabs seg-tabs--stepper"
-              activeId={currentStep}
-              onChange={(step) => !loading && setCurrentStep(step)}
-              items={[
-                { id: '1', label: '1. Mental Story', icon: <BookOpen size={13} />, disabled: loading },
-                { id: '2', label: '2. Reality Probe', icon: <ShieldCheck size={13} />, disabled: loading },
-                { id: '3', label: '3. Code Bridge', icon: <Code size={13} />, disabled: loading },
-              ]}
-            />
-
-            <div style={{ backgroundColor: '#F7F6F5', borderBottom: '1px solid #E3E1DE', padding: '8px 20px', fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', userSelect: 'none' }} onClick={() => setShowContextScope((p) => !p)}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#191919' }}>
-                  <BookOpen size={13} color="#6B6966" />
-                  <span style={{ fontWeight: 600 }}>Active Topic:</span>
-                  <span style={{ color: '#000000', fontWeight: 600, maxWidth: '420px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    "{activeContent}"
-                  </span>
-                </div>
-                <button type="button" style={{ background: 'none', border: 'none', color: '#6B6966', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '2px', fontSize: '11px', fontWeight: 600 }}>
-                  <span>{showContextScope ? 'Hide Full Context' : 'Expanded Context (+2,500 chars)'}</span>
-                  {showContextScope ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                </button>
-              </div>
-
-              {showContextScope && (
-                <div style={{ marginTop: '6px', padding: '10px 12px', backgroundColor: '#FFFFFF', border: '1px solid #E3E1DE', borderRadius: '6px', fontSize: '11px', color: '#4B4845', maxHeight: '120px', overflowY: 'auto', lineHeight: 1.5, fontFamily: '"JetBrains Mono", monospace' }}>
-                  <div style={{ fontWeight: 700, color: '#191919', marginBottom: '4px' }}>Textbook Context Fed to AI Simulation Engine:</div>
-                  {activeContext || activeContent}
-                </div>
-              )}
-            </div>
-
-            {showRegeneratePanel && (
-              <RegenerateGuidancePanel
-                values={regenGuidance}
-                loading={loading}
-                onChange={setRegenGuidance}
-                onSubmit={() => loadModelForTopic(activeContent, activeContext, true, regenGuidance)}
-                onReset={() => setRegenGuidance(EMPTY_REGENERATE_GUIDANCE)}
-                onClose={() => setShowRegeneratePanel(false)}
+        <ResizableSplitPane
+          direction="horizontal"
+          defaultRatio={56}
+          minRatio={30}
+          maxRatio={75}
+          storageKey="mindseye_whiteboard_split_ratio"
+          showSecond={showWhiteboard}
+          style={{ flex: 1, minHeight: 0 }}
+          firstPane={simulationPane}
+          secondPane={
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', borderLeft: '1px solid #E3E1DE' }}>
+              <Whiteboard
+                entityKey={wbEntityKey}
+                storageKey={wbStorageKey}
+                floatingTitle={`${wbLabelSource} · Whiteboard`}
+                exportFilename={`${wbFileSlug}_whiteboard.png`}
+                canSaveRemote={Boolean(problemId || documentId)}
+                onLoadRemote={handleLoadWbRemote}
+                onSaveRemote={handleSaveWbRemote}
+                debounceMs={600}
+                themeMode={problemId ? 'light' : 'toggleable'}
+                isNightMode={problemId ? false : isWbNightMode}
+                onToggleNightMode={problemId ? undefined : handleToggleWbNightMode}
+                onSyncNightMode={problemId ? undefined : handleSyncWbNightMode}
+                showTopIndicator={!documentId}
+                dockedBorderRadius="0px"
+                allowPopOut={false}
+                toolbarRightSlot={
+                  <button
+                    type="button"
+                    onClick={() => setShowWhiteboard(false)}
+                    title="Hide split-view whiteboard"
+                    className="wb-icon-btn"
+                  >
+                    <X size={12} />
+                    <span>Hide</span>
+                  </button>
+                }
               />
-            )}
-
-            <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
-              {loading ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '60px 20px', gap: '14px' }}>
-                  <div style={{ width: '36px', height: '36px', borderRadius: '50%', border: '3px solid #E3E1DE', borderTopColor: '#191919', animation: 'spin 1s linear infinite' }} />
-                  <p style={{ fontSize: '14px', fontWeight: 600, color: '#191919', margin: 0 }}>
-                    {hasCustomGuidance(regenGuidance)
-                      ? 'Regenerating Spatial Model with Your Guidance...'
-                      : 'Synthesizing Spatial Problem Model with Groq...'}
-                  </p>
-                  <p style={{ fontSize: '12px', color: '#6B6966', margin: 0, textAlign: 'center', maxWidth: '440px' }}>
-                    Reconstructing physical coordinates, invariant rules, and visual mental simulation for "{activeContent.slice(0, 40)}".
-                  </p>
-                </div>
-              ) : model ? (
-                <>
-                  {currentStep === '1' && (
-                    <ScenePlayerStep
-                      model={model}
-                      stages={stages}
-                      activeStageIdx={activeStageIdx}
-                      showAllScenes={showAllScenes}
-                      isAutoPlaying={isAutoPlaying}
-                      copiedStory={copiedStory}
-                      copiedActIndex={copiedActIndex}
-                      onToggleAllScenes={() => setShowAllScenes((p) => !p)}
-                      onSelectStage={handleSelectStage}
-                      onToggleAutoPlay={() => {
-                        if (!isAutoPlaying && activeStageIdx >= stages.length - 1) setActiveStageIdx(0);
-                        setIsAutoPlaying((p) => !p);
-                      }}
-                      onCopyStory={handleCopyStory}
-                      onCopyAct={handleCopyAct}
-                      onGoToProbe={() => setCurrentStep('2')}
-                    />
-                  )}
-
-                  {currentStep === '2' && (
-                    <RealityProbeStep
-                      probe={model.realityProbe}
-                      selectedOption={selectedOption}
-                      hasAnswered={hasAnsweredProbe}
-                      onSelectOption={(idx) => {
-                        setSelectedOption(idx);
-                        setHasAnsweredProbe(true);
-                      }}
-                      onNextStep={() => setCurrentStep('3')}
-                    />
-                  )}
-
-                  {currentStep === '3' && (
-                    <CodeBridgeStep
-                      codeBridge={model.codeBridge}
-                      copiedCode={copiedCode}
-                      onCopyCode={() => model.codeBridge?.starterSnippet && feedback.copy(model.codeBridge.starterSnippet, 'code')}
-                      onClose={onClose}
-                      onOpenCodeEditor={onOpenCodeEditor}
-                    />
-                  )}
-                </>
-              ) : (
-                <div style={{ textAlign: 'center', padding: '40px 20px', color: '#6B6966' }}>No mental model data available.</div>
-              )}
             </div>
-          </>
-        )}
+          }
+        />
 
         {!fw.isMaximized && (
           <>
