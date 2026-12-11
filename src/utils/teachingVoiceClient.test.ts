@@ -3,6 +3,7 @@ import {
   VoiceClipCache,
   buildVoiceClipCacheKey,
   formatVoiceEngineLabel,
+  resolveVoicePlaybackRoute,
   type CachedAlignedClip,
 } from './teachingVoiceClient';
 
@@ -20,6 +21,24 @@ import {
   const k3 = buildVoiceClipCacheKey(0, 'am_michael', 'Hello world');
   assert.equal(k1, k2);
   assert.notEqual(k1, k3);
+
+  // 2b. Playback route holds off browser fallback until backend TTS catalog finishes loading
+  assert.equal(
+    resolveVoicePlaybackRoute({ voiceEnabled: true, hasNarration: true, catalogResolved: false, studioVoiceEnabled: false }),
+    'wait_catalog'
+  );
+  assert.equal(
+    resolveVoicePlaybackRoute({ voiceEnabled: true, hasNarration: true, catalogResolved: true, studioVoiceEnabled: true }),
+    'studio'
+  );
+  assert.equal(
+    resolveVoicePlaybackRoute({ voiceEnabled: true, hasNarration: true, catalogResolved: true, studioVoiceEnabled: false }),
+    'browser'
+  );
+  assert.equal(
+    resolveVoicePlaybackRoute({ voiceEnabled: false, hasNarration: true, catalogResolved: false, studioVoiceEnabled: false }),
+    'silent'
+  );
 }
 
 // 3. Singleflight deduplication & bounded LRU eviction with Blob URL cleanup

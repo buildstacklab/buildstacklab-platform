@@ -10,6 +10,7 @@ import {
   buildVoiceClipCacheKey,
   decodeBase64ToBlobUrl,
   formatVoiceEngineLabel,
+  resolveVoicePlaybackRoute,
   type CachedAlignedClip,
 } from '../utils/teachingVoiceClient';
 
@@ -51,9 +52,10 @@ export function useTeachingVoicePlayback({
   getRecordingGraph,
 }: UseTeachingVoicePlaybackOptions) {
   const [voiceCatalog, setVoiceCatalog] = useState<TeachingVoiceCatalogDto | null>(null);
+  const [catalogResolved, setCatalogResolved] = useState(false);
   const [studioVoiceEnabled, setStudioVoiceEnabled] = useState(false);
   const [selectedVoiceId, setSelectedVoiceId] = useState<string>(() => readStoredVoiceId());
-  const [voiceEngineLabel, setVoiceEngineLabel] = useState('Browser Speech');
+  const [voiceEngineLabel, setVoiceEngineLabel] = useState('Connecting...');
   const [clipMeta, setClipMeta] = useState<{
     lessonKey: unknown;
     stepIdx: number;
@@ -140,19 +142,30 @@ export function useTeachingVoicePlayback({
   useEffect(() => {
     let active = true;
     void api.getTeachingVoiceCatalog().then((catalog) => {
-      if (!active || !catalog) return;
-      setVoiceCatalog(catalog);
-      if (catalog.available) {
-        if (!userToggledStudioRef.current) {
-          setStudioVoiceEnabled(true);
+      if (!active) return;
+      if (catalog) {
+        setVoiceCatalog(catalog);
+        if (catalog.available) {
+          if (!userToggledStudioRef.current) {
+            setStudioVoiceEnabled(true);
+          }
+          setVoiceEngineLabel(formatVoiceEngineLabel(catalog.activeProvider));
+          const presets = catalog.voices || [];
+          setSelectedVoiceId((prev) => {
+            if (prev && presets.some((v) => v.id === prev)) return prev;
+            return catalog.defaultVoiceId || presets[0]?.id || '';
+          });
+        } else {
+          setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
         }
-        setVoiceEngineLabel(formatVoiceEngineLabel(catalog.activeProvider));
-        const presets = catalog.voices || [];
-        setSelectedVoiceId((prev) => {
-          if (prev && presets.some((v) => v.id === prev)) return prev;
-          return catalog.defaultVoiceId || presets[0]?.id || '';
-        });
+      } else {
+        setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
       }
+      setCatalogResolved(true);
+    }).catch(() => {
+      if (!active) return;
+      setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
+      setCatalogResolved(true);
     });
     return () => {
       active = false;
@@ -240,6 +253,16 @@ export function useTeachingVoicePlayback({
     const current = steps[activeStepIdx];
     if (!current) return;
 
+    const route = resolveVoicePlaybackRoute({
+      voiceEnabled,
+      hasNarration: Boolean(current.narration),
+      catalogResolved,
+      studioVoiceEnabled,
+    });
+    if (route === 'wait_catalog') {
+      return;
+    }
+
     const runTimedAnimation = (durationMs: number, usingSpeech: boolean) => {
       const startTs = performance.now();
       const tick = (now: number) => {
@@ -263,17 +286,17 @@ export function useTeachingVoicePlayback({
       setClipMeta({ lessonKey, stepIdx: activeStepIdx, words: [], cached: false });
       const baseMs = Math.max(7500, (current.durationSec || 35) * 1000) / speed;
 
-      if (!voiceEnabled || !current.narration) {
+      if (route === 'silent') {
         setVoiceEngineLabel(formatVoiceEngineLabel('silent'));
         runTimedAnimation(baseMs, false);
         return;
       }
 
-      if (studioVoiceEnabled) {
+      if (route === 'studio') {
         setSynthesizingKey(currentStepKey);
         const clip = await fetchStepClip(activeStepIdx, current.narration);
-        if (cancelled) return;
         setSynthesizingKey(null);
+        if (cancelled) return;
 
         if (clip) {
           setVoiceEngineLabel(formatVoiceEngineLabel(clip.provider || voiceCatalog?.activeProvider || 'kokoro'));
@@ -358,6 +381,7 @@ export function useTeachingVoicePlayback({
     steps,
     speed,
     voiceEnabled,
+    catalogResolved,
     studioVoiceEnabled,
     selectedVoiceId,
     currentStepKey,
@@ -384,8 +408,11 @@ export function useTeachingVoicePlayback({
     clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx ? clipMeta.words : [];
   const clipCached =
     clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx ? clipMeta.cached : false;
-  const isSynthesizingVoice =
-    Boolean(isPlaying && studioVoiceEnabled && voiceEnabled && currentStepKey && synthesizingKey === currentStepKey);
+  const isSynthesizingVoice = Boolean(
+    isPlaying &&
+      voiceEnabled &&
+      (!catalogResolved || (studioVoiceEnabled && currentStepKey && synthesizingKey === currentStepKey))
+  );
   const voiceOptions: TeachingVoiceOptionDto[] = voiceCatalog?.voices || [];
 
   return {

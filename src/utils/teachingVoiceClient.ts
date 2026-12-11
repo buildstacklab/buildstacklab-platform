@@ -16,10 +16,27 @@ const ENGINE_LABELS: Record<string, string> = {
   silent: 'Silent',
 };
 
+export type VoicePlaybackRoute = 'silent' | 'wait_catalog' | 'studio' | 'browser';
+
 /** Maps a backend or fallback TTS provider key into a user-facing engine badge label. */
 export function formatVoiceEngineLabel(provider?: string): string {
   const key = (provider || '').trim().toLowerCase();
   return ENGINE_LABELS[key] || 'Browser Speech';
+}
+
+/**
+ * Resolves the active playback route while holding off browser speech until backend TTS
+ * catalog discovery completes so auto-play never flashes robotic fallback speech on mount.
+ */
+export function resolveVoicePlaybackRoute(opts: {
+  voiceEnabled: boolean;
+  hasNarration: boolean;
+  catalogResolved: boolean;
+  studioVoiceEnabled: boolean;
+}): VoicePlaybackRoute {
+  if (!opts.voiceEnabled || !opts.hasNarration) return 'silent';
+  if (!opts.catalogResolved) return 'wait_catalog';
+  return opts.studioVoiceEnabled ? 'studio' : 'browser';
 }
 
 /** Builds a stable cache key isolating clips by step, voice preset, and normalized narration text. */
