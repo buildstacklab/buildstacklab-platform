@@ -55,6 +55,8 @@ export * from './TeachingBoardLessonDto';
 export * from './TeachingBoardRequest';
 export * from './TeachingBoardStepDto';
 export * from './TeachingVoiceAlignedDto';
+export * from './TeachingVoiceCatalogDto';
+export * from './TeachingVoiceOptionDto';
 export * from './TeachingVoiceRequest';
 export * from './TestCase';
 export * from './TestCaseResultDto';

@@ -25,6 +25,8 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private static final int MAX_BUCKETS = 4096;
     private static final long WINDOW_MS = 60_000L;
 
+    private record BucketSpec(String name, int limit) {}
+
     private static final class WindowCounter {
         long windowStartMs;
         int count;
@@ -33,6 +35,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private final ObjectMapper objectMapper;
     private final boolean enabled;
     private final int aiPerMinute;
+    private final int voicePerMinute;
     private final int uploadPerMinute;
     private final Map<String, WindowCounter> counters = Collections.synchronizedMap(
             new LinkedHashMap<>(128, 0.75f, true) {
@@ -47,10 +50,12 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             ObjectMapper objectMapper,
             @Value("${security.rate-limit.enabled:true}") boolean enabled,
             @Value("${security.rate-limit.ai-per-minute:30}") int aiPerMinute,
+            @Value("${security.rate-limit.voice-per-minute:90}") int voicePerMinute,
             @Value("${security.rate-limit.upload-per-minute:10}") int uploadPerMinute) {
         this.objectMapper = objectMapper;
         this.enabled = enabled;
         this.aiPerMinute = aiPerMinute;
+        this.voicePerMinute = voicePerMinute;
         this.uploadPerMinute = uploadPerMinute;
     }
 
@@ -59,26 +64,13 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         if (!enabled || "OPTIONS".equalsIgnoreCase(request.getMethod())) {
             return true;
         }
-        String path = request.getRequestURI();
-        boolean isUpload = path != null
-                && (path.endsWith("/documents") || path.endsWith("/documents/research-paper"))
-                && "POST".equalsIgnoreCase(request.getMethod());
-        boolean isDocGenerateMore = path != null
-                && "POST".equalsIgnoreCase(request.getMethod())
-                && path.contains("/documents/")
-                && path.endsWith("/problems");
-        boolean isAi = path != null && (path.startsWith("/api/ai/") || path.startsWith("/api/teaching-board/") || path.endsWith("/regenerate") || isDocGenerateMore);
-        if (!isUpload && !isAi) {
-            return true;
-        }
-
-        int limit = isUpload ? uploadPerMinute : aiPerMinute;
-        if (limit <= 0) {
+        BucketSpec bucket = resolveBucket(request.getMethod(), request.getRequestURI());
+        if (bucket == null || bucket.limit() <= 0) {
             return true;
         }
 
         String actor = SecurityUtils.getCurrentUserId();
-        String key = actor + ":" + (isUpload ? "upload" : "ai");
+        String key = actor + ":" + bucket.name();
         long now = System.currentTimeMillis();
 
         int remaining;
@@ -88,7 +80,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
                 c.windowStartMs = now;
                 c.count = 0;
             }
-            if (c.count >= limit) {
+            if (c.count >= bucket.limit()) {
                 response.setHeader("X-RateLimit-Remaining", "0");
                 GlobalExceptionHandler.writeJsonError(
                         objectMapper,
@@ -98,11 +90,32 @@ public class RateLimitInterceptor implements HandlerInterceptor {
                 return false;
             }
             c.count++;
-            remaining = Math.max(0, limit - c.count);
+            remaining = Math.max(0, bucket.limit() - c.count);
         }
 
         response.setHeader("X-RateLimit-Remaining", String.valueOf(remaining));
         return true;
+    }
+
+    private BucketSpec resolveBucket(String method, String path) {
+        if (path == null) {
+            return null;
+        }
+        boolean isPost = "POST".equalsIgnoreCase(method);
+        if (isPost && (path.endsWith("/documents") || path.endsWith("/documents/research-paper"))) {
+            return new BucketSpec("upload", uploadPerMinute);
+        }
+        if (isPost && (path.equals("/api/teaching-board/voice") || path.equals("/api/teaching-board/voice-aligned"))) {
+            return new BucketSpec("voice", voicePerMinute);
+        }
+        if (path.startsWith("/api/teaching-board/voices")) {
+            return null;
+        }
+        boolean isDocGenerateMore = isPost && path.contains("/documents/") && path.endsWith("/problems");
+        if (path.startsWith("/api/ai/") || path.startsWith("/api/teaching-board/") || path.endsWith("/regenerate") || isDocGenerateMore) {
+            return new BucketSpec("ai", aiPerMinute);
+        }
+        return null;
     }
 
     @Configuration

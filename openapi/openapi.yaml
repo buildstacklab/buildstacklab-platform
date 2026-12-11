@@ -1299,6 +1299,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserStatsDto"
+  /api/teaching-board/voices:
+    get:
+      tags:
+      - teaching-board-controller
+      operationId: getTeachingVoiceCatalog
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeachingVoiceCatalogDto"
   /api/submissions/{id}:
     get:
       tags:
@@ -1826,8 +1838,25 @@ components:
           minLength: 0
           type: string
         voiceId:
+          maxLength: 64
+          minLength: 0
           type: string
-          description: Optional ElevenLabs voice ID override
+          description: "Optional voice ID override (e.g., af_heart for Kokoro or an\
+            \ ElevenLabs voice ID)"
+        provider:
+          maxLength: 32
+          minLength: 0
+          type: string
+          description: "Optional TTS provider override: auto, kokoro, or elevenlabs"
+        speed:
+          maximum: 2.0
+          exclusiveMaximum: false
+          minimum: 0.5
+          exclusiveMinimum: false
+          type: number
+          description: "Optional base synthesis speech speed multiplier (0.5 - 2.0,\
+            \ default 1.0)"
+          format: double
       description: Text-to-speech synthesis request for a single whiteboard teaching
         step
     TeachingVoiceAlignedDto:
@@ -1842,6 +1871,10 @@ components:
           format: int32
         cached:
           type: boolean
+        provider:
+          type: string
+        voiceId:
+          type: string
         words:
           type: array
           items:
@@ -1888,8 +1921,8 @@ components:
       properties:
         type:
           type: string
-          description: "Primitive kind: heading | sketch | handwrite | table | flow | plot\
-            \ | network_graph | brace | worked_array | code_spotlight | pdf_excerpt\
+          description: "Primitive kind: heading | sketch | handwrite | table | flow\
+            \ | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt\
             \ | pen_circle | pen_underline | strike_out | erase_rect | pointer_move\
             \ | callout | box | arrow | code | highlight | bullet"
           example: handwrite
@@ -2898,6 +2931,35 @@ components:
         overallAcceptanceRate:
           type: number
           format: double
+    TeachingVoiceCatalogDto:
+      type: object
+      properties:
+        available:
+          type: boolean
+        activeProvider:
+          type: string
+        defaultVoiceId:
+          type: string
+        voices:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeachingVoiceOptionDto"
+      description: Available backend TTS providers and curated voice presets for whiteboard
+        narration
+    TeachingVoiceOptionDto:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        provider:
+          type: string
+        accent:
+          type: string
+        tone:
+          type: string
+      description: Selectable TTS voice preset metadata
     Submission:
       type: object
       properties:

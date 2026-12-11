@@ -85,6 +85,8 @@ for (const requiredSchema of [
   'GameIntuitionDto',
   'SpatialVisualFrame',
   'TitleUpdateRequest',
+  'TeachingVoiceCatalogDto',
+  'TeachingVoiceOptionDto',
 ]) {
   if (!declaredSchemas.has(requiredSchema)) {
     errors.push(`Missing expected typed schema '${requiredSchema}' under components.schemas.`);

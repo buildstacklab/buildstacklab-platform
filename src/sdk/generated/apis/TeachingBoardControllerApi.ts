@@ -18,6 +18,7 @@ import type {
   TeachingBoardLessonDto,
   TeachingBoardRequest,
   TeachingVoiceAlignedDto,
+  TeachingVoiceCatalogDto,
   TeachingVoiceRequest,
 } from '../models/index';
 import {
@@ -27,6 +28,8 @@ import {
     TeachingBoardRequestToJSON,
     TeachingVoiceAlignedDtoFromJSON,
     TeachingVoiceAlignedDtoToJSON,
+    TeachingVoiceCatalogDtoFromJSON,
+    TeachingVoiceCatalogDtoToJSON,
     TeachingVoiceRequestFromJSON,
     TeachingVoiceRequestToJSON,
 } from '../models/index';
@@ -62,6 +65,18 @@ export interface TeachingBoardControllerApiInterface {
     /**
      */
     generateTeachingBoardLesson(requestParameters: GenerateTeachingBoardLessonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingBoardLessonDto>;
+
+    /**
+     * 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof TeachingBoardControllerApiInterface
+     */
+    getTeachingVoiceCatalogRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeachingVoiceCatalogDto>>;
+
+    /**
+     */
+    getTeachingVoiceCatalog(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingVoiceCatalogDto>;
 
     /**
      * 
@@ -135,6 +150,38 @@ export class TeachingBoardControllerApi extends runtime.BaseAPI implements Teach
      */
     async generateTeachingBoardLesson(requestParameters: GenerateTeachingBoardLessonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingBoardLessonDto> {
         const response = await this.generateTeachingBoardLessonRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     */
+    async getTeachingVoiceCatalogRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeachingVoiceCatalogDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearerAuth", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/api/teaching-board/voices`,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => TeachingVoiceCatalogDtoFromJSON(jsonValue));
+    }
+
+    /**
+     */
+    async getTeachingVoiceCatalog(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingVoiceCatalogDto> {
+        const response = await this.getTeachingVoiceCatalogRaw(initOverrides);
         return await response.value();
     }
 

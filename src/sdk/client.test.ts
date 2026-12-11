@@ -272,6 +272,51 @@ export async function runSdkClientTests(): Promise<void> {
     assert.equal(stats.solvedProblemIds.includes('sdk_1'), true);
     assert.equal(new Set(stats.attemptedProblemIds).size, 3);
 
+    // Typed Kokoro TTS catalog & aligned voice request/response
+    responder = () =>
+      new Response(
+        JSON.stringify({
+          available: true,
+          activeProvider: 'kokoro',
+          defaultVoiceId: 'af_heart',
+          voices: [{ id: 'af_heart', label: 'Heart — Studio Female', provider: 'kokoro', accent: 'US', tone: 'Warm' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const catalog = await api.getTeachingVoiceCatalog();
+    assert.equal(catalog?.available, true);
+    assert.equal(catalog?.activeProvider, 'kokoro');
+    assert.equal(catalog?.voices[0]?.id, 'af_heart');
+
+    calls.length = 0;
+    responder = () =>
+      new Response(
+        JSON.stringify({
+          audioBase64: 'SUQz',
+          mimeType: 'audio/mpeg',
+          durationMs: 750,
+          cached: false,
+          provider: 'kokoro',
+          voiceId: 'am_michael',
+          words: [{ word: 'Stack', startMs: 0, endMs: 350 }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const alignedVoice = await api.synthesizeAlignedTeachingVoice({
+      text: 'Stack',
+      voiceId: 'am_michael',
+      provider: 'kokoro',
+      speed: 1.0,
+    });
+    assert.equal(alignedVoice?.provider, 'kokoro');
+    assert.equal(alignedVoice?.voiceId, 'am_michael');
+    assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
+      text: 'Stack',
+      voiceId: 'am_michael',
+      provider: 'kokoro',
+      speed: 1,
+    });
+
     // Auth login handles network failures with clear UX error
     responder = () => {
       throw new TypeError('Failed to fetch');

@@ -30,6 +30,7 @@ import type {
   TeachingBoardLessonDto,
   TeachingBoardRequest,
   TeachingVoiceAlignedDto,
+  TeachingVoiceCatalogDto,
   TeachingVoiceRequest,
   TestCaseDto,
   UserDto,
@@ -382,6 +383,12 @@ export const api = {
 
   generateTeachingBoardLesson: (req: TeachingBoardRequest): Promise<TeachingBoardLessonDto | null> =>
     sdkClient.tryCall(async () => await sdkClient.teachingBoard.generateTeachingBoardLesson({ teachingBoardRequest: req }), null),
+
+  getTeachingVoiceCatalog: (): Promise<TeachingVoiceCatalogDto | null> =>
+    sdkClient.tryCall(async () => {
+      const res = await sdkClient.teachingBoard.getTeachingVoiceCatalog();
+      return res ? normalizeDto<TeachingVoiceCatalogDto>(res) : null;
+    }, null),
 
   synthesizeTeachingVoice: (req: TeachingVoiceRequest): Promise<Blob | null> =>
     sdkClient.tryCall(async () => (await sdkClient.teachingBoard.synthesizeTeachingVoice({ teachingVoiceRequest: req })) ?? null, null),

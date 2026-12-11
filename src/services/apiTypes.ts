@@ -525,7 +525,24 @@ export interface TeachingVoiceAlignedDto {
   mimeType: string;
   durationMs: number;
   cached: boolean;
+  provider?: string;
+  voiceId?: string;
   words: VoiceWordTimingDto[];
+}
+
+export interface TeachingVoiceOptionDto {
+  id: string;
+  label: string;
+  provider: string;
+  accent?: string;
+  tone?: string;
+}
+
+export interface TeachingVoiceCatalogDto {
+  available: boolean;
+  activeProvider: string;
+  defaultVoiceId: string;
+  voices: TeachingVoiceOptionDto[];
 }
 
 export interface TeachingBoardRequest {
@@ -588,4 +605,6 @@ export interface TeachingBoardLessonDto {
 export interface TeachingVoiceRequest {
   text: string;
   voiceId?: string;
+  provider?: string;
+  speed?: number;
 }

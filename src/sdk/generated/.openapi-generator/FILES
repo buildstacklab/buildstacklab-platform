@@ -65,6 +65,8 @@ models/TeachingBoardLessonDto.ts
 models/TeachingBoardRequest.ts
 models/TeachingBoardStepDto.ts
 models/TeachingVoiceAlignedDto.ts
+models/TeachingVoiceCatalogDto.ts
+models/TeachingVoiceOptionDto.ts
 models/TeachingVoiceRequest.ts
 models/TestCase.ts
 models/TestCaseResultDto.ts
