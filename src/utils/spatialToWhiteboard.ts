@@ -150,25 +150,35 @@ function buildVisualElementForFrame(
 
   if (frame.kind === 'GRID') {
     const grid = frame as SpatialGridFrame;
-    const rows: string[] = [];
+    const rows: string[] = grid.rows.slice(0, 7).map((row) =>
+      row
+        .slice(0, 7)
+        .map((c) => {
+          const val = toInkAscii(c.value, 10) || '.';
+          const st = (c.state || '').toLowerCase();
+          return st && st !== 'normal' ? `${val}@${st}` : val;
+        })
+        .join(' | ')
+    );
     const activeRows: number[] = [];
-    if (grid.colHeaders && grid.colHeaders.length > 0) {
-      rows.push(grid.colHeaders.slice(0, 5).map((h) => toInkAscii(h, 12)).join(' | '));
-    }
-    grid.rows.slice(0, 5).forEach((row, rIdx) => {
-      const prefix = grid.rowHeaders?.[rIdx] ? `${toInkAscii(grid.rowHeaders[rIdx], 8)} | ` : '';
-      rows.push(prefix + row.slice(0, 5).map((c) => toInkAscii(c.value, 10)).join(' | '));
+    grid.rows.slice(0, 7).forEach((row, rIdx) => {
       if (row.some((c) => isActiveState(c.state))) {
-        activeRows.push(grid.colHeaders && grid.colHeaders.length > 0 ? rIdx + 1 : rIdx);
+        activeRows.push(rIdx);
       }
     });
+    const gridArrows = (grid.arrows || []).slice(0, 8).map((a) =>
+      `${a.from[0]},${a.from[1]}->${a.to[0]},${a.to[1]}|${toInkAscii(a.label || '', 12)}`
+    );
     out.push({
       id: `${idPrefix}_vis`,
-      type: 'table',
+      type: 'grid_matrix',
       zone: 'left_visual',
       action: 'draw',
       text: toInkAscii(grid.caption || 'DP / Matrix State', 40),
+      xLabel: grid.colHeaders?.slice(0, 7).map((h) => toInkAscii(h, 8)).join(','),
+      yLabel: grid.rowHeaders?.slice(0, 7).map((h) => toInkAscii(h, 8)).join(','),
       items: rows,
+      layers: gridArrows,
       activeIndices: activeRows,
       color: 'blue',
       triggerWord: cue,

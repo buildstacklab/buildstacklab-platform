@@ -36,12 +36,15 @@ import {
   traceRoundedRect,
 } from './whiteboardDiagrams';
 import { drawVectorScenePrimitive } from './whiteboardVectorScene';
+import { drawGridMatrixPrimitive, drawMathPlotPrimitive } from './whiteboardGridMath';
 
 const DIAGRAM_DRAWERS: Record<string, typeof drawTreeGraphPrimitive> = {
   tree_graph: drawTreeGraphPrimitive,
   balance_scale: drawBalanceScalePrimitive,
   timeline_bars: drawTimelineBarsPrimitive,
   vector_scene: drawVectorScenePrimitive,
+  grid_matrix: drawGridMatrixPrimitive,
+  math_plot: drawMathPlotPrimitive,
 };
 
 export interface TeachingPoint {

@@ -123,6 +123,13 @@ export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: num
   if (type === 'vector_scene') {
     return Math.max(200, Math.min(300, explicitH ?? 245));
   }
+  if (type === 'grid_matrix') {
+    const rows = Math.min(8, Math.max(2, el.items?.length || 3));
+    return Math.max(175, Math.min(300, explicitH ?? 74 + rows * 38));
+  }
+  if (type === 'math_plot') {
+    return Math.max(205, Math.min(290, explicitH ?? 240));
+  }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = Math.min(6, Math.max(2, wrapCodeSnippetLines(el.text || '', 72, 6).length));
     return Math.max(108, Math.min(220, explicitH ?? 32 + lines * 26));
@@ -375,8 +382,17 @@ function expandElementToMicroActions(
     return out;
   }
 
-  if (type === 'plot') {
+  if (type === 'plot' || type === 'math_plot') {
     pushSlice('draw_plot_curve', `plot ${el.curve || 'curve'}`, 0, 1, 0);
+    return out;
+  }
+
+  if (type === 'grid_matrix') {
+    const hasArrows = Boolean(el.layers && el.layers.length > 0);
+    pushSlice('draw_table_row', `grid: ${el.text || 'matrix'}`, 0, hasArrows ? 0.72 : 1, 0);
+    if (hasArrows) {
+      pushSlice('draw_edge', 'trace transitions', 0.72, 1, 1);
+    }
     return out;
   }
 
