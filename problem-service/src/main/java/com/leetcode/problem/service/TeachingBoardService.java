@@ -1016,16 +1016,25 @@ public class TeachingBoardService {
     }
 
     private static String buildCompactContentExcerpt(String raw, int maxChars) {
-        if (raw == null) return "";
+        if (raw == null || maxChars <= 0) return "";
         String trimmed = raw.trim();
         if (trimmed.length() <= maxChars) return trimmed;
-        int head = 1750;
-        int mid = 1000;
-        int tail = maxChars - head - mid;
-        int midStart = Math.max(head, (trimmed.length() - mid) / 2);
-        return trimmed.substring(0, head)
-                + "\n...\n" + trimmed.substring(midStart, Math.min(trimmed.length(), midStart + mid))
-                + "\n...\n" + trimmed.substring(Math.max(head, trimmed.length() - tail));
+        if (maxChars < 60) return trimmed.substring(0, maxChars);
+        int head = (int) Math.round(maxChars * 0.45);
+        int mid = (int) Math.round(maxChars * 0.25);
+        int tail = Math.max(0, maxChars - head - mid - 10);
+        int midStart = Math.max(head, Math.min(trimmed.length() - mid, (trimmed.length() - mid) / 2));
+        int midEnd = Math.min(trimmed.length(), midStart + mid);
+        int tailStart = Math.max(midEnd, trimmed.length() - tail);
+        StringBuilder sb = new StringBuilder(maxChars);
+        sb.append(trimmed, 0, Math.min(head, trimmed.length()));
+        if (midEnd > midStart) {
+            sb.append("\n...\n").append(trimmed, midStart, midEnd);
+        }
+        if (tail > 0 && tailStart < trimmed.length()) {
+            sb.append("\n...\n").append(trimmed, tailStart, trimmed.length());
+        }
+        return sb.toString();
     }
 
     private static List<String> extractSampleArrayTokens(String content) {

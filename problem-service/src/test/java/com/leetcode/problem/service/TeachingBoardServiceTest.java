@@ -604,4 +604,24 @@ class TeachingBoardServiceTest {
         assertEquals("browser", events.get(0).getProvider());
         assertEquals("done", events.get(events.size() - 1).getEventType());
     }
+
+    @Test
+    void streamsQaSafelyWhenContentContextExceedsExcerptLimit() {
+        GroqChatClient disabledGroq = Mockito.mock(GroqChatClient.class);
+        when(disabledGroq.isConfigured()).thenReturn(false);
+
+        TeachingBoardService service = new TeachingBoardService(disabledGroq, objectMapper);
+        for (int len : new int[]{1650, 2600, 6000}) {
+            AskWhiteboardRequest req = new AskWhiteboardRequest();
+            req.setQuestion("Why does this invariant hold?");
+            req.setContentContext("Stage explanation line. ".repeat((len / 24) + 1).substring(0, len));
+
+            List<WhiteboardStreamBeatEvent> events = new ArrayList<>();
+            service.streamAskResponse(req, events::add, () -> false);
+
+            assertEquals(4, events.size(), "Context length " + len + " must compact cleanly without StringIndexOutOfBounds");
+            assertEquals("heading", events.get(0).getEventType());
+            assertEquals("done", events.get(events.size() - 1).getEventType());
+        }
+    }
 }

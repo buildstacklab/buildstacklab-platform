@@ -20,6 +20,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -43,6 +45,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @RestController
 @RequestMapping("/api/teaching-board")
 public class TeachingBoardController {
+
+    private static final Logger log = LoggerFactory.getLogger(TeachingBoardController.class);
 
     private final TeachingBoardService teachingBoardService;
     private final VoiceSynthesisService voiceSynthesisService;
@@ -102,6 +106,7 @@ public class TeachingBoardController {
                     emitter.complete();
                 }
             } catch (Exception ex) {
+                log.error("Live whiteboard Q&A stream failed", ex);
                 if (!cancelled.get()) {
                     try {
                         WhiteboardStreamBeatEvent err = new WhiteboardStreamBeatEvent();
