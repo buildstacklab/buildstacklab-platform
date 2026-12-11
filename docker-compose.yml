@@ -75,6 +75,11 @@ services:
       - GROQ_API_URL=${GROQ_API_URL:-https://api.groq.com/openai/v1/chat/completions}
       - GROQ_API_MODEL=${GROQ_API_MODEL:-openai/gpt-oss-120b}
       - GROQ_API_BACKUP_MODEL=${GROQ_API_BACKUP_MODEL:-openai/gpt-oss-20b}
+      - TTS_PROVIDER_ORDER=${TTS_PROVIDER_ORDER:-kokoro,elevenlabs}
+      - KOKORO_TTS_URL=${KOKORO_TTS_URL:-http://kokoro-tts:8880}
+      - KOKORO_DEFAULT_VOICE=${KOKORO_DEFAULT_VOICE:-af_heart}
+      - KOKORO_TIMEOUT_MS=${KOKORO_TIMEOUT_MS:-60000}
+      - TEACHING_VOICE_CACHE_DIR=${TEACHING_VOICE_CACHE_DIR:-/app/data/voice-cache}
       - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
       - ELEVENLABS_VOICE_ID=${ELEVENLABS_VOICE_ID:-JBFqnCBsd6RMkjVDRZzb}
       - ELEVENLABS_MODEL_ID=${ELEVENLABS_MODEL_ID:-eleven_turbo_v2_5}
@@ -107,12 +112,48 @@ services:
         condition: service_healthy
       sandbox-worker:
         condition: service_healthy
+      kokoro-tts:
+        condition: service_started
     volumes:
       - backend-data:/app/data
     networks:
       - buildstacklab-network
       - sandbox-internal
       - db-internal
+      - tts-internal
+
+  kokoro-tts:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    container_name: buildstacklab-kokoro-tts
+    restart: unless-stopped
+    environment:
+      - USE_GPU=false
+      - DEVICE_TYPE=cpu
+      - DOWNLOAD_MODEL=false
+      - HF_HUB_OFFLINE=1
+      - HF_HUB_DISABLE_TELEMETRY=1
+      - ENABLE_WEB_PLAYER=false
+      - DEFAULT_VOICE=${KOKORO_DEFAULT_VOICE:-af_heart}
+      - API_LOG_LEVEL=${KOKORO_LOG_LEVEL:-INFO}
+      - MODEL_AUTO_UNLOAD_TIMEOUT_SECONDS=${KOKORO_AUTO_UNLOAD_SECONDS:-0}
+      - OMP_NUM_THREADS=${KOKORO_THREADS:-4}
+      - MKL_NUM_THREADS=${KOKORO_THREADS:-4}
+      - TORCH_NUM_THREADS=${KOKORO_THREADS:-4}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: ${KOKORO_MEM_LIMIT:-2048m}
+    cpus: "${KOKORO_CPUS:-6.0}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8880/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - tts-internal
 
   frontend:
     build:
@@ -144,5 +185,9 @@ networks:
     internal: true
   db-internal:
     name: buildstacklab-db-internal
+    driver: bridge
+    internal: true
+  tts-internal:
+    name: buildstacklab-tts-internal
     driver: bridge
     internal: true
