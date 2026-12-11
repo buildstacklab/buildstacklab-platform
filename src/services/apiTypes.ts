@@ -552,6 +552,23 @@ export interface TeachingBoardRequest {
   targetMinutes?: number;
 }
 
+export interface VectorOpDto {
+  op?: string;
+  d?: string;
+  points?: number[];
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  x2?: number;
+  y2?: number;
+  text?: string;
+  color?: string;
+  fill?: boolean;
+  dashed?: boolean;
+  phase?: number;
+}
+
 export interface TeachingBoardElementDto {
   type?: string;
   text?: string;
@@ -570,12 +587,14 @@ export interface TeachingBoardElementDto {
   icon?: string;
   activeIndices?: number[];
   id?: string;
+  fromId?: string;
   targetId?: string;
   targetToken?: string;
   xLabel?: string;
   yLabel?: string;
   curve?: string;
   layers?: string[];
+  vectorOps?: VectorOpDto[];
 }
 
 export interface TeachingBoardStepDto {

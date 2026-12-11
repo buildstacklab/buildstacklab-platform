@@ -624,4 +624,51 @@ class TeachingBoardServiceTest {
             assertEquals("done", events.get(events.size() - 1).getEventType());
         }
     }
+
+    @Test
+    void sanitizesUniversalVectorSceneGridDiagramMathPlotAndFromIdArrows() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("openai/gpt-oss-120b"));
+
+        doAnswer(inv -> {
+            @SuppressWarnings("unchecked")
+            Consumer<String> onLine = inv.getArgument(3);
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"Watch this pulley and sine curve.\",\"element\":{\"id\":\"v1\",\"type\":\"vector_scene\",\"text\":\"Pulley Mechanics\",\"vectorOps\":[{\"op\":\"path\",\"d\":\"M 20 80 C 60 10 <script> 140 10 180 80 Z\",\"color\":\"blue\",\"fill\":true,\"phase\":0},{\"op\":\"rect\",\"x\":-999,\"y\":999,\"w\":800,\"h\":500,\"phase\":9},{\"op\":\"evil_op\",\"x\":10,\"y\":10}]}}");
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"Plot any formula cleanly.\",\"element\":{\"id\":\"m1\",\"type\":\"math_plot\",\"curve\":\"sin(x); 0.5*x\",\"xLabel\":\"theta\"}}");
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"Maze grid and connected system diagram.\",\"element\":{\"id\":\"g1\",\"type\":\"grid_matrix\",\"items\":[\"S:start | .:normal | #:wall\",\"E:goal | .:visited | .:path\"]}}");
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"Connect components cleanly.\",\"element\":{\"id\":\"a1\",\"type\":\"arrow\",\"fromId\":\"v1\",\"targetId\":\"m1\",\"text\":\"drives\"}}");
+            onLine.accept("{\"kind\":\"done\",\"speak\":\"Done.\"}");
+            return null;
+        }).when(mockGroq).streamLines(anyString(), any(), any(), any(), any());
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+        AskWhiteboardRequest req = new AskWhiteboardRequest();
+        req.setQuestion("Explain pulley wave and maze");
+
+        List<WhiteboardStreamBeatEvent> events = new ArrayList<>();
+        service.streamAskResponse(req, events::add, () -> false);
+
+        assertEquals(5, events.size());
+        var vecEl = events.get(0).getElement();
+        assertEquals("vector_scene", vecEl.getType());
+        assertEquals(2, vecEl.getVectorOps().size(), "Unknown op should be filtered cleanly");
+        assertEquals("M 20 80 C 60 10 140 10 180 80 Z", vecEl.getVectorOps().get(0).getD());
+        assertEquals(-20.0, vecEl.getVectorOps().get(1).getX());
+        assertEquals(320.0, vecEl.getVectorOps().get(1).getY());
+        assertEquals(2, vecEl.getVectorOps().get(1).getPhase());
+
+        var mathEl = events.get(1).getElement();
+        assertEquals("math_plot", mathEl.getType());
+        assertEquals("sin(x); 0.5*x", mathEl.getCurve());
+
+        var gridEl = events.get(2).getElement();
+        assertEquals("grid_matrix", gridEl.getType());
+        assertEquals(2, gridEl.getItems().size());
+
+        var arrowEl = events.get(3).getElement();
+        assertEquals("arrow", arrowEl.getType());
+        assertEquals("v1", arrowEl.getFromId());
+        assertEquals("m1", arrowEl.getTargetId());
+    }
 }

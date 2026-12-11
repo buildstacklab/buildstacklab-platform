@@ -10,6 +10,7 @@ import com.leetcode.problem.dto.TeachingBoardRequest;
 import com.leetcode.problem.dto.TeachingBoardStepDto;
 import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
 import com.leetcode.problem.dto.TeachingVoiceRequest;
+import com.leetcode.problem.dto.VectorOpDto;
 import com.leetcode.problem.dto.VoiceWordTimingDto;
 import com.leetcode.problem.dto.WhiteboardStreamBeatEvent;
 import org.slf4j.Logger;
@@ -51,9 +52,13 @@ public class TeachingBoardService {
 
     private static final int MAX_CACHED_LESSONS = 64;
     private static final int MAX_PROMPT_CHARS = 3800;
+    private static final int MAX_VECTOR_OPS = 48;
     private static final Pattern BRACKET_CUE = Pattern.compile("\\[(?:cue|pause|emphasis)\\s*:?[^\\]]*\\]", Pattern.CASE_INSENSITIVE);
     private static final Pattern ITALIC_ASTERISKS = Pattern.compile("(^|\\s)\\*([A-Za-z][^*\\n]{0,60}?)\\*(?=\\s|[.,!?;:\")]|$)");
     private static final Pattern ARRAY_LITERAL = Pattern.compile("\\[\\s*[-\\w\"']+(?:\\s*,\\s*[-\\w\"']+){1,6}\\s*\\]");
+    private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]*>");
+    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
+    private static final Pattern SVG_PATH_DISALLOWED = Pattern.compile("[^MmLlHhVvCcSsQqTtAaZzEe0-9.,\\s+-]");
     private static final String[][] INK_UNICODE_REPLACEMENTS = {
             {"\u2194", "<->"}, {"\u21d4", "<->"},
             {"\u2192", "->"}, {"\u21d2", "->"},
@@ -67,7 +72,11 @@ public class TeachingBoardService {
             "worked_array", "code_spotlight", "pdf_excerpt", "pen_circle", "pen_underline",
             "strike_out", "erase_rect", "pointer_move", "callout",
             "handwrite", "table", "flow", "plot", "network_graph", "brace",
-            "tree_graph", "balance_scale", "timeline_bars"
+            "tree_graph", "balance_scale", "timeline_bars",
+            "vector_scene", "grid_matrix", "diagram", "math_plot"
+    );
+    private static final Set<String> ALLOWED_VECTOR_OPS = Set.of(
+            "path", "curve", "poly", "line", "rect", "ellipse", "circle", "arrow", "text"
     );
     private static final Set<String> ALLOWED_SKETCH_ICONS = Set.of(
             "lightbulb", "warning", "balance", "stack", "pointer", "tree", "pipeline", "cache", "cpu", "lock"
@@ -695,7 +704,9 @@ public class TeachingBoardService {
                 occupiedBoxes.add(new double[]{el.getX(), y, w, h});
             } else if (!"bullet".equals(t)) {
                 boolean isDiagram = "plot".equals(t) || "network_graph".equals(t) || "table".equals(t)
-                        || "tree_graph".equals(t) || "balance_scale".equals(t) || "timeline_bars".equals(t);
+                        || "tree_graph".equals(t) || "balance_scale".equals(t) || "timeline_bars".equals(t)
+                        || "vector_scene".equals(t) || "grid_matrix".equals(t)
+                        || "diagram".equals(t) || "math_plot".equals(t);
                 double defaultW = isDiagram ? 450 : "flow".equals(t) ? 460 : 380;
                 double defaultH = isDiagram ? 245 : "flow".equals(t) ? 160 : 140;
                 double maxH = isDiagram ? 320 : 210;
@@ -752,22 +763,11 @@ public class TeachingBoardService {
         String g = el.getGesture() == null ? "" : el.getGesture().trim().toLowerCase(Locale.ROOT);
         el.setGesture(ALLOWED_GESTURES.contains(g) ? g : defaultGestureForType(t));
 
-        String z = el.getZone() == null ? "" : el.getZone().trim().toLowerCase(Locale.ROOT);
-        el.setZone(ALLOWED_ZONES.contains(z) ? z : inferZoneForElement(el, t));
-
-        String act = el.getAction() == null ? "" : el.getAction().trim().toLowerCase(Locale.ROOT);
-        el.setAction(ALLOWED_ACTIONS.contains(act) ? act : inferActionForType(t));
-
         if (el.getId() != null) {
             el.setId(el.getId().trim());
         }
-        if (el.getTargetId() != null && !el.getTargetId().isBlank()) {
-            String tid = el.getTargetId().trim();
-            boolean validTarget = declaredIds.contains(tid) && !tid.equals(el.getId());
-            el.setTargetId(validTarget ? tid : "");
-        } else {
-            el.setTargetId("");
-        }
+        el.setTargetId(sanitizeRefId(el.getTargetId(), el.getId(), declaredIds));
+        el.setFromId(sanitizeRefId(el.getFromId(), el.getId(), declaredIds));
         if (el.getTargetId().isEmpty()) {
             el.setTargetToken("");
         } else if (el.getTargetToken() != null) {
@@ -775,11 +775,24 @@ public class TeachingBoardService {
             el.setTargetToken(tok.isEmpty() ? "" : abbreviate(tok, 32));
         }
 
+        String z = el.getZone() == null ? "" : el.getZone().trim().toLowerCase(Locale.ROOT);
+        el.setZone(ALLOWED_ZONES.contains(z) ? z : inferZoneForElement(el, t));
+
+        String act = el.getAction() == null ? "" : el.getAction().trim().toLowerCase(Locale.ROOT);
+        el.setAction(ALLOWED_ACTIONS.contains(act) ? act : inferActionForType(t));
+
         if ("plot".equals(t)) {
             String cv = el.getCurve() == null ? "relu" : el.getCurve().trim().toLowerCase(Locale.ROOT);
             el.setCurve(ALLOWED_CURVES.contains(cv) ? cv : "linear");
             el.setXLabel(nonBlankOr(el.getXLabel(), "Input x"));
             el.setYLabel(nonBlankOr(el.getYLabel(), "Output y"));
+        } else if ("math_plot".equals(t)) {
+            String expr = toInkSafeAscii(nonBlankOr(el.getCurve(), "x"));
+            el.setCurve(abbreviate(expr, 160));
+            el.setXLabel(nonBlankOr(el.getXLabel(), "x"));
+            el.setYLabel(nonBlankOr(el.getYLabel(), "y"));
+        } else if ("vector_scene".equals(t)) {
+            el.setVectorOps(sanitizeVectorOps(el.getVectorOps(), el.getColor()));
         } else if ("sketch".equals(t)) {
             String ic = el.getIcon() == null ? "" : el.getIcon().trim().toLowerCase(Locale.ROOT);
             el.setIcon(ALLOWED_SKETCH_ICONS.contains(ic) ? ic : inferSketchIcon(el.getText() + " " + lessonContextLower));
@@ -1123,7 +1136,8 @@ public class TeachingBoardService {
             case "code_spotlight" -> "spotlight";
             case "worked_array" -> "trace";
             case "handwrite" -> "write";
-            case "plot", "network_graph", "brace", "table", "flow", "sketch" -> "sketch";
+            case "plot", "network_graph", "brace", "table", "flow", "sketch",
+                 "vector_scene", "grid_matrix", "diagram", "math_plot" -> "sketch";
             default -> "reveal";
         };
     }
@@ -1144,12 +1158,64 @@ public class TeachingBoardService {
 
     private static String inferZoneForElement(TeachingBoardElementDto el, String type) {
         if ("heading".equals(type)) return "header";
-        if (OVERLAY_TYPES.contains(type) || (el.getTargetId() != null && !el.getTargetId().isBlank())) return "overlay";
+        if (OVERLAY_TYPES.contains(type) || (!"arrow".equals(type) && el.getTargetId() != null && !el.getTargetId().isBlank())) {
+            return "overlay";
+        }
+        if ("arrow".equals(type) && (el.getTargetId() != null && !el.getTargetId().isBlank() || el.getFromId() != null && !el.getFromId().isBlank())) {
+            return "overlay";
+        }
         if ("code_spotlight".equals(type) || "code".equals(type)) return "bottom_code";
         if (el.getX() >= 480 || "handwrite".equals(type) || "callout".equals(type) || "highlight".equals(type)) {
             return "right_notes";
         }
         return "left_visual";
+    }
+
+    private static List<VectorOpDto> sanitizeVectorOps(List<VectorOpDto> rawOps, String fallbackColor) {
+        if (rawOps == null || rawOps.isEmpty()) return new ArrayList<>();
+        List<VectorOpDto> out = new ArrayList<>(Math.min(MAX_VECTOR_OPS, rawOps.size()));
+        String defaultColor = ALLOWED_COLORS.contains(fallbackColor) ? fallbackColor : "blue";
+        for (VectorOpDto src : rawOps) {
+            if (src == null || out.size() >= MAX_VECTOR_OPS) break;
+            String op = src.getOp() == null ? "" : src.getOp().trim().toLowerCase(Locale.ROOT);
+            if (!ALLOWED_VECTOR_OPS.contains(op)) continue;
+
+            VectorOpDto clean = new VectorOpDto();
+            clean.setOp(op);
+            clean.setX(clamp(src.getX(), -20, 420));
+            clean.setY(clamp(src.getY(), -20, 320));
+            clean.setW(clamp(src.getW(), 0, 420));
+            clean.setH(clamp(src.getH(), 0, 320));
+            clean.setX2(clamp(src.getX2(), -20, 420));
+            clean.setY2(clamp(src.getY2(), -20, 320));
+            clean.setFill(src.isFill());
+            clean.setDashed(src.isDashed());
+            clean.setPhase(Math.max(0, Math.min(2, src.getPhase())));
+            String c = src.getColor() == null ? "" : src.getColor().trim().toLowerCase(Locale.ROOT);
+            clean.setColor(ALLOWED_COLORS.contains(c) ? c : defaultColor);
+
+            if (src.getD() != null && !src.getD().isBlank()) {
+                String noTags = HTML_TAG_PATTERN.matcher(src.getD().trim()).replaceAll(" ");
+                String disallowed = SVG_PATH_DISALLOWED.matcher(noTags).replaceAll(" ");
+                String safeD = WHITESPACE_RUN.matcher(disallowed).replaceAll(" ").trim();
+                clean.setD(safeD.length() > 2000 ? safeD.substring(0, 2000) : safeD);
+            }
+            if (src.getText() != null && !src.getText().isBlank()) {
+                clean.setText(abbreviate(toInkSafeAscii(src.getText()), 80));
+            }
+            if (src.getPoints() != null && !src.getPoints().isEmpty()) {
+                int cap = Math.min(64, src.getPoints().size());
+                List<Double> pts = new ArrayList<>(cap);
+                for (int i = 0; i < cap; i++) {
+                    Double val = src.getPoints().get(i);
+                    double bound = (i % 2 == 0) ? 420.0 : 320.0;
+                    pts.add(val != null && Double.isFinite(val) ? clamp(val, -20, bound) : 0.0);
+                }
+                clean.setPoints(pts);
+            }
+            out.add(clean);
+        }
+        return out;
     }
 
     private static String inferActionForType(String type) {
@@ -1270,8 +1336,14 @@ public class TeachingBoardService {
         return out.size() >= 2 ? out : List.of(abbreviate(text, 24), "Next State");
     }
 
+    private static String sanitizeRefId(String rawRef, String selfId, Set<String> declaredIds) {
+        if (rawRef == null || rawRef.isBlank()) return "";
+        String id = rawRef.trim();
+        return declaredIds.contains(id) && !id.equals(selfId) ? id : "";
+    }
+
     private static double clamp(double val, double min, double max) {
-        return Math.max(min, Math.min(max, val));
+        return !Double.isFinite(val) ? min : Math.max(min, Math.min(max, val));
     }
 
     private List<String> extractReadableChunks(String raw) {

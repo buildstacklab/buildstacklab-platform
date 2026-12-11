@@ -69,5 +69,6 @@ export * from './TitleUpdateRequest';
 export * from './UserDto';
 export * from './UserStatsDto';
 export * from './UserTagsSnapshotDto';
+export * from './VectorOpDto';
 export * from './VoiceWordTimingDto';
 export * from './WhiteboardStreamBeatEvent';

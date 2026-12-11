@@ -1,15 +1,17 @@
 package com.leetcode.problem.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.ArrayList;
 import java.util.List;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 @Schema(description = "Single progressive drawing primitive rendered onto the teaching whiteboard canvas")
 public class TeachingBoardElementDto {
 
-    @Schema(description = "Primitive kind: heading | sketch | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet", example = "handwrite")
+    @Schema(description = "Primitive kind: heading | sketch | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet | tree_graph | balance_scale | timeline_bars | vector_scene | grid_matrix | diagram | math_plot", example = "handwrite")
     private String type;
 
     @Schema(description = "Primary label, sentence, or code snippet")
@@ -76,6 +78,12 @@ public class TeachingBoardElementDto {
 
     @Schema(description = "Mathematical curve shape for plot elements: linear | relu | sigmoid | quadratic | logarithmic")
     private String curve;
+
+    @Schema(description = "Optional source element id so arrows anchor dynamically fromId -> targetId")
+    private String fromId;
+
+    @Schema(description = "Normalized 400x300 local vector operations for vector_scene elements")
+    private List<VectorOpDto> vectorOps = new ArrayList<>();
 
     @Schema(description = "Comma-separated node labels per layer for network_graph elements")
     private List<String> layers = new ArrayList<>();
@@ -283,5 +291,21 @@ public class TeachingBoardElementDto {
 
     public void setLayers(List<String> layers) {
         this.layers = layers != null ? layers : new ArrayList<>();
+    }
+
+    public String getFromId() {
+        return fromId;
+    }
+
+    public void setFromId(String fromId) {
+        this.fromId = fromId;
+    }
+
+    public List<VectorOpDto> getVectorOps() {
+        return vectorOps;
+    }
+
+    public void setVectorOps(List<VectorOpDto> vectorOps) {
+        this.vectorOps = vectorOps != null ? vectorOps : new ArrayList<>();
     }
 }

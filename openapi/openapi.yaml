@@ -2076,7 +2076,9 @@ components:
           description: "Primitive kind: heading | sketch | handwrite | table | flow\
             \ | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt\
             \ | pen_circle | pen_underline | strike_out | erase_rect | pointer_move\
-            \ | callout | box | arrow | code | highlight | bullet"
+            \ | callout | box | arrow | code | highlight | bullet | tree_graph |\
+            \ balance_scale | timeline_bars | vector_scene | grid_matrix | diagram\
+            \ | math_plot"
           example: handwrite
         text:
           type: string
@@ -2171,6 +2173,14 @@ components:
           items:
             type: string
             description: Comma-separated node labels per layer for network_graph elements
+        fromId:
+          type: string
+          description: "Optional source element id so arrows anchor dynamically fromId -> targetId"
+        vectorOps:
+          type: array
+          description: Normalized 400x300 local vector operations for vector_scene elements
+          items:
+            $ref: "#/components/schemas/VectorOpDto"
         xLabel:
           type: string
           description: Horizontal axis label for plot elements
@@ -2179,6 +2189,64 @@ components:
           description: Vertical axis label for plot elements
       description: Single progressive drawing primitive rendered onto the teaching
         whiteboard canvas
+    VectorOpDto:
+      type: object
+      properties:
+        op:
+          type: string
+          description: "Vector operation kind: path | curve | poly | line | rect |\
+            \ ellipse | circle | arrow | text"
+          example: path
+        d:
+          type: string
+          description: SVG path data (M/L/H/V/Q/C/A/Z) in 400x300 local coordinates when op=path
+        points:
+          type: array
+          description: Flat [x1, y1, x2, y2, ...] coordinate pairs for curve, poly, or line ops
+          items:
+            type: number
+            format: double
+        x:
+          type: number
+          description: Local X coordinate in [0..400]
+          format: double
+        "y":
+          type: number
+          description: Local Y coordinate in [0..300]
+          format: double
+        w:
+          type: number
+          description: Width or X radius in local space
+          format: double
+        h:
+          type: number
+          description: Height or Y radius in local space
+          format: double
+        x2:
+          type: number
+          description: End X coordinate for line/arrow ops
+          format: double
+        y2:
+          type: number
+          description: End Y coordinate for line/arrow ops
+          format: double
+        text:
+          type: string
+          description: Handwritten label text when op=text or arrow label
+        color:
+          type: string
+          description: "Semantic color: slate | blue | green | amber | red | violet"
+        fill:
+          type: boolean
+          description: Whether shape renders a translucent soft ink fill wash
+        dashed:
+          type: boolean
+          description: Whether stroke renders dashed
+        phase:
+          type: integer
+          description: Progressive draw order phase (0=outline, 1=detail, 2=annotation)
+          format: int32
+      description: Single normalized vector drawing operation inside a 400x300 vector_scene canvas
     TeachingBoardLessonDto:
       type: object
       properties:

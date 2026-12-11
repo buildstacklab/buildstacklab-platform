@@ -13,6 +13,14 @@
  */
 
 import { mapValues } from '../runtime';
+import type { VectorOpDto } from './VectorOpDto';
+import {
+    VectorOpDtoFromJSON,
+    VectorOpDtoFromJSONTyped,
+    VectorOpDtoToJSON,
+    VectorOpDtoToJSONTyped,
+} from './VectorOpDto';
+
 /**
  * Single progressive drawing primitive rendered onto the teaching whiteboard canvas
  * @export
@@ -20,7 +28,7 @@ import { mapValues } from '../runtime';
  */
 export interface TeachingBoardElementDto {
     /**
-     * Primitive kind: heading | sketch | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet
+     * Primitive kind: heading | sketch | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet | tree_graph | balance_scale | timeline_bars | vector_scene | grid_matrix | diagram | math_plot
      * @type {string}
      * @memberof TeachingBoardElementDto
      */
@@ -146,6 +154,18 @@ export interface TeachingBoardElementDto {
      */
     layers?: Array<string>;
     /**
+     * Optional source element id so arrows anchor dynamically fromId -> targetId
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    fromId?: string;
+    /**
+     * Normalized 400x300 local vector operations for vector_scene elements
+     * @type {Array<VectorOpDto>}
+     * @memberof TeachingBoardElementDto
+     */
+    vectorOps?: Array<VectorOpDto>;
+    /**
      * Horizontal axis label for plot elements
      * @type {string}
      * @memberof TeachingBoardElementDto
@@ -197,6 +217,8 @@ export function TeachingBoardElementDtoFromJSONTyped(json: any, ignoreDiscrimina
         'targetToken': json['targetToken'] == null ? undefined : json['targetToken'],
         'curve': json['curve'] == null ? undefined : json['curve'],
         'layers': json['layers'] == null ? undefined : json['layers'],
+        'fromId': json['fromId'] == null ? undefined : json['fromId'],
+        'vectorOps': json['vectorOps'] == null ? undefined : ((json['vectorOps'] as Array<any>).map(VectorOpDtoFromJSON)),
         'xLabel': json['xLabel'] == null ? undefined : json['xLabel'],
         'yLabel': json['yLabel'] == null ? undefined : json['yLabel'],
     };
@@ -234,6 +256,8 @@ export function TeachingBoardElementDtoToJSONTyped(value?: TeachingBoardElementD
         'targetToken': value['targetToken'],
         'curve': value['curve'],
         'layers': value['layers'],
+        'fromId': value['fromId'],
+        'vectorOps': value['vectorOps'] == null ? undefined : ((value['vectorOps'] as Array<any>).map(VectorOpDtoToJSON)),
         'xLabel': value['xLabel'],
         'yLabel': value['yLabel'],
     };
