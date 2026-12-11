@@ -671,4 +671,31 @@ class TeachingBoardServiceTest {
         assertEquals("v1", arrowEl.getFromId());
         assertEquals("m1", arrowEl.getTargetId());
     }
+
+    @Test
+    void synthesizesUniversalPrimitivesFromPedagogyPlanFallback() {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+
+        TeachingBoardService.PedagogyStepPlan step = new TeachingBoardService.PedagogyStepPlan();
+        step.stepNumber = 1;
+        step.heading = "Microservice Flow";
+        step.visualKind = "diagram";
+        step.workedState = "Request Lifecycle";
+        step.xLabel = "LR";
+        step.traceItems = List.of(
+                "u|User|actor||normal", "cdn|Edge|cloud||active", "gw|API|box||active",
+                "svc|Worker|box||normal", "q|Queue|queue||warn", "db|PG|cylinder||goal"
+        );
+        step.networkLayers = List.of("u->cdn|TLS", "cdn->gw|route", "gw->q|pub", "q->svc|consume", "svc->db|write");
+        step.cueWords = List.of("route");
+        step.narration = "Watch the route from user to database.";
+
+        List<TeachingBoardElementDto> els = service.synthesizeStudioElementsFromPlan(step, "gateway");
+        TeachingBoardElementDto dgm = els.stream().filter(e -> "diagram".equals(e.getType())).findFirst().orElse(null);
+        assertNotNull(dgm);
+        assertEquals(6, dgm.getItems().size());
+        assertEquals(5, dgm.getLayers().size());
+        assertTrue(dgm.getWidth() >= 900, "6+ node diagrams should receive full-width band layout");
+    }
 }

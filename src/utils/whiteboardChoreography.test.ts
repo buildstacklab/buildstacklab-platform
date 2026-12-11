@@ -131,4 +131,18 @@ import {
   assert.ok((longHw.width ?? 0) >= 480, `Java 0-width note must use full column width, got ${longHw.width}`);
   assert.ok((exitHw.y ?? 0) >= (longHw.y ?? 0) + (longHw.height ?? 0), 'exit note must stay below long note without backward clamp');
   assert.ok((compHw.y ?? 0) >= (exitHw.y ?? 0) + (exitHw.height ?? 0), 'complexity note must stay below exit note without stacking');
+
+  // 7. Complex 6+ node diagrams expand onto the full-width ~1020px stage unless confined to left_visual
+  const wideStage = resolveZoneLayout([
+    { id: 'h_wide', type: 'heading', text: 'System Topology' },
+    {
+      id: 'dgm_wide',
+      type: 'diagram',
+      text: 'End-to-End Request Flow',
+      items: ['a|User|actor', 'b|CDN|cloud', 'c|API|box', 'd|Auth|diamond', 'e|Queue|queue', 'f|DB|cylinder'],
+      layers: ['a->b', 'b->c', 'c->d', 'd->e', 'e->f'],
+    },
+  ]);
+  const wideEl = wideStage.find((e) => e.id === 'dgm_wide')!;
+  assert.ok((wideEl.width ?? 0) >= 950, `expected 6-node diagram to use full wide stage, got ${wideEl.width}`);
 }

@@ -378,6 +378,7 @@ public class TeachingBoardService {
                 cp.yLabel = src.yLabel;
                 cp.curve = src.curve;
                 cp.networkLayers = src.networkLayers;
+                cp.vectorOps = src.vectorOps;
                 cp.activeIndices = src.activeIndices;
                 cp.codeSnippet = src.codeSnippet;
                 cp.boardLines = src.boardLines;
@@ -480,7 +481,46 @@ public class TeachingBoardService {
         String kind = planStep.visualKind != null ? planStep.visualKind.trim().toLowerCase(Locale.ROOT) : "";
 
         boolean addedPrimaryLeft = false;
-        if ("network".equals(kind) && hasMultiNodeLayer(planStep.networkLayers)) {
+        if ("vector_scene".equals(kind) && planStep.vectorOps != null && !planStep.vectorOps.isEmpty()) {
+            TeachingBoardElementDto vec = studioEl("vector_scene", nonBlankOr(planStep.workedState, nonBlankOr(planStep.heading, "Visual Diagram")),
+                    56, 102, 460, 245, "blue", cue1, "sketch", List.of(), List.of());
+            vec.setId(primaryTargetId);
+            vec.setVectorOps(sanitizeVectorOps(planStep.vectorOps, "blue"));
+            elements.add(vec);
+            addedPrimaryLeft = true;
+        } else if ("diagram".equals(kind) && planStep.traceItems != null && !planStep.traceItems.isEmpty()) {
+            boolean isWide = planStep.traceItems.size() >= 6;
+            TeachingBoardElementDto dgm = studioEl("diagram", nonBlankOr(planStep.workedState, nonBlankOr(planStep.heading, "Architecture")),
+                    56, 102, isWide ? 920 : 460, isWide ? 280 : 250, "blue", cue1, "sketch",
+                    planStep.traceItems, planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
+            dgm.setId(primaryTargetId);
+            dgm.setXLabel(nonBlankOr(planStep.xLabel, "LR"));
+            dgm.setYLabel(nonBlankOr(planStep.yLabel, ""));
+            if (planStep.networkLayers != null) dgm.setLayers(planStep.networkLayers);
+            if (isWide) dgm.setZone("bottom_code");
+            elements.add(dgm);
+            addedPrimaryLeft = true;
+        } else if ("grid_matrix".equals(kind) && planStep.traceItems != null && !planStep.traceItems.isEmpty()) {
+            TeachingBoardElementDto grid = studioEl("grid_matrix", nonBlankOr(planStep.workedState, "Grid State"),
+                    56, 102, 460, 245, "blue", cue1, "sketch",
+                    planStep.traceItems, planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
+            grid.setId(primaryTargetId);
+            grid.setXLabel(nonBlankOr(planStep.xLabel, ""));
+            grid.setYLabel(nonBlankOr(planStep.yLabel, ""));
+            if (planStep.networkLayers != null) grid.setLayers(planStep.networkLayers);
+            elements.add(grid);
+            addedPrimaryLeft = true;
+        } else if ("math_plot".equals(kind) && planStep.curve != null && !planStep.curve.isBlank()) {
+            TeachingBoardElementDto mp = studioEl("math_plot", nonBlankOr(planStep.workedState, "Function Plot"),
+                    56, 102, 460, 245, "blue", cue1, "sketch",
+                    planStep.traceItems != null ? planStep.traceItems : List.of(), List.of());
+            mp.setId(primaryTargetId);
+            mp.setCurve(planStep.curve);
+            mp.setXLabel(nonBlankOr(planStep.xLabel, "x"));
+            mp.setYLabel(nonBlankOr(planStep.yLabel, "y"));
+            elements.add(mp);
+            addedPrimaryLeft = true;
+        } else if ("network".equals(kind) && hasMultiNodeLayer(planStep.networkLayers)) {
             TeachingBoardElementDto net = studioEl("network_graph", nonBlankOr(planStep.workedState, "Layered Network"),
                     56, 102, 460, 230, "blue", cue1, "sketch", List.of(),
                     planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
@@ -1418,6 +1458,7 @@ public class TeachingBoardService {
         public String yLabel;
         public String curve;
         public List<String> networkLayers = new ArrayList<>();
+        public List<VectorOpDto> vectorOps = new ArrayList<>();
         public List<String> traceItems = new ArrayList<>();
         public List<String> tableRows = new ArrayList<>();
         public List<String> flowSteps = new ArrayList<>();

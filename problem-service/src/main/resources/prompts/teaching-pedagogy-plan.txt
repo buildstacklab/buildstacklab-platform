@@ -23,11 +23,15 @@ Match the exact scene count requested in the user prompt (typically 6-10 scenes)
 
 Choose "visualKind" per beat:
 - "array": strings, arrays, 1D DP, pointers (each cell separate in traceItems).
-- "table": 2D DP tables, frequency counts, structured comparisons (rows split by " | ").
-- "flow": pipelines, state decisions, protocol/mechanism stages (2-4 short boxes).
+- "table": comparisons, key-value summaries, complexity tables (rows split by " | ").
+- "flow": concise linear stages (2-4 short boxes in flowSteps).
 - "code": compact implementation snippet (<= 4 lines) + activeIndices.
-- "plot": ONLY for continuous math/ML curves (linear|relu|sigmoid|quadratic|logarithmic). Set curve="" otherwise!
-- "network": ONLY for multi-layer networks/graphs/trees (networkLayers e.g. ["x1,x2","h1,h2","y"]).
+- "plot": simple preset ML activation (linear|relu|sigmoid|quadratic|logarithmic).
+- "math_plot": ANY algebraic/calculus/physics equation (curve="sin(x); 0.5*x", xLabel="x | -4..4", traceItems=["shade|0|2|area","tangent|1|slope","point|1|1|min|goal"]).
+- "diagram": system architectures, state machines, memory/network topologies, flowcharts (traceItems=["id|label|shape|group|state"] with shape in box|circle|cylinder|cloud|diamond|actor|stack|queue, networkLayers=["from->to|label|style|state"]).
+- "grid_matrix": 2D DP tables, mazes, BFS/DFS grids, matrices (traceItems=["S@start | . | #@wall | G@goal"], networkLayers=["0,0->0,1|+1"]).
+- "vector_scene": custom physical/geometric/biological/circuit/mechanism drawings using normalized 400x300 vectorOps (`path|curve|poly|line|rect|ellipse|circle|arrow|text`).
+- "network": multi-layer neural nets (networkLayers=["x1,x2","h1,h2","y"]).
 
 Return ONLY valid JSON (no markdown fences):
 {
@@ -48,6 +52,7 @@ Return ONLY valid JSON (no markdown fences):
       "yLabel": "",
       "curve": "",
       "networkLayers": [],
+      "vectorOps": [],
       "activeIndices": [0, 1],
       "codeSnippet": "",
       "boardLines": [

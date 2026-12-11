@@ -144,9 +144,11 @@ export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: num
 export function isFullWidthBand(el: TeachingBoardElementDto): boolean {
   const z = (el.zone || '').toLowerCase();
   if (z === 'bottom_code') return true;
-  if (z === 'left_visual' || z === 'right_notes') return false;
+  if (z === 'right_notes') return false;
   const type = (el.type || '').toLowerCase();
-  return (el.width ?? 0) >= 600 || type === 'code_spotlight';
+  if (type === 'code_spotlight') return true;
+  if ((el.width ?? 0) >= 600) return true;
+  return type === 'diagram' && (el.items?.length ?? 0) >= 6 && z !== 'left_visual';
 }
 
 export function isRightColumnNote(el: TeachingBoardElementDto): boolean {
