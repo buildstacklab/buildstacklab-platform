@@ -1253,8 +1253,10 @@ function drawEraseSweep(
   let tip: InkTip | null = null;
 
   ctx.save();
-  ctx.strokeStyle = palette.sectionBg;
-  ctx.lineWidth = Math.max(12, stepY * 1.15);
+  // Clean 94% matte erase leaving faint realistic dry-erase residue silhouette
+  ctx.strokeStyle = palette.isPaper ? '#FAF7F0' : palette.sectionBg;
+  ctx.globalAlpha = 0.94;
+  ctx.lineWidth = Math.max(16, stepY * 1.3);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -1272,6 +1274,16 @@ function drawEraseSweep(
     remaining -= segLen;
   }
   ctx.stroke();
+
+  if (tip && p < 0.99) {
+    ctx.globalAlpha = 0.08;
+    ctx.strokeStyle = palette.textSecondary;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(tip.x - 14, tip.y - 8);
+    ctx.lineTo(tip.x + 8, tip.y + 8);
+    ctx.stroke();
+  }
   ctx.restore();
   return p >= 0.99 ? null : tip;
 }
@@ -2061,6 +2073,10 @@ function renderSingleStepSlide(
     }
   }
   ctx.restore();
+  return {
+    activeTip: activeFocusTip,
+    isActivelyWriting: Boolean(activeDrawingTip),
+  };
 }
 
 function drawZoneConnector(
@@ -2096,6 +2112,11 @@ function drawZoneConnector(
   ctx.restore();
 }
 
+export interface BoardFrameState {
+  activeTip: InkTip | null;
+  isActivelyWriting: boolean;
+}
+
 export function renderTeachingBoardCanvas(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -2115,7 +2136,7 @@ export function renderTeachingBoardCanvas(
     zoom: number;
     isNightMode: boolean;
   }
-) {
+): BoardFrameState {
   const palette = opts.isNightMode ? DARK_PALETTE : PAPER_PALETTE;
   ctx.save();
 
@@ -2137,6 +2158,8 @@ export function renderTeachingBoardCanvas(
   const prevStep = opts.activeStepIndex > 0 ? opts.steps[opts.activeStepIndex - 1] : undefined;
   const syncState = computeActiveWordState(activeStep, opts.stepProgress, opts.currentMs, opts.wordTimings);
 
+  let frameState: BoardFrameState = { activeTip: null, isActivelyWriting: false };
+
   if (opts.continuousBoard) {
     opts.steps.forEach((step, idx) => {
       if (idx > opts.activeStepIndex) return;
@@ -2147,7 +2170,7 @@ export function renderTeachingBoardCanvas(
       }
       ctx.save();
       if (!isActive) ctx.globalAlpha = 0.88;
-      renderSingleStepSlide(
+      const res = renderSingleStepSlide(
         ctx,
         step,
         idx > 0 ? opts.steps[idx - 1] : undefined,
@@ -2162,10 +2185,16 @@ export function renderTeachingBoardCanvas(
         opts.cursorStyle || 'stylus',
         true
       );
+      if (isActive) {
+        frameState = {
+          activeTip: res.activeTip ? { ...res.activeTip, x: res.activeTip.x + rect.x } : null,
+          isActivelyWriting: res.isActivelyWriting,
+        };
+      }
       ctx.restore();
     });
   } else if (opts.studioFrame && activeStep) {
-    renderSingleStepSlide(
+    frameState = renderSingleStepSlide(
       ctx,
       activeStep,
       prevStep,
@@ -2186,7 +2215,7 @@ export function renderTeachingBoardCanvas(
       const bandTop = 20 + idx * STEP_BAND_HEIGHT;
       const prog = isActive ? syncState.effectiveRatio : 1;
       const tokens = isActive ? syncState.tokens : [];
-      renderSingleStepSlide(
+      const res = renderSingleStepSlide(
         ctx,
         step,
         idx > 0 ? opts.steps[idx - 1] : undefined,
@@ -2200,6 +2229,7 @@ export function renderTeachingBoardCanvas(
         0,
         opts.cursorStyle || 'stylus'
       );
+      if (isActive) frameState = res;
     });
   }
 
@@ -2224,4 +2254,5 @@ export function renderTeachingBoardCanvas(
 
   ctx.restore();
   ctx.restore();
+  return frameState;
 }

@@ -48,6 +48,7 @@ import {
 } from '../../utils/whiteboardChoreography';
 import { computeElementFocusRect, getCameraFocusKey } from '../../utils/whiteboardCameraDirector';
 import { ensureWhiteboardHandSprites } from '../../utils/whiteboardHandSprites';
+import { MarkerAudioFoley } from '../../utils/markerAudioFoley';
 
 interface WhiteboardVideoPlayerProps {
   lesson: TeachingBoardLessonDto | null;
@@ -112,6 +113,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
   const [speed, setSpeed] = useState(1);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [markerSfxEnabled, setMarkerSfxEnabled] = useState(true);
   const [hdVoiceEnabled, setHdVoiceEnabled] = useState(false);
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
   const [outlineOpen, setOutlineOpen] = useState(defaultOutlineOpen);
@@ -146,6 +148,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordAudioCtxRef = useRef<AudioContext | null>(null);
   const recordAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const foleyRef = useRef<MarkerAudioFoley | null>(null);
+  if (!foleyRef.current) {
+    foleyRef.current = new MarkerAudioFoley();
+  }
 
   const compiled = useMemo(() => compileLessonChoreography(lesson), [lesson]);
   const steps: TeachingBoardStepDto[] = useMemo(
@@ -186,6 +192,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    foleyRef.current?.silence();
   }, []);
 
   const clearCachedAudio = useCallback(() => {
@@ -194,6 +201,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   }, []);
 
   const closeRecordAudioContext = useCallback(() => {
+    foleyRef.current?.detachExternalContext();
     recordAudioDestRef.current = null;
     if (recordAudioCtxRef.current) {
       void recordAudioCtxRef.current.close().catch(() => {});
@@ -217,10 +225,12 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   useEffect(() => ensureWhiteboardHandSprites(() => setHandSpriteRev((v) => v + 1)), []);
 
   useEffect(() => {
+    const foley = foleyRef.current;
     return () => {
       stopAudioPlayback();
       clearCachedAudio();
       closeRecordAudioContext();
+      foley?.dispose();
       if (cameraRafRef.current !== null) {
         cancelAnimationFrame(cameraRafRef.current);
       }
@@ -307,7 +317,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    renderTeachingBoardCanvas(ctx, width, height, {
+    const frame = renderTeachingBoardCanvas(ctx, width, height, {
       steps,
       activeStepIndex: activeStepIdx,
       stepProgress,
@@ -321,7 +331,12 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       zoom,
       isNightMode,
     });
-  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, handSpriteRev, userStrokes, activeStroke, pan, zoom, isNightMode]);
+    if (isPlaying) {
+      foleyRef.current?.update(frame.activeTip, frame.isActivelyWriting, markerSfxEnabled, performance.now());
+    } else {
+      foleyRef.current?.silence();
+    }
+  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, handSpriteRev, isPlaying, markerSfxEnabled, userStrokes, activeStroke, pan, zoom, isNightMode]);
 
   useEffect(() => {
     const onResize = () => focusStepCamera(activeStepIdx, false);
@@ -586,6 +601,9 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           const src = audioCtx.createMediaElementSource(audioRef.current);
           src.connect(dest);
           src.connect(audioCtx.destination);
+        }
+        if (markerSfxEnabled) {
+          foleyRef.current?.attachExternalContext(audioCtx, dest);
         }
         tracks.push(...dest.stream.getAudioTracks());
       } catch {}
@@ -896,7 +914,12 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setIsPlaying((p) => !p)}
+              onClick={() => {
+                const next = !isPlaying;
+                if (next && markerSfxEnabled) foleyRef.current?.unlock();
+                else foleyRef.current?.silence();
+                setIsPlaying(next);
+              }}
               style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '5px', padding: '6px 14px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
             >
               {isPlaying ? <Pause size={14} /> : <Play size={14} />}
@@ -958,6 +981,19 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             >
               <Radio size={12} />
               <span>{hdVoiceEnabled ? 'HD Voice On' : 'HD Voice Off (Free)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !markerSfxEnabled;
+                if (next) foleyRef.current?.unlock();
+                else foleyRef.current?.silence();
+                setMarkerSfxEnabled(next);
+              }}
+              title="Toggle subtle dry-erase marker & felt eraser sound texture"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: '#1E293B', color: markerSfxEnabled ? '#93C5FD' : '#64748B', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '11px', cursor: 'pointer' }}
+            >
+              <span>{markerSfxEnabled ? 'Pen SFX On' : 'SFX Off'}</span>
             </button>
             <button
               type="button"
