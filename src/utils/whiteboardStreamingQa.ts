@@ -10,6 +10,7 @@ import {
   LEFT_ZONE_X,
   RIGHT_ZONE_X,
   SAFE_BOTTOM_Y,
+  anchorLinkedArrow,
   anchorWorkedArrayPointer,
   estimateElementHeight,
   isFullWidthBand,
@@ -111,7 +112,12 @@ export function placeNextQaElement(
     return el;
   }
 
-  if (el.targetId || type === 'arrow') {
+  if (type === 'arrow') {
+    anchorLinkedArrow(el, cursor.elementsById);
+    return el;
+  }
+
+  if (el.targetId) {
     return el;
   }
 

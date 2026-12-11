@@ -14,6 +14,7 @@ import {
   getBoardZoneRect,
 } from './teachingWhiteboard';
 import { computeStepElementSchedule, computeWorkedArrayGeometry, wrapCodeSnippetLines } from './sequentialStrokeHelper';
+import { computeBorderAnchorPair } from './whiteboardDiagramLayout';
 
 export type MicroActionKind =
   | 'pan_camera'
@@ -129,6 +130,9 @@ export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: num
   }
   if (type === 'math_plot') {
     return Math.max(205, Math.min(290, explicitH ?? 240));
+  }
+  if (type === 'diagram') {
+    return Math.max(200, Math.min(310, explicitH ?? 250));
   }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = Math.min(6, Math.max(2, wrapCodeSnippetLines(el.text || '', 72, 6).length));
@@ -252,9 +256,10 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
     if (el.id) byId.set(el.id, el);
   }
 
-  // Anchor pointer_move coordinates dynamically onto measured worked_array cell geometry
+  // Anchor pointer_move and ID-linked arrow coordinates dynamically onto laid-out boxes
   for (const el of resolved) {
     anchorWorkedArrayPointer(el, byId);
+    anchorLinkedArrow(el, byId);
   }
 
   return resolved;
@@ -288,6 +293,26 @@ export function anchorWorkedArrayPointer(
   el.x2 = geom.startX + toIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
   el.y = anchorY;
   el.y2 = anchorY;
+}
+
+/** Shared fromId -> targetId arrow anchoring helper reused by static zone layout and live Q&A streams. */
+export function anchorLinkedArrow(
+  el: TeachingBoardElementDto,
+  byId: Map<string, TeachingBoardElementDto>
+): void {
+  if ((el.type || '').toLowerCase() !== 'arrow' || (!el.fromId && !el.targetId)) return;
+  const fromEl = el.fromId ? byId.get(el.fromId) : undefined;
+  const toEl = el.targetId ? byId.get(el.targetId) : undefined;
+  if (!fromEl || !toEl) return;
+  const pair = computeBorderAnchorPair(
+    { x: fromEl.x ?? 48, y: fromEl.y ?? 84, width: fromEl.width ?? 220, height: fromEl.height ?? 100 },
+    { x: toEl.x ?? 554, y: toEl.y ?? 92, width: toEl.width ?? 220, height: toEl.height ?? 100 },
+    5
+  );
+  el.x = Math.round(pair.x1);
+  el.y = Math.round(pair.y1);
+  el.x2 = Math.round(pair.x2);
+  el.y2 = Math.round(pair.y2);
 }
 
 function resolveWordTriggerRatio(
@@ -365,7 +390,7 @@ function expandElementToMicroActions(
     return out;
   }
 
-  if (type === 'network_graph' || type === 'tree_graph') {
+  if (type === 'network_graph' || type === 'tree_graph' || type === 'diagram') {
     pushSlice('draw_node', el.text || 'plot nodes', 0, 0.56, 0);
     pushSlice('draw_edge', 'connect edges', 0.56, 1.0, 1);
     return out;

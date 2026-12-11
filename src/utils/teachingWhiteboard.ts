@@ -37,6 +37,11 @@ import {
 } from './whiteboardDiagrams';
 import { drawVectorScenePrimitive } from './whiteboardVectorScene';
 import { drawGridMatrixPrimitive, drawMathPlotPrimitive } from './whiteboardGridMath';
+import {
+  clampPointToBoxBorder,
+  computeBorderAnchorPair,
+  drawDiagramPrimitive,
+} from './whiteboardDiagramLayout';
 
 const DIAGRAM_DRAWERS: Record<string, typeof drawTreeGraphPrimitive> = {
   tree_graph: drawTreeGraphPrimitive,
@@ -45,6 +50,7 @@ const DIAGRAM_DRAWERS: Record<string, typeof drawTreeGraphPrimitive> = {
   vector_scene: drawVectorScenePrimitive,
   grid_matrix: drawGridMatrixPrimitive,
   math_plot: drawMathPlotPrimitive,
+  diagram: drawDiagramPrimitive,
 };
 
 export interface TeachingPoint {
@@ -1517,17 +1523,39 @@ function drawStepElement(
     activeTip = qRes.tip || barTip;
     resultBox = { x, y, width: Math.max(w, qRes.width + 20), height: Math.max(56, qRes.height + 20) };
   } else if (type === 'arrow') {
-    const x2 = el.x2 ?? x + 120;
-    const y2 = bandTop + (el.y2 ?? el.y ?? 120);
+    const rawFrom = el.fromId ? measuredMap.get(el.fromId) : undefined;
+    const manualX2 = el.x2 ?? x + 120;
+    const manualY2 = bandTop + (el.y2 ?? el.y ?? 120);
+    let sx = x;
+    let sy = y;
+    let x2 = manualX2;
+    let y2 = manualY2;
+
+    if (rawFrom && rawTarget) {
+      const pair = computeBorderAnchorPair(rawFrom, rawTarget, 5);
+      sx = pair.x1;
+      sy = pair.y1;
+      x2 = pair.x2;
+      y2 = pair.y2;
+    } else if (rawTarget) {
+      const pt = clampPointToBoxBorder(sx, sy, rawTarget, 5);
+      x2 = pt.x;
+      y2 = pt.y;
+    } else if (rawFrom) {
+      const pt = clampPointToBoxBorder(manualX2, manualY2, rawFrom, 5);
+      sx = pt.x;
+      sy = pt.y;
+    }
+
     const gen = getSharedRoughGenerator();
-    const arrowDrawable = getCachedDrawable(`arrow_${x}_${y}_${x2}_${y2}`, () =>
-      gen.line(x, y, x2, y2, { roughness: 1.0, seed: stableHash(`${x}_${y}_${x2}`) })
+    const arrowDrawable = getCachedDrawable(`arrow_${Math.round(sx)}_${Math.round(sy)}_${Math.round(x2)}_${Math.round(y2)}`, () =>
+      gen.line(sx, sy, x2, y2, { roughness: 1.0, seed: stableHash(`${sx}_${sy}_${x2}`) })
     );
     const hasLabel = Boolean(el.text);
     const lineProg = hasLabel ? Math.min(1, p / 0.62) : easeOutCubic(p);
     activeTip = drawRoughDrawableProgressively(ctx, arrowDrawable, easeOutCubic(lineProg), accent.stroke, 2.5);
     if (lineProg > 0.78) {
-      const angle = Math.atan2(y2 - y, x2 - x);
+      const angle = Math.atan2(y2 - sy, x2 - sx);
       const headLen = 10;
       ctx.strokeStyle = accent.stroke;
       ctx.lineWidth = 2.4;
@@ -1539,7 +1567,7 @@ function drawStepElement(
       ctx.stroke();
     }
     if (el.text && p > 0.62) {
-      const lRes = drawHandwrittenText(ctx, el.text, (x + x2) / 2 - 42, (y + y2) / 2 - 26, (p - 0.62) / 0.38, {
+      const lRes = drawHandwrittenText(ctx, el.text, (sx + x2) / 2 - 42, (sy + y2) / 2 - 26, (p - 0.62) / 0.38, {
         color: accent.stroke,
         fontSize: 16,
         maxWidth: 180,
@@ -1547,6 +1575,12 @@ function drawStepElement(
       });
       if (lRes.tip) activeTip = lRes.tip;
     }
+    resultBox = {
+      x: Math.min(sx, x2) - 8,
+      y: Math.min(sy, y2) - 8,
+      width: Math.max(24, Math.abs(x2 - sx) + 16),
+      height: Math.max(24, Math.abs(y2 - sy) + 16),
+    };
   } else if (type === 'box') {
     const gen = getSharedRoughGenerator();
     const items = el.items || [];

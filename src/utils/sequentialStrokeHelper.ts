@@ -97,6 +97,9 @@ function estimateStrokeWeight(el: TeachingBoardElementDto): number {
   if (type === 'math_plot') {
     return Math.max(1.6, Math.min(3.5, 1.3 + (el.items?.length || 2) * 0.25));
   }
+  if (type === 'diagram') {
+    return Math.max(1.6, Math.min(4.0, 0.8 + ((el.items?.length || 4) + (el.layers?.length || 3)) * 0.25));
+  }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = (el.text || '').split('\n').filter(Boolean).length;
     return Math.max(1.2, Math.min(3.0, 0.7 + lines * 0.36));
