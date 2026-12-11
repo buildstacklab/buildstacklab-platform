@@ -9,11 +9,13 @@ import {
   VoiceClipCache,
   buildVoiceClipCacheKey,
   decodeBase64ToBlobUrl,
+  findQueuedSegmentAtMs,
   formatVoiceEngineLabel,
   resolveResumeStartMs,
   resolveVoicePlaybackRoute,
   sliceNarrationFromOffset,
   type CachedAlignedClip,
+  type QueuedVoiceSegment,
 } from '../utils/teachingVoiceClient';
 
 /** Waits for metadata so HTMLAudioElement seeks reliably to a paused/scrubbed slide offset. */
@@ -58,6 +60,9 @@ interface UseTeachingVoicePlaybackOptions {
   isPlaying: boolean;
   speed: number;
   voiceEnabled: boolean;
+  liveQaSegments?: ReadonlyArray<QueuedVoiceSegment>;
+  liveQaStreamComplete?: boolean;
+  liveQaWordTimings?: VoiceWordTimingDto[];
   onAudioTick: (currentMs: number, progress: number) => void;
   onStepComplete: () => void;
   getRecordingGraph: () => { ctx: AudioContext | null; dest: MediaStreamAudioDestinationNode | null };
@@ -65,7 +70,7 @@ interface UseTeachingVoicePlaybackOptions {
 
 /**
  * Manages local Kokoro / ElevenLabs neural TTS playback, look-ahead next-step prefetching,
- * word-level alignment timings, WebM audio graph routing, and browser speech fallback.
+ * word-level alignment timings, WebM audio graph routing, live beat queue playback, and browser fallback.
  */
 export function useTeachingVoicePlayback({
   lessonKey,
@@ -75,6 +80,9 @@ export function useTeachingVoicePlayback({
   isPlaying,
   speed,
   voiceEnabled,
+  liveQaSegments,
+  liveQaStreamComplete = false,
+  liveQaWordTimings,
   onAudioTick,
   onStepComplete,
   getRecordingGraph,
@@ -107,6 +115,9 @@ export function useTeachingVoicePlayback({
   const onStepCompleteRef = useRef(onStepComplete);
   const getRecordingGraphRef = useRef(getRecordingGraph);
   const resumeMsRef = useRef<number | undefined>(currentStepMs);
+  const liveQaSegmentsRef = useRef<ReadonlyArray<QueuedVoiceSegment>>(liveQaSegments || []);
+  const liveQaCompleteRef = useRef(Boolean(liveQaStreamComplete));
+  const wakeLiveQueueRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     onAudioTickRef.current = onAudioTick;
@@ -117,6 +128,12 @@ export function useTeachingVoicePlayback({
   useEffect(() => {
     resumeMsRef.current = currentStepMs;
   }, [currentStepMs]);
+
+  useEffect(() => {
+    liveQaSegmentsRef.current = liveQaSegments || [];
+    liveQaCompleteRef.current = Boolean(liveQaStreamComplete);
+    wakeLiveQueueRef.current?.();
+  }, [liveQaSegments, liveQaStreamComplete]);
 
   const getClipCache = useCallback((): VoiceClipCache => {
     if (!clipCacheRef.current) {
@@ -261,34 +278,172 @@ export function useTeachingVoicePlayback({
     [selectedVoiceId, voiceCatalog, getClipCache]
   );
 
-  // Look-ahead prefetch for next scene so transitions & WebM recording have zero audio gap
+  const activeStep = steps[activeStepIdx] as (TeachingBoardStepDto & { _liveQaLayout?: boolean }) | undefined;
+  const isLiveQaStep = Boolean(activeStep?._liveQaLayout);
+  const staticNarration = isLiveQaStep ? '' : (activeStep?.narration || '');
+  const staticDurationSec = isLiveQaStep ? 0 : (activeStep?.durationSec || 35);
+  const currentStepKey = staticNarration
+    ? buildVoiceClipCacheKey(activeStepIdx, selectedVoiceId || voiceCatalog?.defaultVoiceId || '', staticNarration)
+    : '';
+
+  // Look-ahead prefetch for next static scene (paused cleanly while live Q&A stream is synthesizing)
   useEffect(() => {
-    if (!isPlaying || !voiceEnabled || !studioVoiceEnabled) return;
+    if (!isPlaying || !voiceEnabled || !studioVoiceEnabled || (isLiveQaStep && !liveQaStreamComplete)) return;
     const nextIdx = activeStepIdx + 1;
     const nextStep = steps[nextIdx];
     if (!nextStep?.narration) return;
     void fetchStepClip(nextIdx, nextStep.narration);
-  }, [isPlaying, voiceEnabled, studioVoiceEnabled, activeStepIdx, steps, fetchStepClip]);
+  }, [isPlaying, voiceEnabled, studioVoiceEnabled, isLiveQaStep, liveQaStreamComplete, activeStepIdx, steps, fetchStepClip]);
 
-  const activeStep = steps[activeStepIdx];
-  const currentStepKey = activeStep?.narration
-    ? buildVoiceClipCacheKey(activeStepIdx, selectedVoiceId || voiceCatalog?.defaultVoiceId || '', activeStep.narration)
-    : '';
-
-  // Drive active step playback (Studio Kokoro/ElevenLabs audio -> Browser Speech fallback -> timed)
+  // Live queued sentence-clip scheduler (keeps playing beat 0 audio smoothly while beats 1..N arrive)
   useEffect(() => {
-    if (!isPlaying || steps.length === 0) {
-      stopAudioPlayback();
+    if (!isPlaying || !isLiveQaStep) {
+      wakeLiveQueueRef.current = null;
       return;
     }
 
     let cancelled = false;
-    const current = steps[activeStepIdx];
-    if (!current) return;
 
+    const getTotalMs = (segs: ReadonlyArray<QueuedVoiceSegment>): number =>
+      segs.length > 0 ? Math.max(800, segs[segs.length - 1].endMs) : 1200;
+
+    const playFromOffset = (playheadMs: number) => {
+      if (cancelled) return;
+      wakeLiveQueueRef.current = null;
+
+      const segs = liveQaSegmentsRef.current;
+      const segIdx = findQueuedSegmentAtMs(segs, playheadMs);
+      if (segIdx === -1) {
+        if (liveQaCompleteRef.current) {
+          onAudioTickRef.current(getTotalMs(segs), 1);
+          onStepCompleteRef.current();
+        } else {
+          wakeLiveQueueRef.current = () => playFromOffset(playheadMs);
+        }
+        return;
+      }
+
+      const seg = segs[segIdx];
+      const clampedStart = Math.max(seg.startMs, Math.min(seg.endMs, playheadMs));
+      const beatOffsetMs = clampedStart - seg.startMs;
+
+      const advanceFromSegmentEnd = () => {
+        if (!cancelled) {
+          playFromOffset(seg.endMs);
+        }
+      };
+
+      const startTimedBeat = (usingSpeech: boolean) => {
+        const startTs = performance.now();
+        const tick = (now: number) => {
+          if (cancelled) return;
+          const elapsed = Math.min(seg.endMs, clampedStart + (now - startTs) * speed);
+          const totalMs = Math.max(seg.endMs, getTotalMs(liveQaSegmentsRef.current));
+          onAudioTickRef.current(elapsed, Math.max(0.02, Math.min(1, elapsed / totalMs)));
+          if (elapsed < seg.endMs) {
+            rafRef.current = requestAnimationFrame(tick);
+          } else if (!usingSpeech) {
+            advanceFromSegmentEnd();
+          }
+        };
+        rafRef.current = requestAnimationFrame(tick);
+      };
+
+      const tryStudioClip = async () => {
+        if (!voiceEnabled || !studioVoiceEnabled || !seg.audioUrl) return false;
+        setVoiceEngineLabel(formatVoiceEngineLabel(seg.provider || voiceCatalog?.activeProvider || 'kokoro'));
+        const audio = new Audio(seg.audioUrl);
+        audio.playbackRate = speed;
+        audioRef.current = audio;
+
+        const { ctx, dest } = getRecordingGraphRef.current();
+        await routeAudioElementToGraph(audio, ctx, dest);
+        await seekAudioToResumeMs(audio, beatOffsetMs);
+        if (cancelled) return true;
+
+        const tickBeatAudio = () => {
+          if (cancelled) return;
+          const localAudioMs = audio.currentTime * 1000;
+          const globalBeatMs = Math.min(seg.endMs, seg.startMs + localAudioMs);
+          const totalMs = Math.max(seg.endMs, getTotalMs(liveQaSegmentsRef.current));
+          onAudioTickRef.current(globalBeatMs, Math.max(0.02, Math.min(1, globalBeatMs / totalMs)));
+          if (!audio.paused && !audio.ended) {
+            rafRef.current = requestAnimationFrame(tickBeatAudio);
+          }
+        };
+
+        audio.onended = advanceFromSegmentEnd;
+        audio.onerror = advanceFromSegmentEnd;
+        try {
+          await audio.play();
+          rafRef.current = requestAnimationFrame(tickBeatAudio);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      void (async () => {
+        const playedStudio = await tryStudioClip();
+        if (cancelled || playedStudio) return;
+        if (voiceEnabled && seg.speak && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
+          const beatDur = Math.max(800, seg.endMs - seg.startMs);
+          const spokenText = sliceNarrationFromOffset(seg.speak, beatOffsetMs, beatDur);
+          const utt = new SpeechSynthesisUtterance(spokenText);
+          utt.rate = speed;
+          utt.onend = advanceFromSegmentEnd;
+          utt.onerror = advanceFromSegmentEnd;
+          utteranceRef.current = utt;
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(utt);
+          startTimedBeat(true);
+        } else {
+          setVoiceEngineLabel(formatVoiceEngineLabel(voiceEnabled ? 'browser' : 'silent'));
+          startTimedBeat(false);
+        }
+      })();
+    };
+
+    const initialSegs = liveQaSegmentsRef.current;
+    const totalNow = getTotalMs(initialSegs);
+    const startMs =
+      liveQaCompleteRef.current && initialSegs.length > 0
+        ? resolveResumeStartMs(resumeMsRef.current, totalNow)
+        : Math.max(0, resumeMsRef.current ?? 0);
+    playFromOffset(startMs);
+
+    return () => {
+      cancelled = true;
+      wakeLiveQueueRef.current = null;
+      stopAudioPlayback();
+    };
+  }, [
+    lessonKey,
+    isPlaying,
+    isLiveQaStep,
+    activeStepIdx,
+    speed,
+    voiceEnabled,
+    studioVoiceEnabled,
+    voiceCatalog,
+    routeAudioElementToGraph,
+    stopAudioPlayback,
+  ]);
+
+  // Drive active static step playback (Studio Kokoro/ElevenLabs audio -> Browser Speech fallback -> timed)
+  useEffect(() => {
+    if (!isPlaying || isLiveQaStep || !staticNarration) {
+      if (!isPlaying && !isLiveQaStep) {
+        stopAudioPlayback();
+      }
+      return;
+    }
+
+    let cancelled = false;
     const route = resolveVoicePlaybackRoute({
       voiceEnabled,
-      hasNarration: Boolean(current.narration),
+      hasNarration: Boolean(staticNarration),
       catalogResolved,
       studioVoiceEnabled,
     });
@@ -315,7 +470,7 @@ export function useTeachingVoicePlayback({
     const startPlayback = async () => {
       await Promise.resolve();
       if (cancelled) return;
-      const mediaDurationMs = Math.max(7500, (current.durationSec || 35) * 1000);
+      const mediaDurationMs = Math.max(7500, staticDurationSec * 1000);
       const initialResumeMs = resolveResumeStartMs(resumeMsRef.current, mediaDurationMs);
       if (initialResumeMs === 0) {
         onAudioTickRef.current(0, 0.02);
@@ -334,7 +489,7 @@ export function useTeachingVoicePlayback({
 
       if (route === 'studio') {
         setSynthesizingKey(currentStepKey);
-        const clip = await fetchStepClip(activeStepIdx, current.narration);
+        const clip = await fetchStepClip(activeStepIdx, staticNarration);
         setSynthesizingKey(null);
         if (cancelled) return;
 
@@ -396,7 +551,7 @@ export function useTeachingVoicePlayback({
 
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
-        const spokenText = sliceNarrationFromOffset(current.narration, initialResumeMs, mediaDurationMs);
+        const spokenText = sliceNarrationFromOffset(staticNarration, initialResumeMs, mediaDurationMs);
         const utt = new SpeechSynthesisUtterance(spokenText);
         utt.rate = speed;
         utt.onend = () => {
@@ -424,8 +579,10 @@ export function useTeachingVoicePlayback({
   }, [
     lessonKey,
     isPlaying,
+    isLiveQaStep,
     activeStepIdx,
-    steps,
+    staticNarration,
+    staticDurationSec,
     speed,
     voiceEnabled,
     catalogResolved,
@@ -451,8 +608,11 @@ export function useTeachingVoicePlayback({
   }, []);
 
   const stepWordTimingsMap = stepTimingsState.lessonKey === lessonKey ? stepTimingsState.byStep : undefined;
-  const activeWordTimings =
-    clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx ? clipMeta.words : [];
+  const activeWordTimings = isLiveQaStep && liveQaWordTimings
+    ? liveQaWordTimings
+    : clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx
+      ? clipMeta.words
+      : [];
   const clipCached =
     clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx ? clipMeta.cached : false;
   const isSynthesizingVoice = Boolean(

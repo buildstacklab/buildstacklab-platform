@@ -641,3 +641,5 @@ export interface SaveWhiteboardRequest {
   thumbnailDataUrl?: string;
   lesson: TeachingBoardLessonDto;
 }
+
+export type { AskWhiteboardRequest, WhiteboardStreamBeatEvent } from '../sdk/generated/models';
