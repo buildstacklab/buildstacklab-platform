@@ -6,6 +6,7 @@ import type {
 import type { Drawable } from 'roughjs/bin/core';
 import {
   buildHandwrittenLayout,
+  computePenTravelTip,
   drawHandwrittenText,
   drawRoughDrawableProgressively,
   findTokenBoxInLayout,
@@ -29,11 +30,25 @@ export interface TeachingStroke {
 }
 
 export type TeachingTool = 'pan' | 'pen' | 'highlighter' | 'eraser';
+export type BoardCursorStyle = 'stylus' | 'hand_marker';
 
 export const STUDIO_SLIDE_WIDTH = 1120;
 export const STUDIO_SLIDE_HEIGHT = 620;
 export const STEP_BAND_HEIGHT = 620;
 export const BOARD_CONTENT_WIDTH = 1120;
+export const ZONE_GAP = 72;
+
+export interface BoardRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface BoardCamera {
+  pan: { x: number; y: number };
+  zoom: number;
+}
 
 interface AccentStyle {
   stroke: string;
@@ -148,6 +163,73 @@ function cleanToken(w: string): string {
 function easeOutCubic(t: number): number {
   const c = Math.max(0, Math.min(1, t));
   return 1 - Math.pow(1 - c, 3);
+}
+
+export function easeInOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+/** Computes a balanced 2D grid position for each lesson beat on one persistent virtual whiteboard. */
+export function getBoardZoneRect(stepIndex: number, totalSteps: number): BoardRect {
+  const safeTotal = Math.max(1, totalSteps);
+  const cols = safeTotal <= 1 ? 1 : safeTotal <= 4 ? 2 : 3;
+  const idx = Math.max(0, stepIndex);
+  const col = idx % cols;
+  const row = Math.floor(idx / cols);
+  return {
+    x: col * (STUDIO_SLIDE_WIDTH + ZONE_GAP),
+    y: row * (STEP_BAND_HEIGHT + ZONE_GAP),
+    width: STUDIO_SLIDE_WIDTH,
+    height: STEP_BAND_HEIGHT,
+  };
+}
+
+/** Returns the tight world bounding rectangle enclosing all steps on the continuous whiteboard. */
+export function getBoardOverviewRect(totalSteps: number): BoardRect {
+  const safeTotal = Math.max(1, totalSteps);
+  const cols = safeTotal <= 1 ? 1 : safeTotal <= 4 ? 2 : 3;
+  const usedCols = Math.min(cols, safeTotal);
+  const rows = Math.ceil(safeTotal / cols);
+  return {
+    x: 0,
+    y: 0,
+    width: usedCols * STUDIO_SLIDE_WIDTH + (usedCols - 1) * ZONE_GAP,
+    height: rows * STEP_BAND_HEIGHT + (rows - 1) * ZONE_GAP,
+  };
+}
+
+/** Computes pan and zoom to cleanly frame any world rectangle inside the viewport. */
+export function computeCameraForTarget(
+  viewportW: number,
+  viewportH: number,
+  target: BoardRect,
+  padding = 28
+): BoardCamera {
+  const cw = Math.max(320, viewportW);
+  const ch = Math.max(240, viewportH);
+  const fitW = (cw - padding * 2) / Math.max(1, target.width);
+  const fitH = (ch - padding * 2) / Math.max(1, target.height);
+  const zoom = Math.min(1.18, Math.max(0.22, Math.min(fitW, fitH)));
+  return {
+    zoom,
+    pan: {
+      x: (cw - target.width * zoom) / 2 - target.x * zoom,
+      y: (ch - target.height * zoom) / 2 - target.y * zoom,
+    },
+  };
+}
+
+/** Smoothly eases between two virtual camera transforms. */
+export function interpolateCamera(from: BoardCamera, to: BoardCamera, t: number): BoardCamera {
+  const e = easeInOutCubic(t);
+  return {
+    zoom: from.zoom + (to.zoom - from.zoom) * e,
+    pan: {
+      x: from.pan.x + (to.pan.x - from.pan.x) * e,
+      y: from.pan.y + (to.pan.y - from.pan.y) * e,
+    },
+  };
 }
 
 /**
@@ -917,6 +999,7 @@ function drawWorkedArray(
   const cellY = y + 48;
   const cellH = Math.min(54, Math.max(40, h - 78));
   const gen = getSharedRoughGenerator();
+  let activeTip: InkTip | null = null;
 
   cells.forEach((rawCell, idx) => {
     const enterThreshold = (idx / Math.max(1, cellCount)) * 0.45;
@@ -925,9 +1008,11 @@ function drawWorkedArray(
     const cx = startX + idx * (cellW + gap);
     const isHighlighted = activeSet.has(idx) && p > 0.35;
 
-    const eqIdx = rawCell.includes('=') ? rawCell.indexOf('=') : rawCell.indexOf(':');
+    const arrowSep = rawCell.indexOf('=>');
+    const eqIdx = arrowSep > 0 ? arrowSep : (rawCell.includes('=') ? rawCell.indexOf('=') : rawCell.indexOf(':'));
+    const sepLen = arrowSep > 0 ? 2 : 1;
     const topHeader = eqIdx > 0 ? rawCell.slice(0, eqIdx).trim() : `[${idx}]`;
-    const val = eqIdx > 0 ? rawCell.slice(eqIdx + 1).trim() : rawCell;
+    const val = eqIdx > 0 ? rawCell.slice(eqIdx + sepLen).trim() : rawCell;
 
     ctx.save();
     ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
@@ -946,7 +1031,8 @@ function drawWorkedArray(
         ctx.fillStyle = accent.fill;
         ctx.fillRect(cx + 2, cellY + 2, cellW - 4, cellH - 4);
       }
-      drawRoughDrawableProgressively(ctx, cellDrawable, cellProg, isHighlighted ? accent.stroke : palette.textPrimary, isHighlighted ? 2.4 : 1.6);
+      const bTip = drawRoughDrawableProgressively(ctx, cellDrawable, cellProg, isHighlighted ? accent.stroke : palette.textPrimary, isHighlighted ? 2.4 : 1.6);
+      if (bTip) activeTip = bTip;
     } else {
       ctx.globalAlpha = cellProg;
       drawRoundedRectPath(ctx, cx, cellY, cellW, cellH, 8);
@@ -955,15 +1041,40 @@ function drawWorkedArray(
       ctx.strokeStyle = isHighlighted ? accent.stroke : palette.sectionBorder;
       ctx.lineWidth = isHighlighted ? 2.4 : 1.2;
       ctx.stroke();
+      if (cellProg < 0.99) {
+        activeTip = { x: cx + cellW * cellProg, y: cellY + cellH, angle: 0 };
+      }
     }
 
     ctx.font = isHighlighted ? '700 17px "JetBrains Mono", monospace' : '600 15px "JetBrains Mono", monospace';
     ctx.fillStyle = isHighlighted ? accent.text : palette.textPrimary;
     ctx.fillText(String(val), cx + cellW / 2, cellY + cellH / 2 + 6, cellW - 8);
+    if (isHighlighted) {
+      ctx.font = '700 11px Inter, system-ui, sans-serif';
+      ctx.fillStyle = accent.stroke;
+      ctx.fillText('▲', cx + cellW / 2, cellY + cellH + 15);
+    }
     ctx.restore();
   });
 
-  return { box: { x, y, width: w, height: h }, tip: null };
+  if (el.activeIndices && el.activeIndices.length === 2 && p > 0.55) {
+    const [aIdx, bIdx] = [...el.activeIndices].sort((m, n) => m - n);
+    if (aIdx >= 0 && bIdx < cellCount && aIdx < bIdx) {
+      const ax = startX + aIdx * (cellW + gap) + cellW / 2;
+      const bx = startX + bIdx * (cellW + gap) + cellW / 2;
+      const arcTop = cellY - 28;
+      const arcDrawable = getCachedDrawable(`arr_arc_${Math.round(ax)}_${Math.round(bx)}_${Math.round(cellY)}`, () =>
+        gen.curve([[ax, cellY - 14], [(ax + bx) / 2, arcTop], [bx, cellY - 14]], {
+          roughness: 0.9,
+          seed: stableHash(`arc_${aIdx}_${bIdx}_${x}`),
+        })
+      );
+      const arcTip = drawRoughDrawableProgressively(ctx, arcDrawable, clampRatio(p, 0.55, 0.35), accent.stroke, 2.0);
+      if (arcTip) activeTip = arcTip;
+    }
+  }
+
+  return { box: { x, y, width: w, height: h }, tip: activeTip };
 }
 
 function drawCodeSpotlight(
@@ -976,7 +1087,7 @@ function drawCodeSpotlight(
   p: number,
   accent: AccentStyle,
   palette: Palette
-): MeasuredBox {
+): { box: MeasuredBox; tip: InkTip | null } {
   drawRoundedRectPath(ctx, x, y, w, h, 10);
   ctx.fillStyle = palette.codeBg;
   ctx.fill();
@@ -996,6 +1107,7 @@ function drawCodeSpotlight(
   const activeLines = new Set(el.activeIndices || []);
   const hasSpotlight = activeLines.size > 0 && p > 0.3;
   const lineH = 22;
+  let activeTip: InkTip | null = null;
 
   allLines.forEach((rawLine, idx) => {
     const lineStart = 0.05 + idx * 0.12;
@@ -1016,12 +1128,131 @@ function drawCodeSpotlight(
     ctx.fillStyle = '#94A3B8';
     ctx.fillText(`${idx + 1}`, x + 18, ly);
 
-    const typedLine = sliceTypedText(rawLine, Math.min(1, (p - lineStart) * 3));
+    const lineProg = Math.min(1, (p - lineStart) * 3);
+    const typedLine = sliceTypedText(rawLine, lineProg);
     ctx.font = '500 13px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillStyle = isSpotlight ? palette.codeText : palette.codeDim;
     ctx.fillText(typedLine, x + 42, ly, w - 58);
+    if (lineProg < 0.99) {
+      activeTip = { x: Math.min(x + w - 18, x + 42 + typedLine.length * 7.8), y: ly - 4, angle: 0 };
+    }
   });
-  return { x, y, width: w, height: h };
+  return { box: { x, y, width: w, height: h }, tip: activeTip };
+}
+
+function drawStrikeOut(
+  ctx: CanvasRenderingContext2D,
+  box: MeasuredBox,
+  p: number,
+  accent: AccentStyle
+): InkTip | null {
+  const gen = getSharedRoughGenerator();
+  const padX = 4;
+  const padY = 4;
+  const x1 = box.x - padX;
+  const y1 = box.y + box.height - padY;
+  const x2 = box.x + Math.max(18, box.width) + padX;
+  const y2 = box.y + padY;
+  const seed = stableHash(`strike_${Math.round(x1)}_${Math.round(y1)}`);
+  const d1 = getCachedDrawable(`st1_${seed}_${Math.round(x2)}`, () =>
+    gen.line(x1, y1, x2, y2, { roughness: 1.35, bowing: 1.2, seed })
+  );
+  const t1 = drawRoughDrawableProgressively(ctx, d1, Math.min(1, p * 1.65), accent.stroke, 2.8);
+  let t2: InkTip | null = null;
+  if (p > 0.45) {
+    const d2 = getCachedDrawable(`st2_${seed}_${Math.round(x2)}`, () =>
+      gen.line(x1, y2, x2, y1, { roughness: 1.35, bowing: 1.2, seed: seed + 7 })
+    );
+    t2 = drawRoughDrawableProgressively(ctx, d2, (p - 0.45) / 0.55, accent.stroke, 2.6);
+  }
+  return t2 || t1;
+}
+
+function drawEraseSweep(
+  ctx: CanvasRenderingContext2D,
+  box: MeasuredBox,
+  p: number,
+  palette: Palette
+): InkTip | null {
+  const passes = 4;
+  const stepY = Math.max(8, box.height / passes);
+  const totalDist = passes * box.width;
+  const curDist = totalDist * easeOutCubic(p);
+  let remaining = curDist;
+  let tip: InkTip | null = null;
+
+  ctx.save();
+  ctx.strokeStyle = palette.sectionBg;
+  ctx.lineWidth = Math.max(12, stepY * 1.15);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+
+  for (let i = 0; i < passes && remaining > 0; i++) {
+    const rowY = box.y + stepY * (i + 0.5);
+    const leftToRight = i % 2 === 0;
+    const startX = leftToRight ? box.x : box.x + box.width;
+    const segLen = Math.min(box.width, remaining);
+    const endX = leftToRight ? startX + segLen : startX - segLen;
+    if (i === 0) ctx.moveTo(startX, rowY);
+    else ctx.lineTo(startX, rowY);
+    ctx.lineTo(endX, rowY);
+    tip = { x: endX, y: rowY, angle: leftToRight ? 0 : Math.PI };
+    remaining -= segLen;
+  }
+  ctx.stroke();
+  ctx.restore();
+  return p >= 0.99 ? null : tip;
+}
+
+function drawPointerMove(
+  ctx: CanvasRenderingContext2D,
+  el: TeachingBoardElementDto,
+  x: number,
+  y: number,
+  bandTop: number,
+  p: number,
+  accent: AccentStyle,
+  palette: Palette
+): { box: MeasuredBox; tip: InkTip | null } {
+  const x2 = el.x2 ?? x + 100;
+  const y2 = bandTop + (el.y2 ?? el.y ?? 80);
+  const e = easeInOutCubic(p);
+  const cx = x + (x2 - x) * e;
+  const cy = y + (y2 - y) * e - Math.sin(e * Math.PI) * 14;
+  const label = (el.text || 'ptr').trim();
+
+  ctx.save();
+  ctx.setLineDash([5, 5]);
+  ctx.strokeStyle = accent.stroke;
+  ctx.globalAlpha = 0.45;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo((x + x2) / 2, Math.min(y, y2) - 22, cx, cy);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.globalAlpha = 1;
+  ctx.font = '700 12px "JetBrains Mono", monospace';
+  const badgeW = Math.max(28, ctx.measureText(label).width + 14);
+  drawRoundedRectPath(ctx, cx - badgeW / 2, cy - 12, badgeW, 24, 6);
+  ctx.fillStyle = accent.fill;
+  ctx.fill();
+  ctx.strokeStyle = accent.stroke;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = palette.isPaper ? accent.text : '#F8FAFC';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, cx, cy);
+  ctx.restore();
+
+  const angle = Math.atan2(y2 - y, x2 - x);
+  return {
+    box: { x: cx - badgeW / 2, y: cy - 12, width: badgeW, height: 24 },
+    tip: p >= 0.99 ? null : { x: cx, y: cy, angle },
+  };
 }
 
 function drawStepElement(
@@ -1097,11 +1328,21 @@ function drawStepElement(
     resultBox = res.box;
     activeTip = res.tip;
   } else if (type === 'code_spotlight' || type === 'code') {
-    resultBox = drawCodeSpotlight(ctx, el, x, y, w, h, p, accent, palette);
+    const res = drawCodeSpotlight(ctx, el, x, y, w, h, p, accent, palette);
+    resultBox = res.box;
+    activeTip = res.tip;
   } else if (type === 'pen_circle') {
     activeTip = drawRoughPenCircle(ctx, targetBox, p, accent);
   } else if (type === 'pen_underline') {
     activeTip = drawRoughPenUnderline(ctx, targetBox, p, accent);
+  } else if (type === 'strike_out') {
+    activeTip = drawStrikeOut(ctx, targetBox, p, accent);
+  } else if (type === 'erase_rect') {
+    activeTip = drawEraseSweep(ctx, targetBox, p, palette);
+  } else if (type === 'pointer_move') {
+    const res = drawPointerMove(ctx, el, x, y, bandTop, p, accent, palette);
+    resultBox = res.box;
+    activeTip = res.tip;
   } else if (type === 'pdf_excerpt') {
     ctx.globalAlpha = easeOutCubic(p * 2);
     ctx.fillStyle = accent.stroke;
@@ -1172,18 +1413,30 @@ function drawStepElement(
   } else if (type === 'callout' || type === 'highlight') {
     const text = el.text || '';
     const inkStyle = chooseAnnotationInkStyle(text);
-    const hw = drawHandwrittenText(ctx, text, x + 10, y + 10, p, {
+    const dims = measureHandwrittenText(text, 19, Math.max(120, w - 24), inkStyle);
+    const cardW = Math.max(w, dims.width + 26);
+    const cardH = Math.max(38, dims.height + 18);
+    ctx.save();
+    ctx.globalAlpha = easeOutCubic(Math.min(1, p * 2.2));
+    drawRoundedRectPath(ctx, x, y, cardW, cardH, 8);
+    ctx.fillStyle = accent.fill;
+    ctx.fill();
+    ctx.fillStyle = accent.stroke;
+    ctx.fillRect(x, y + 4, 3.5, cardH - 8);
+    ctx.restore();
+
+    const hw = drawHandwrittenText(ctx, text, x + 12, y + 9, p, {
       color: accent.stroke,
       fontSize: 19,
-      maxWidth: w - 20,
+      maxWidth: Math.max(120, w - 24),
       style: inkStyle,
     });
     resultBox = {
       x,
       y,
-      width: hw.width + 20,
-      height: hw.height + 16,
-      resolveTokenBox: createInkTokenResolver(text, x + 10, y + 10, 19, w - 20),
+      width: cardW,
+      height: Math.max(cardH, hw.height + 18),
+      resolveTokenBox: createInkTokenResolver(text, x + 12, y + 9, 19, Math.max(120, w - 24)),
     };
     activeTip = hw.tip;
   } else {
@@ -1314,22 +1567,27 @@ function getFallbackPointerTip(
   return { x: x + w * 0.45, y: y + Math.min(h * 0.5, 42), angle: 0 };
 }
 
+function drawCursorShadowAndBead(ctx: CanvasRenderingContext2D, pt: InkTip, isPaper: boolean, baseAlpha: number) {
+  const lifted = Boolean(pt.lifted);
+  ctx.globalAlpha = lifted ? baseAlpha * 0.55 : baseAlpha;
+  ctx.fillStyle = isPaper ? 'rgba(15, 23, 42, 0.16)' : 'rgba(96, 165, 250, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(pt.x + (lifted ? 5 : 2), pt.y + (lifted ? 8 : 1.5), lifted ? 6 : 4.5, lifted ? 2.8 : 2.2, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (!lifted) {
+    ctx.fillStyle = isPaper ? '#1D4ED8' : '#93C5FD';
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 /** Draws a subtle translucent angled stylus/tablet pen nib whose tip lands directly on active ink. */
 function drawStylusNibCursor(ctx: CanvasRenderingContext2D, pt: InkTip, isPaper: boolean, isActivelyWriting = true) {
   ctx.save();
   const baseAlpha = isActivelyWriting ? 1 : 0.46;
-
-  // Contact shadow + tiny wet ink bead right under nib tip
-  ctx.globalAlpha = baseAlpha;
-  ctx.fillStyle = isPaper ? 'rgba(15, 23, 42, 0.16)' : 'rgba(96, 165, 250, 0.28)';
-  ctx.beginPath();
-  ctx.ellipse(pt.x + 2, pt.y + 1.5, 4.5, 2.2, 0.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = isPaper ? '#1D4ED8' : '#93C5FD';
-  ctx.beginPath();
-  ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
-  ctx.fill();
+  drawCursorShadowAndBead(ctx, pt, isPaper, baseAlpha);
 
   // Tilt stylus body up-and-right (~1:30 posture) so barrel stays over empty margin, not written text
   const tilt = -Math.PI * 0.30 + Math.cos(pt.angle ?? 0) * 0.14;
@@ -1370,6 +1628,98 @@ function drawStylusNibCursor(ctx: CanvasRenderingContext2D, pt: InkTip, isPaper:
   ctx.restore();
 }
 
+/** Draws an illustrated human hand holding a whiteboard dry-erase marker aligned cleanly at the active tip. */
+function drawHandMarkerCursor(ctx: CanvasRenderingContext2D, pt: InkTip, isPaper: boolean, isActivelyWriting = true) {
+  ctx.save();
+  const baseAlpha = isActivelyWriting ? 0.96 : 0.52;
+  drawCursorShadowAndBead(ctx, pt, isPaper, baseAlpha);
+
+  const tilt = -Math.PI * 0.27 + Math.cos(pt.angle ?? 0) * 0.12;
+  ctx.translate(pt.x, pt.y);
+  ctx.rotate(tilt);
+
+  // Felt chisel nib + marker collar
+  ctx.globalAlpha = baseAlpha;
+  ctx.fillStyle = isPaper ? '#1D4ED8' : '#60A5FA';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(9, -2.8);
+  ctx.lineTo(9, 2.8);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(9, -4.2, 6, 8.4);
+
+  // White dry-erase marker barrel + blue end stripe
+  ctx.fillStyle = isPaper ? '#F8FAFC' : '#E2E8F0';
+  ctx.strokeStyle = isPaper ? '#94A3B8' : '#475569';
+  ctx.lineWidth = 1.2;
+  drawRoundedRectPath(ctx, 15, -5.2, 54, 10.4, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#2563EB';
+  ctx.fillRect(57, -5.0, 10, 10.0);
+
+  // Stylized warm hand & fingers gripping marker barrel from upper-right (keeps left ink unobstructed)
+  const skinFill = '#F4C7A1';
+  const skinStroke = '#B47B56';
+  ctx.fillStyle = skinFill;
+  ctx.strokeStyle = skinStroke;
+  ctx.lineWidth = 1.3;
+
+  // Palm/knuckle bridge behind barrel
+  ctx.beginPath();
+  ctx.moveTo(28, 3);
+  ctx.quadraticCurveTo(54, 18, 72, 10);
+  ctx.quadraticCurveTo(79, -2, 66, -12);
+  ctx.quadraticCurveTo(44, -14, 28, -5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Index finger resting along top of marker
+  ctx.beginPath();
+  ctx.moveTo(22, -4.5);
+  ctx.quadraticCurveTo(34, -11, 52, -7.5);
+  ctx.quadraticCurveTo(55, -3.5, 49, -1.5);
+  ctx.quadraticCurveTo(33, -2, 22, -2.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Thumb wrapping gently underneath barrel
+  ctx.beginPath();
+  ctx.moveTo(25, 4.5);
+  ctx.quadraticCurveTo(37, 13, 50, 7.5);
+  ctx.quadraticCurveTo(52, 3, 45, 2.5);
+  ctx.quadraticCurveTo(34, 3, 25, 3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function getElementAnchorTip(
+  el: TeachingBoardElementDto,
+  bandTop: number,
+  measuredMap: Map<string, MeasuredBox>
+): InkTip {
+  const x = el.x ?? 48;
+  const y = bandTop + (el.y ?? 32);
+  if (el.targetId) {
+    const rawTarget = measuredMap.get(el.targetId);
+    const tokenBox = rawTarget && el.targetToken ? rawTarget.resolveTokenBox?.(el.targetToken) : null;
+    const box = tokenBox || rawTarget;
+    if (box) {
+      return { x: box.x, y: box.y + box.height * 0.5, angle: 0 };
+    }
+  }
+  return { x, y: y + 14, angle: 0 };
+}
+
 function renderSingleStepSlide(
   ctx: CanvasRenderingContext2D,
   step: TeachingBoardStepDto,
@@ -1381,8 +1731,14 @@ function renderSingleStepSlide(
   stepProg: number,
   tokens: string[],
   wordTimings: VoiceWordTimingDto[] | undefined,
-  palette: Palette
+  palette: Palette,
+  zoneOriginX = 0,
+  cursorStyle: BoardCursorStyle = 'stylus'
 ) {
+  ctx.save();
+  if (zoneOriginX !== 0) {
+    ctx.translate(zoneOriginX, 0);
+  }
   const slideHeight = STEP_BAND_HEIGHT - 24;
   drawRoundedRectPath(ctx, 20, bandTop, BOARD_CONTENT_WIDTH - 40, slideHeight, 14);
   ctx.fillStyle = palette.sectionBg;
@@ -1434,27 +1790,31 @@ function renderSingleStepSlide(
     if (el.id && (t === 'handwrite' || t === 'callout' || t === 'highlight')) {
       const txt = el.text || '';
       const fontSz = t === 'handwrite' ? 20 : 19;
-      const boxW = t === 'handwrite' ? el.width ?? 320 : (el.width ?? 320) - 20;
+      const boxW = t === 'handwrite' ? (el.width ?? 320) : Math.max(120, (el.width ?? 320) - 24);
       const inkStyle = chooseAnnotationInkStyle(txt);
       const dims = measureHandwrittenText(txt, fontSz, boxW, inkStyle);
-      const originX = (el.x ?? 48) + (t === 'handwrite' ? 0 : 10);
-      const originY = bandTop + 22 + (el.y ?? 32) + (t === 'handwrite' ? 0 : 10);
+      const originX = (el.x ?? 48) + (t === 'handwrite' ? 0 : 12);
+      const originY = bandTop + 22 + (el.y ?? 32) + (t === 'handwrite' ? 0 : 9);
       measuredMap.set(el.id, {
         x: el.x ?? 48,
         y: bandTop + 22 + (el.y ?? 32),
-        width: t === 'handwrite' ? dims.width : dims.width + 20,
-        height: t === 'handwrite' ? dims.height : dims.height + 16,
+        width: t === 'handwrite' ? dims.width : Math.max(el.width ?? 0, dims.width + 26),
+        height: t === 'handwrite' ? dims.height : Math.max(38, dims.height + 18),
         resolveTokenBox: createInkTokenResolver(txt, originX, originY, fontSz, boxW),
       });
     }
   });
   let activeDrawingTip: InkTip | null = null;
   let latestRevealedTip: InkTip | null = null;
+  let lastFinishedTip: InkTip | null = null;
+  let lastFinishedRatio = 0;
+  let nextPending: { ratio: number; tip: InkTip } | null = null;
+  const targetFinishMap = new Map<string, { prog: number; readyAt: number }>();
 
   const renderPass = (isOverlayPass: boolean) => {
     elements.forEach((el, elIdx) => {
       if (Boolean(el.targetId) !== isOverlayPass) return;
-      const triggerRatio = resolveTriggerRatio(el.triggerWord, elIdx, count, tokens, wordTimings);
+      let triggerRatio = resolveTriggerRatio(el.triggerWord, elIdx, count, tokens, wordTimings);
       const elType = (el.type || '').toLowerCase();
       // Keep multi-element beats continuously animating across narration rather than finishing all ink upfront
       const animSpan = isOverlayPass
@@ -1465,30 +1825,62 @@ function renderSingleStepSlide(
       let localProg: number;
       if (!isActive || stepProg >= 0.995) {
         localProg = 1;
-      } else if (elType === 'handwrite' || elType === 'callout' || elType === 'highlight') {
-        const fontSz = elType === 'handwrite' ? 20 : 19;
-        const boxW = elType === 'handwrite' ? el.width ?? 320 : (el.width ?? 320) - 20;
-        const txt = el.text || '';
-        localProg = resolveWordLockedInkProgress(
-          txt,
-          boxW,
-          fontSz,
-          chooseAnnotationInkStyle(txt),
-          stepProg,
-          triggerRatio,
-          animSpan,
-          tokens,
-          wordTimings
-        );
       } else {
-        localProg = Math.max(0, Math.min(1, (stepProg - triggerRatio) / animSpan));
+        // Dependent overlays (circle, underline, strike_out) must wait until their target element finishes drawing
+        if (isOverlayPass && el.targetId) {
+          const dep = targetFinishMap.get(el.targetId);
+          if (dep && dep.prog < 0.92) {
+            triggerRatio = Math.max(triggerRatio, Math.min(0.9, Math.max(stepProg + 0.01, dep.readyAt)));
+          } else if (dep) {
+            triggerRatio = Math.max(triggerRatio, dep.readyAt);
+          }
+        }
+        if (elType === 'handwrite' || elType === 'callout' || elType === 'highlight') {
+          const fontSz = elType === 'handwrite' ? 20 : 19;
+          const boxW = elType === 'handwrite' ? el.width ?? 320 : Math.max(120, (el.width ?? 320) - 24);
+          const txt = el.text || '';
+          localProg = resolveWordLockedInkProgress(
+            txt,
+            boxW,
+            fontSz,
+            chooseAnnotationInkStyle(txt),
+            stepProg,
+            triggerRatio,
+            animSpan,
+            tokens,
+            wordTimings
+          );
+        } else {
+          localProg = Math.max(0, Math.min(1, (stepProg - triggerRatio) / animSpan));
+        }
+      }
+
+      if (el.id && !isOverlayPass) {
+        targetFinishMap.set(el.id, {
+          prog: localProg,
+          readyAt: localProg >= 0.92 ? Math.min(stepProg, triggerRatio + animSpan) : Math.min(0.92, triggerRatio + animSpan),
+        });
+      }
+
+      if (isActive && stepProg > 0.02 && stepProg < 0.985 && localProg <= 0) {
+        if (!nextPending || triggerRatio < nextPending.ratio) {
+          nextPending = { ratio: triggerRatio, tip: getElementAnchorTip(el, bandTop + 22, measuredMap) };
+        }
       }
 
       const { tip } = drawStepElement(ctx, el, bandTop + 22, localProg, palette, measuredMap);
       if (isActive && stepProg > 0.02 && stepProg < 0.985 && localProg > 0) {
         const resolvedTip = tip || getFallbackPointerTip(el, bandTop + 22, localProg);
         latestRevealedTip = resolvedTip;
-        if (localProg < 1) activeDrawingTip = resolvedTip;
+        if (localProg < 1) {
+          activeDrawingTip = resolvedTip;
+        } else {
+          const endRatio = Math.min(0.98, triggerRatio + animSpan);
+          if (endRatio >= lastFinishedRatio) {
+            lastFinishedRatio = endRatio;
+            lastFinishedTip = resolvedTip;
+          }
+        }
       }
     });
   };
@@ -1512,10 +1904,56 @@ function renderSingleStepSlide(
     ctx.restore();
   }
 
-  const activeFocusTip = activeDrawingTip || latestRevealedTip;
-  if (activeFocusTip) {
-    drawStylusNibCursor(ctx, activeFocusTip, palette.isPaper, Boolean(activeDrawingTip));
+  let activeFocusTip: InkTip | null = activeDrawingTip;
+  if (!activeFocusTip && isActive && lastFinishedTip && nextPending) {
+    const gap = Math.max(0.015, nextPending.ratio - lastFinishedRatio);
+    const travelProg = Math.max(0, Math.min(1, (stepProg - lastFinishedRatio) / gap));
+    if (travelProg > 0.04) {
+      activeFocusTip = computePenTravelTip(lastFinishedTip, nextPending.tip, travelProg);
+    }
   }
+  activeFocusTip = activeFocusTip || latestRevealedTip;
+  if (activeFocusTip) {
+    if (cursorStyle === 'hand_marker') {
+      drawHandMarkerCursor(ctx, activeFocusTip, palette.isPaper, Boolean(activeDrawingTip));
+    } else {
+      drawStylusNibCursor(ctx, activeFocusTip, palette.isPaper, Boolean(activeDrawingTip));
+    }
+  }
+  ctx.restore();
+}
+
+function drawZoneConnector(
+  ctx: CanvasRenderingContext2D,
+  fromRect: BoardRect,
+  toRect: BoardRect,
+  palette: Palette
+) {
+  const gen = getSharedRoughGenerator();
+  const sameRow = Math.abs(fromRect.y - toRect.y) < 10;
+  const x1 = sameRow ? fromRect.x + fromRect.width - 14 : fromRect.x + fromRect.width * 0.5;
+  const y1 = sameRow ? fromRect.y + fromRect.height * 0.5 : fromRect.y + fromRect.height - 10;
+  const x2 = sameRow ? toRect.x + 14 : toRect.x + toRect.width * 0.5;
+  const y2 = sameRow ? toRect.y + toRect.height * 0.5 : toRect.y + 8;
+  const midY = fromRect.y + fromRect.height + ZONE_GAP * 0.45;
+  const seed = stableHash(`conn_${x1}_${y1}_${x2}_${y2}`);
+  const line = getCachedDrawable(`conn_${seed}`, () =>
+    sameRow
+      ? gen.line(x1, y1, x2, y2, { roughness: 1.0, seed })
+      : gen.linearPath([[x1, y1], [x1, midY], [x2, midY], [x2, y2]], { roughness: 1.0, seed })
+  );
+  drawRoughDrawableProgressively(ctx, line, 1, palette.accents.blue.stroke, 2.2);
+  const angle = sameRow ? Math.atan2(y2 - y1, x2 - x1) : Math.PI / 2;
+  ctx.save();
+  ctx.strokeStyle = palette.accents.blue.stroke;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - 9 * Math.cos(angle - Math.PI / 6), y2 - 9 * Math.sin(angle - Math.PI / 6));
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - 9 * Math.cos(angle + Math.PI / 6), y2 - 9 * Math.sin(angle + Math.PI / 6));
+  ctx.stroke();
+  ctx.restore();
 }
 
 export function renderTeachingBoardCanvas(
@@ -1529,6 +1967,8 @@ export function renderTeachingBoardCanvas(
     currentMs?: number;
     wordTimings?: VoiceWordTimingDto[];
     studioFrame?: boolean;
+    continuousBoard?: boolean;
+    cursorStyle?: BoardCursorStyle;
     userStrokes: TeachingStroke[];
     activeUserStroke: TeachingStroke | null;
     pan: { x: number; y: number };
@@ -1566,7 +2006,34 @@ export function renderTeachingBoardCanvas(
   const prevStep = opts.activeStepIndex > 0 ? opts.steps[opts.activeStepIndex - 1] : undefined;
   const syncState = computeActiveWordState(activeStep, opts.stepProgress, opts.currentMs, opts.wordTimings);
 
-  if (opts.studioFrame && activeStep) {
+  if (opts.continuousBoard) {
+    opts.steps.forEach((step, idx) => {
+      if (idx > opts.activeStepIndex) return;
+      const isActive = idx === opts.activeStepIndex;
+      const rect = getBoardZoneRect(idx, opts.steps.length);
+      if (idx > 0) {
+        drawZoneConnector(ctx, getBoardZoneRect(idx - 1, opts.steps.length), rect, palette);
+      }
+      ctx.save();
+      if (!isActive) ctx.globalAlpha = 0.88;
+      renderSingleStepSlide(
+        ctx,
+        step,
+        idx > 0 ? opts.steps[idx - 1] : undefined,
+        idx,
+        opts.steps.length,
+        rect.y + 12,
+        isActive,
+        isActive ? syncState.effectiveRatio : 1,
+        isActive ? syncState.tokens : [],
+        isActive ? opts.wordTimings : undefined,
+        palette,
+        rect.x,
+        opts.cursorStyle || 'stylus'
+      );
+      ctx.restore();
+    });
+  } else if (opts.studioFrame && activeStep) {
     renderSingleStepSlide(
       ctx,
       activeStep,
@@ -1578,7 +2045,9 @@ export function renderTeachingBoardCanvas(
       syncState.effectiveRatio,
       syncState.tokens,
       opts.wordTimings,
-      palette
+      palette,
+      0,
+      opts.cursorStyle || 'stylus'
     );
   } else {
     opts.steps.forEach((step, idx) => {
@@ -1598,7 +2067,9 @@ export function renderTeachingBoardCanvas(
         prog,
         tokens,
         isActive ? opts.wordTimings : undefined,
-        palette
+        palette,
+        0,
+        opts.cursorStyle || 'stylus'
       );
     });
   }

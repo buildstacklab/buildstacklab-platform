@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   buildHandwrittenLayout,
+  computePenTravelTip,
   findTokenBoxInLayout,
   measureHandwrittenText,
 } from './handwritingInk';
@@ -67,4 +68,14 @@ import {
   const phraseTok = findTokenBoxInLayout(multiWord, 'search range');
   assert.ok(phraseTok !== null && phraseTok.width > searchTok.width);
   assert.equal(findTokenBoxInLayout(multiWord, 'missing_word'), null);
+
+  // 9. Smooth pen-lift travel spline arcs upward mid-flight and reaches exact endpoints
+  const midTravel = computePenTravelTip({ x: 100, y: 200, angle: 0.1 }, { x: 300, y: 200, angle: -0.2 }, 0.5);
+  assert.equal(midTravel.lifted, true);
+  assert.ok(Math.abs(midTravel.x - 200) < 0.01);
+  assert.ok(midTravel.y < 190, `expected lifted arc above baseline y=200, got ${midTravel.y}`);
+  const endTravel = computePenTravelTip({ x: 100, y: 200 }, { x: 300, y: 250 }, 1);
+  assert.equal(endTravel.lifted, false);
+  assert.equal(endTravel.x, 300);
+  assert.equal(endTravel.y, 250);
 }

@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import {
   chooseAnnotationInkStyle,
   computeActiveWordState,
+  computeCameraForTarget,
+  getBoardOverviewRect,
+  getBoardZoneRect,
+  interpolateCamera,
   renderTeachingBoardCanvas,
   resolveWordLockedInkProgress,
 } from './teachingWhiteboard';
@@ -48,6 +52,7 @@ function createMockCanvas2d(): {
     quadraticCurveTo() {},
     ellipse() {},
     arc() {},
+    setLineDash() {},
     fill() {},
     stroke() {
       if (String(this.strokeStyle).toUpperCase() === '#DC2626') {
@@ -175,4 +180,110 @@ function createMockCanvas2d(): {
   const fullSpan = renderTokenBounds(false);
   const tokenSpan = renderTokenBounds(true);
   assert.ok(tokenSpan > 15 && tokenSpan < fullSpan * 0.45, `expected compact token circle (${tokenSpan}) < full line (${fullSpan})`);
+
+  // 5. Continuous multi-zone board coordinates & camera helpers frame zones cleanly without overlap
+  const z0 = getBoardZoneRect(0, 5);
+  const z1 = getBoardZoneRect(1, 5);
+  const z3 = getBoardZoneRect(3, 5);
+  assert.ok(z1.x >= z0.x + z0.width, 'zone 1 should sit cleanly to the right of zone 0');
+  assert.ok(z3.y >= z0.y + z0.height, 'zone 3 should wrap cleanly onto second row');
+  const overview = getBoardOverviewRect(5);
+  assert.ok(overview.width >= z1.x + z1.width && overview.height >= z3.y + z3.height);
+  const camA = computeCameraForTarget(1000, 600, z0);
+  const camB = computeCameraForTarget(1000, 600, z1);
+  const camMid = interpolateCamera(camA, camB, 0.5);
+  assert.ok(camMid.pan.x < camA.pan.x && camMid.pan.x > camB.pan.x);
+
+  // 6. Continuous board + new gestures (strike_out, erase_rect, pointer_move) render cleanly across zones
+  const { ctx: cbCtx, fillTextCalls: cbText, rotateCount: cbRot } = createMockCanvas2d();
+  const s1: TeachingBoardStepDto = {
+    stepNumber: 1,
+    heading: 'Zone One Setup',
+    narration: 'Initialize pointers and array.',
+    elements: [
+      { id: 'arrA', type: 'worked_array', text: 'nums', items: ['2', '7', '11'], activeIndices: [0], x: 56, y: 100, width: 420, height: 140 },
+    ],
+  };
+  const s2: TeachingBoardStepDto = {
+    stepNumber: 2,
+    heading: 'Zone Two Mutation',
+    narration: 'Cross out stale note, wipe box, and slide pointer.',
+    elements: [
+      { id: 'oldNote', type: 'handwrite', text: 'try 2 + 11', x: 556, y: 106, width: 320, color: 'slate', triggerWord: 'Cross' },
+      { id: 'st1', type: 'strike_out', targetId: 'oldNote', color: 'red', triggerWord: 'stale' },
+      { id: 'er1', type: 'erase_rect', targetId: 'oldNote', triggerWord: 'wipe' },
+      { id: 'pm1', type: 'pointer_move', text: 'R', x: 350, y: 210, x2: 240, y2: 210, color: 'amber', triggerWord: 'slide' },
+    ],
+  };
+  renderTeachingBoardCanvas(cbCtx, 1120, 630, {
+    steps: [s1, s2],
+    activeStepIndex: 1,
+    stepProgress: 0.85,
+    continuousBoard: true,
+    userStrokes: [],
+    activeUserStroke: null,
+    pan: { x: 0, y: 0 },
+    zoom: 0.5,
+    isNightMode: false,
+  });
+  assert.ok(cbText.some((t) => t.includes('BEAT 1 / 2')), 'expected persisted zone 0');
+  assert.ok(cbText.some((t) => t.includes('BEAT 2 / 2')), 'expected active zone 1');
+  assert.ok(cbText.some((t) => t.includes('R')), 'expected pointer_move badge');
+  assert.ok(cbRot() >= 1, 'expected stylus nib drawn on active zone');
+
+  // 7. Hand-holding-marker cursor style renders cleanly across mock Canvas 2D
+  const { ctx: hmCtx, rotateCount: hmRot } = createMockCanvas2d();
+  renderTeachingBoardCanvas(hmCtx, 1120, 630, {
+    steps: [s1, s2],
+    activeStepIndex: 1,
+    stepProgress: 0.55,
+    continuousBoard: true,
+    cursorStyle: 'hand_marker',
+    userStrokes: [],
+    activeUserStroke: null,
+    pan: { x: 0, y: 0 },
+    zoom: 0.5,
+    isNightMode: false,
+  });
+  assert.ok(hmRot() >= 1, 'expected rotated hand+marker cursor during active drawing');
+
+  // 8. Dependent pen_circle must NOT draw before target handwrite finishes, and => splits array label cleanly
+  const depStep: TeachingBoardStepDto = {
+    stepNumber: 1,
+    heading: 'Dependency Gate',
+    narration: 'Why lines j=0 slope 0 and j=1 slope -2 give best total cost 14.',
+    elements: [
+      { id: 'arr_dep', type: 'worked_array', text: 'Cost', items: ['i=0=>0', 'i=1=>14'], activeIndices: [1], x: 56, y: 96, width: 320, height: 140 },
+      { id: 'hw_dep', type: 'handwrite', text: 'Why: Lines j=0 slope 0 -> cost 14', x: 556, y: 120, width: 420, color: 'slate', triggerWord: 'Why' },
+      { id: 'c_dep', type: 'pen_circle', targetId: 'hw_dep', targetToken: '14', color: 'red', triggerWord: 'Why' },
+    ],
+  };
+  const { ctx: earlyCtx, redCircleXs: earlyRed, fillTextCalls: depTexts } = createMockCanvas2d();
+  renderTeachingBoardCanvas(earlyCtx, 1120, 630, {
+    steps: [depStep],
+    activeStepIndex: 0,
+    stepProgress: 0.08,
+    continuousBoard: true,
+    userStrokes: [],
+    activeUserStroke: null,
+    pan: { x: 0, y: 0 },
+    zoom: 1,
+    isNightMode: false,
+  });
+  assert.equal(earlyRed().length, 0, 'pen_circle must wait while target handwrite is still in progress');
+
+  const { ctx: lateCtx, redCircleXs: lateRed } = createMockCanvas2d();
+  renderTeachingBoardCanvas(lateCtx, 1120, 630, {
+    steps: [depStep],
+    activeStepIndex: 0,
+    stepProgress: 0.96,
+    continuousBoard: true,
+    userStrokes: [],
+    activeUserStroke: null,
+    pan: { x: 0, y: 0 },
+    zoom: 1,
+    isNightMode: false,
+  });
+  assert.ok(lateRed().length > 0, 'pen_circle should draw cleanly once target handwrite finishes');
+  assert.ok(depTexts.includes('i=0') && depTexts.includes('14'), '=> separator must preserve i=0 header and 14 value');
 }

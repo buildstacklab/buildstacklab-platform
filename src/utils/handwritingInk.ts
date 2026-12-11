@@ -53,6 +53,29 @@ export interface InkTip {
   x: number;
   y: number;
   angle?: number;
+  lifted?: boolean;
+}
+
+/**
+ * Smoothly interpolates pen/hand travel between two stroke endpoints with a gentle
+ * vertical lift arc so the nib glides across whitespace instead of teleporting.
+ */
+export function computePenTravelTip(from: InkTip, to: InkTip, ratio: number): InkTip {
+  const r = clamp(ratio, 0, 1);
+  const eased = r < 0.5 ? 4 * r * r * r : 1 - Math.pow(-2 * r + 2, 3) / 2;
+  const dist = Math.hypot(to.x - from.x, to.y - from.y);
+  const liftOffset = -Math.sin(eased * Math.PI) * Math.min(26, dist * 0.14);
+  const a0 = from.angle ?? 0;
+  const a1 = to.angle ?? 0;
+  let diff = a1 - a0;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return {
+    x: from.x + (to.x - from.x) * eased,
+    y: from.y + (to.y - from.y) * eased + liftOffset,
+    angle: a0 + diff * eased,
+    lifted: r > 0.02 && r < 0.98,
+  };
 }
 
 export interface DrawHandwritingResult {

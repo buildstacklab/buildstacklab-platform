@@ -1,6 +1,8 @@
-import React from 'react';
-import { Sparkles, Layers, Check, Copy, Play, Pause, ChevronLeft, ChevronRight, ShieldCheck, ArrowRight } from 'lucide-react';
-import type { SpatialMentalModelDto, SpatialStageDto } from '../../../services/api';
+import React, { useMemo, useState } from 'react';
+import { Sparkles, Layers, Check, Copy, Play, Pause, ChevronLeft, ChevronRight, ShieldCheck, ArrowRight, Video, Loader2 } from 'lucide-react';
+import api, { type SpatialMentalModelDto, type SpatialStageDto, type TeachingBoardLessonDto } from '../../../services/api';
+import { buildMindsEyeDeepClassContext, spatialModelToTeachingLesson } from '../../../utils/spatialToWhiteboard';
+import { WhiteboardVideoPlayer } from '../../Common/WhiteboardVideoPlayer';
 import { SpatialDiagramRenderer } from '../SpatialDiagramRenderer';
 import { getStageMeta } from './mindsEyeTopics';
 import { SceneCard } from './SceneCard';
@@ -36,10 +38,36 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
   onCopyAct,
   onGoToProbe,
 }) => {
+  const [whiteboardMovieMode, setWhiteboardMovieMode] = useState(false);
+  const [deepLessonOverride, setDeepLessonOverride] = useState<{ topicKey: string; lesson: TeachingBoardLessonDto } | null>(null);
+  const [isGeneratingDeepClass, setIsGeneratingDeepClass] = useState(false);
   const hasStages = stages.length > 0;
   const clampedStageIdx = hasStages ? Math.min(activeStageIdx, stages.length - 1) : 0;
   const activeStage = hasStages ? stages[clampedStageIdx] : null;
   const components = model.spatialPrime?.components || [];
+  const topicKey = `${model.topic || ''}::${stages.length}`;
+  const baseWhiteboardLesson = useMemo(
+    () => (whiteboardMovieMode ? spatialModelToTeachingLesson(model) : null),
+    [whiteboardMovieMode, model]
+  );
+  const whiteboardLesson =
+    deepLessonOverride && deepLessonOverride.topicKey === topicKey
+      ? deepLessonOverride.lesson
+      : baseWhiteboardLesson;
+
+  const handleGenerateDeepClass = async () => {
+    setIsGeneratingDeepClass(true);
+    const res = await api.generateTeachingBoardLesson({
+      title: model.topic || 'Deep Concept Walkthrough',
+      topic: model.archetype ? model.archetype.replace(/_/g, ' ') : model.topic,
+      content: buildMindsEyeDeepClassContext(model),
+      targetMinutes: 6,
+    });
+    setIsGeneratingDeepClass(false);
+    if (res && res.steps && res.steps.length > 0) {
+      setDeepLessonOverride({ topicKey, lesson: res });
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', padding: '6px 0 24px 0', width: '100%', maxWidth: '820px', margin: '0 auto', gap: '14px' }}>
@@ -55,11 +83,37 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {hasStages && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!whiteboardMovieMode && isAutoPlaying) onToggleAutoPlay();
+                  setWhiteboardMovieMode((v) => !v);
+                }}
+                className="me-hdr-pill"
+                style={{
+                  padding: '5px 10px',
+                  fontSize: '11.5px',
+                  borderRadius: '6px',
+                  backgroundColor: whiteboardMovieMode ? '#0F172A' : '#FFFFFF',
+                  color: whiteboardMovieMode ? '#FFFFFF' : '#191919',
+                  borderColor: whiteboardMovieMode ? '#0F172A' : '#D1CFCA',
+                }}
+                title="Watch this mental model as an animated whiteboard video with voice"
+              >
+                <Video size={12} />
+                <span>{whiteboardMovieMode ? 'Diagram Cards' : 'Whiteboard Video'}</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onToggleAllScenes}
+              onClick={() => {
+                setWhiteboardMovieMode(false);
+                onToggleAllScenes();
+              }}
               className="me-hdr-pill"
-              style={{ padding: '5px 10px', fontSize: '11.5px', borderRadius: '6px', backgroundColor: showAllScenes ? '#EAE8E5' : '#FFFFFF', borderColor: '#D1CFCA' }}
+              style={{ padding: '5px 10px', fontSize: '11.5px', borderRadius: '6px', backgroundColor: !whiteboardMovieMode && showAllScenes ? '#EAE8E5' : '#FFFFFF', borderColor: '#D1CFCA' }}
               title="Switch between Scene Player and All Scenes view"
             >
               <Layers size={12} />
@@ -106,7 +160,33 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
         )}
       </div>
 
-      {hasStages ? (
+      {whiteboardMovieMode && whiteboardLesson ? (
+        <div style={{ width: '100%', height: 'clamp(400px, 58vh, 560px)', borderRadius: '10px', overflow: 'hidden', border: '1px solid #334155', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)' }}>
+          <WhiteboardVideoPlayer
+            lesson={whiteboardLesson}
+            title={model.topic || 'Minds Eye'}
+            headerLeft={(
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#E2E8F0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>
+                  {whiteboardLesson.title || model.topic}
+                </span>
+                <button
+                  type="button"
+                  disabled={isGeneratingDeepClass}
+                  onClick={() => void handleGenerateDeepClass()}
+                  title="Generate a full 6-minute multi-step AI classroom lecture on this topic"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '5px', padding: '4px 9px', fontSize: '11px', fontWeight: 600, cursor: isGeneratingDeepClass ? 'wait' : 'pointer', opacity: isGeneratingDeepClass ? 0.75 : 1 }}
+                >
+                  {isGeneratingDeepClass ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                  <span>{isGeneratingDeepClass ? 'Building Deep Class...' : 'Deep AI Class (6m)'}</span>
+                </button>
+              </div>
+            )}
+            defaultOutlineOpen={false}
+            autoPlayOnLessonChange
+          />
+        </div>
+      ) : hasStages ? (
         showAllScenes ? (
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '6px' }}>
             {stages.map((stage, sIdx) => (
