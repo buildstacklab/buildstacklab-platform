@@ -9,7 +9,7 @@ import java.util.List;
 @Schema(description = "Single progressive drawing primitive rendered onto the teaching whiteboard canvas")
 public class TeachingBoardElementDto {
 
-    @Schema(description = "Primitive kind: heading | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout | box | arrow | code | highlight | bullet", example = "handwrite")
+    @Schema(description = "Primitive kind: heading | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet", example = "handwrite")
     private String type;
 
     @Schema(description = "Primary label, sentence, or code snippet")
@@ -42,8 +42,14 @@ public class TeachingBoardElementDto {
     @Schema(description = "Exact word in the step narration that activates/points to this element")
     private String triggerWord;
 
-    @Schema(description = "Studio tablet animation gesture: reveal | write | sketch | circle | underline | spotlight | trace")
+    @Schema(description = "Studio tablet animation gesture: reveal | write | sketch | circle | underline | strike | erase | move | spotlight | trace")
     private String gesture;
+
+    @Schema(description = "Semantic board region hint: header | left_visual | right_notes | bottom_code | overlay", example = "right_notes")
+    private String zone;
+
+    @Schema(description = "Semantic action intent: draw | mutate | highlight | cross_out | erase | move_pointer | summarize", example = "draw")
+    private String action;
 
     @Schema(description = "Active 0-based indices for worked_array cells or code_spotlight lines")
     private List<Integer> activeIndices = new ArrayList<>();
@@ -182,6 +188,22 @@ public class TeachingBoardElementDto {
 
     public void setGesture(String gesture) {
         this.gesture = gesture;
+    }
+
+    public String getZone() {
+        return zone;
+    }
+
+    public void setZone(String zone) {
+        this.zone = zone;
+    }
+
+    public String getAction() {
+        return action;
+    }
+
+    public void setAction(String action) {
+        this.action = action;
     }
 
     public List<Integer> getActiveIndices() {

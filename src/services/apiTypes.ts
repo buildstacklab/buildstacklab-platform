@@ -548,6 +548,8 @@ export interface TeachingBoardElementDto {
   items?: string[];
   triggerWord?: string;
   gesture?: string;
+  zone?: string;
+  action?: string;
   activeIndices?: number[];
   id?: string;
   targetId?: string;

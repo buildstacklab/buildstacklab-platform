@@ -1890,8 +1890,8 @@ components:
           type: string
           description: "Primitive kind: heading | handwrite | table | flow | plot\
             \ | network_graph | brace | worked_array | code_spotlight | pdf_excerpt\
-            \ | pen_circle | pen_underline | callout | box | arrow | code | highlight\
-            \ | bullet"
+            \ | pen_circle | pen_underline | strike_out | erase_rect | pointer_move\
+            \ | callout | box | arrow | code | highlight | bullet"
           example: handwrite
         text:
           type: string
@@ -1939,7 +1939,17 @@ components:
         gesture:
           type: string
           description: "Studio tablet animation gesture: reveal | write | sketch |\
-            \ circle | underline | spotlight | trace"
+            \ circle | underline | strike | erase | move | spotlight | trace"
+        zone:
+          type: string
+          description: "Semantic board region hint: header | left_visual | right_notes\
+            \ | bottom_code | overlay"
+          example: right_notes
+        action:
+          type: string
+          description: "Semantic action intent: draw | mutate | highlight | cross_out\
+            \ | erase | move_pointer | summarize"
+          example: draw
         activeIndices:
           type: array
           description: Active 0-based indices for worked_array cells or code_spotlight

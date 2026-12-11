@@ -447,4 +447,75 @@ class TeachingBoardServiceTest {
         assertEquals("Ans = Sum f[x]'", step.getElements().get(2).getText());
         assertEquals("a!=b", step.getElements().get(3).getTargetToken());
     }
+
+    @Test
+    void supportsSemanticZoneActionAndMutationGesturesWithoutRawCoordinates() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("primary-model"));
+
+        String pass1Json = """
+                {
+                  "title": "Two Pointer Slide",
+                  "topic": "Sorted Pair Sum",
+                  "summary": "Move right pointer down when sum exceeds target.",
+                  "concreteExample": "nums = [2, 7, 11, 15], target = 9",
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "heading": "Trim Too-Large Pairs",
+                      "narration": "Cross out seventeen and slide pointer left onto eleven.",
+                      "cueWords": ["Cross", "slide", "eleven"]
+                    }
+                  ]
+                }
+                """;
+        String pass2Json = """
+                {
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "elements": [
+                        { "id": "h1", "type": "heading", "text": "Trim Too-Large Pairs" },
+                        { "id": "n1", "type": "handwrite", "zone": "right_notes", "text": "2 + 15 = 17 > 9", "triggerWord": "Cross" },
+                        { "id": "st1", "type": "strike_out", "targetId": "n1", "targetToken": "17", "color": "red", "triggerWord": "Cross" },
+                        { "id": "pm1", "type": "pointer_move", "text": "R", "x": 380, "y": 210, "x2": 280, "y2": 210, "color": "amber", "triggerWord": "slide" },
+                        { "id": "c1", "type": "code_spotlight", "zone": "bottom_code", "text": "r--;", "activeIndices": [0], "triggerWord": "eleven" }
+                      ]
+                    }
+                  ]
+                }
+                """;
+
+        when(mockGroq.complete(anyString(), any(), any()))
+                .thenReturn(pass1Json)
+                .thenReturn(pass2Json);
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "Two Pointer", "Sorted array pair sum", "Two Pointers", 4));
+
+        List<TeachingBoardElementDto> els = lesson.getSteps().get(0).getElements();
+        TeachingBoardElementDto note = els.get(1);
+        TeachingBoardElementDto strike = els.get(2);
+        TeachingBoardElementDto ptr = els.get(3);
+        TeachingBoardElementDto code = els.get(4);
+
+        assertEquals("right_notes", note.getZone());
+        assertEquals("draw", note.getAction());
+        assertTrue(note.getX() >= 550, "right_notes without raw x should default to right zone");
+
+        assertEquals("overlay", strike.getZone());
+        assertEquals("cross_out", strike.getAction());
+        assertEquals("strike", strike.getGesture());
+        assertEquals("17", strike.getTargetToken());
+
+        assertEquals("move_pointer", ptr.getAction());
+        assertEquals("move", ptr.getGesture());
+        assertEquals(280.0, ptr.getX2());
+
+        assertEquals("bottom_code", code.getZone());
+        assertTrue(code.getY() >= 340.0 && code.getY() + code.getHeight() <= 500.0,
+                "bottom_code must sit in lower band within safe bounds");
+    }
 }
