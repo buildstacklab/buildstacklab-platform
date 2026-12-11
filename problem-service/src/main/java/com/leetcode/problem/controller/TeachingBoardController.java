@@ -3,6 +3,7 @@ package com.leetcode.problem.controller;
 import com.leetcode.problem.dto.TeachingBoardLessonDto;
 import com.leetcode.problem.dto.TeachingBoardRequest;
 import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
+import com.leetcode.problem.dto.TeachingVoiceCatalogDto;
 import com.leetcode.problem.dto.TeachingVoiceRequest;
 import com.leetcode.problem.service.TeachingBoardService;
 import com.leetcode.problem.service.VoiceSynthesisService;
@@ -14,6 +15,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -40,6 +42,11 @@ public class TeachingBoardController {
         return ResponseEntity.ok(teachingBoardService.generateLesson(request));
     }
 
+    @GetMapping(value = "/voices", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<TeachingVoiceCatalogDto> getTeachingVoiceCatalog() {
+        return ResponseEntity.ok(voiceSynthesisService.getVoiceCatalog());
+    }
+
     @ApiResponses({
             @ApiResponse(
                     responseCode = "200",
@@ -55,7 +62,7 @@ public class TeachingBoardController {
     @PostMapping(value = "/voice", produces = "audio/mpeg")
     public ResponseEntity<byte[]> synthesizeTeachingVoice(
             @Valid @RequestBody TeachingVoiceRequest request) {
-        Optional<byte[]> audio = voiceSynthesisService.synthesizeSpeech(request.getText(), request.getVoiceId());
+        Optional<byte[]> audio = voiceSynthesisService.synthesizeSpeech(request);
         if (audio.isEmpty()) {
             return ResponseEntity.noContent().build();
         }
@@ -80,7 +87,7 @@ public class TeachingBoardController {
     @PostMapping(value = "/voice-aligned", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<TeachingVoiceAlignedDto> synthesizeAlignedTeachingVoice(
             @Valid @RequestBody TeachingVoiceRequest request) {
-        return voiceSynthesisService.synthesizeAlignedSpeech(request.getText(), request.getVoiceId())
+        return voiceSynthesisService.synthesizeAlignedSpeech(request)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }

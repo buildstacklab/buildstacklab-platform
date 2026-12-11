@@ -3,14 +3,25 @@ package com.leetcode.problem.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
+import com.leetcode.problem.dto.TeachingVoiceCatalogDto;
+import com.leetcode.problem.dto.TeachingVoiceRequest;
 import com.leetcode.problem.dto.VoiceWordTimingDto;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -36,6 +47,178 @@ class VoiceSynthesisServiceTest {
         assertEquals("world!", words.get(1).getWord());
         assertEquals(240, words.get(1).getStartMs());
         assertEquals(500, words.get(1).getEndMs());
+    }
+
+    @Test
+    void extractsCleanWordTimingsFromKokoroSecondsTimestampsSkippingEmptyPauses() throws Exception {
+        JsonNode timestamps = objectMapper.readTree("""
+                [
+                  {"word": "Write-ahead", "start_time": 0.012, "end_time": 0.549},
+                  {"word": "", "start_time": 0.550, "end_time": 0.800},
+                  {"word": "logging", "start_time": 0.800, "end_time": 1.262}
+                ]
+                """);
+
+        List<VoiceWordTimingDto> words = KokoroTtsProvider.extractWordTimings(timestamps);
+        assertEquals(2, words.size());
+        assertEquals("Write-ahead", words.get(0).getWord());
+        assertEquals(12, words.get(0).getStartMs());
+        assertEquals(549, words.get(0).getEndMs());
+        assertEquals("logging", words.get(1).getWord());
+        assertEquals(800, words.get(1).getStartMs());
+        assertEquals(1262, words.get(1).getEndMs());
+    }
+
+    @Test
+    void resolvesVoicesSafelyPerProviderAndRejectsCrossProviderOrUnsafeIds() {
+        KokoroTtsProvider kokoro = new KokoroTtsProvider("http://127.0.0.1:8880", "af_heart", 10_000, objectMapper);
+        ElevenLabsTtsProvider eleven = new ElevenLabsTtsProvider("key", "JBFqnCBsd6RMkjVDRZzb", "eleven_turbo_v2_5", objectMapper);
+
+        assertEquals("am_michael", kokoro.resolveVoice("AM_MICHAEL"));
+        assertEquals("af_heart", kokoro.resolveVoice("../etc/passwd"));
+        assertEquals("JBFqnCBsd6RMkjVDRZzb", eleven.resolveVoice("af_heart"));
+        assertEquals("customVoice12345", eleven.resolveVoice("customVoice12345"));
+        assertEquals("JBFqnCBsd6RMkjVDRZzb", eleven.resolveVoice("bad/voice?x=1"));
+    }
+
+    @Test
+    void kokoroProviderSynthesizesMp3AndWordTimingsFromLocalHttpEndpoint(@TempDir Path tempDir) throws Exception {
+        String sampleB64 = Base64.getEncoder().encodeToString(new byte[]{'I', 'D', '3', 9, 8, 7, 6});
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/dev/captioned_speech", exchange -> {
+            byte[] reqBytes = exchange.getRequestBody().readAllBytes();
+            JsonNode reqJson = objectMapper.readTree(reqBytes);
+            assertEquals("kokoro", reqJson.path("model").asText());
+            assertEquals("am_michael", reqJson.path("voice").asText());
+            assertEquals("mp3", reqJson.path("response_format").asText());
+            assertFalse(reqJson.path("stream").asBoolean(true));
+
+            byte[] resp = objectMapper.writeValueAsBytes(objectMapper.createObjectNode()
+                    .put("audio", sampleB64)
+                    .put("audio_format", "audio/mpeg")
+                    .set("timestamps", objectMapper.readTree("""
+                            [
+                              {"word": "Stack", "start_time": 0.0, "end_time": 0.35},
+                              {"word": "frames", "start_time": 0.36, "end_time": 0.78}
+                            ]
+                            """)));
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, resp.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(resp);
+            }
+        });
+        server.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            VoiceSynthesisService service = new VoiceSynthesisService(
+                    "kokoro,elevenlabs", baseUrl, "af_heart", 10_000,
+                    "", "JBFqnCBsd6RMkjVDRZzb", "eleven_turbo_v2_5",
+                    tempDir.toString(), objectMapper
+            );
+
+            TeachingVoiceCatalogDto catalog = service.getVoiceCatalog();
+            assertTrue(catalog.isAvailable());
+            assertEquals("kokoro", catalog.getActiveProvider());
+            assertEquals("af_heart", catalog.getDefaultVoiceId());
+            assertFalse(catalog.getVoices().isEmpty());
+
+            Optional<TeachingVoiceAlignedDto> first = service.synthesizeAlignedSpeech(
+                    new TeachingVoiceRequest("Stack   frames", "am_michael", "kokoro", 1.0));
+            assertTrue(first.isPresent());
+            assertFalse(first.get().isCached());
+            assertEquals("kokoro", first.get().getProvider());
+            assertEquals("am_michael", first.get().getVoiceId());
+            assertEquals(780, first.get().getDurationMs());
+            assertEquals(2, first.get().getWords().size());
+
+            // Second identical call (with extra spaces normalized) hits cache cleanly
+            Optional<TeachingVoiceAlignedDto> second = service.synthesizeAlignedSpeech(
+                    new TeachingVoiceRequest("Stack frames", "am_michael", "kokoro", 1.0));
+            assertTrue(second.isPresent());
+            assertTrue(second.get().isCached());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void coalescesConcurrentRequestsViaSingleflightAndFallsBackCleanly(@TempDir Path tempDir) throws Exception {
+        AtomicInteger primaryCalls = new AtomicInteger(0);
+        AtomicInteger fallbackCalls = new AtomicInteger(0);
+        String sampleB64 = Base64.getEncoder().encodeToString(new byte[]{'I', 'D', '3', 1, 2, 3, 4});
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+
+        TtsProvider primary = new TtsProvider() {
+            @Override public String id() { return "kokoro"; }
+            @Override public String modelId() { return "kokoro"; }
+            @Override public boolean isConfigured() { return true; }
+            @Override public String resolveVoice(String requestedVoiceId) { return "af_heart"; }
+            @Override
+            public Optional<TeachingVoiceAlignedDto> synthesize(String text, String voiceId, double speed) {
+                primaryCalls.incrementAndGet();
+                entered.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                return Optional.of(new TeachingVoiceAlignedDto(
+                        sampleB64, "audio/mpeg", 900, false, "kokoro", voiceId,
+                        List.of(new VoiceWordTimingDto("Coalesced", 0, 900))));
+            }
+        };
+
+        TtsProvider failingPrimary = new TtsProvider() {
+            @Override public String id() { return "kokoro"; }
+            @Override public String modelId() { return "kokoro"; }
+            @Override public boolean isConfigured() { return true; }
+            @Override public String resolveVoice(String requestedVoiceId) { return "af_heart"; }
+            @Override public Optional<TeachingVoiceAlignedDto> synthesize(String t, String v, double s) {
+                return Optional.empty();
+            }
+        };
+
+        TtsProvider secondary = new TtsProvider() {
+            @Override public String id() { return "elevenlabs"; }
+            @Override public String modelId() { return "eleven_turbo_v2_5"; }
+            @Override public boolean isConfigured() { return true; }
+            @Override public String resolveVoice(String requestedVoiceId) { return "JBFqnCBsd6RMkjVDRZzb"; }
+            @Override
+            public Optional<TeachingVoiceAlignedDto> synthesize(String t, String voiceId, double s) {
+                fallbackCalls.incrementAndGet();
+                return Optional.of(new TeachingVoiceAlignedDto(
+                        sampleB64, "audio/mpeg", 650, false, "elevenlabs", voiceId, List.of()));
+            }
+        };
+
+        VoiceSynthesisService singleflightService = new VoiceSynthesisService(
+                List.of(primary), tempDir.resolve("sf").toString(), objectMapper);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            TeachingVoiceRequest req = new TeachingVoiceRequest("Concurrent narration check", "af_heart");
+            Future<Optional<TeachingVoiceAlignedDto>> f1 = pool.submit(() -> singleflightService.synthesizeAlignedSpeech(req));
+            entered.await();
+            Future<Optional<TeachingVoiceAlignedDto>> f2 = pool.submit(() -> singleflightService.synthesizeAlignedSpeech(req));
+            release.countDown();
+
+            assertTrue(f1.get().isPresent());
+            assertTrue(f2.get().isPresent());
+            assertEquals(1, primaryCalls.get(), "Concurrent identical requests must run inference once");
+        }
+
+        VoiceSynthesisService fallbackService = new VoiceSynthesisService(
+                List.of(failingPrimary, secondary), tempDir.resolve("fb").toString(), objectMapper);
+        Optional<TeachingVoiceAlignedDto> res = fallbackService.synthesizeAlignedSpeech(
+                new TeachingVoiceRequest("Fallback test", "af_heart"));
+        assertTrue(res.isPresent());
+        assertEquals("elevenlabs", res.get().getProvider());
+        assertEquals(1, fallbackCalls.get());
+
+        // Explicit provider override skips fallback providers
+        Optional<TeachingVoiceAlignedDto> strictMiss = fallbackService.synthesizeAlignedSpeech(
+                new TeachingVoiceRequest("Strict kokoro only", "af_heart", "kokoro", 1.0));
+        assertTrue(strictMiss.isEmpty());
     }
 
     @Test

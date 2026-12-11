@@ -10,6 +10,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -71,5 +72,20 @@ class TeachingBoardControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"text\":\"Hello learners, welcome to the chalkboard.\"}"))
                 .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/teaching-board/voices"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/teaching-board/voices")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.available", is(false)))
+                .andExpect(jsonPath("$.activeProvider", is("browser")));
+
+        mockMvc.perform(post("/api/teaching-board/voice-aligned")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Hello learners\",\"speed\":0.1}"))
+                .andExpect(status().isBadRequest());
     }
 }
