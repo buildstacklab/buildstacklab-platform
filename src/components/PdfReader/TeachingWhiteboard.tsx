@@ -130,7 +130,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
       <Sparkles size={36} color="#000000" />
       <div style={{ fontSize: '19px', fontWeight: 700, color: '#000000' }}>Intuition-First Tablet Whiteboard</div>
       <div style={{ fontSize: '13px', color: '#6B6966', maxWidth: '520px', lineHeight: 1.55 }}>
-        Turns <strong style={{ color: '#191919' }}>{documentTitle}</strong> into a continuous human-drawn whiteboard lesson: single-stroke writing, live plots, node networks, and word-synced ink gestures on open paper. Powered by local Kokoro Studio voice with PDF & WebM export.
+        Turns <strong style={{ color: '#191919' }}>{documentTitle}</strong> into a continuous human-drawn whiteboard lesson: single-stroke writing, live plots, node networks, and word-synced ink gestures on open paper. Or ask any question in the <strong>Ask Live</strong> bar below to stream an explanation right away.
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', justifyContent: 'center', marginTop: '6px' }}>
         {savedLessons.length > 0 && (
@@ -179,6 +179,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
       lesson={lesson}
       title={documentTitle}
       dataId={documentId}
+      contentContext={extractedText}
       headerLeft={headerControls}
       emptyState={emptyHero}
       errorMsg={errorMsg}

@@ -15,8 +15,12 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * Shared HTTP/2 Groq Chat Completions client and JSON fence cleanup helper used across AI services.
@@ -115,10 +119,17 @@ public class GroqChatClient {
     }
 
     ObjectNode buildRequestBody(String model, List<ChatMessage> messages, ChatOptions options) {
+        return buildRequestBody(model, messages, options, false);
+    }
+
+    ObjectNode buildRequestBody(String model, List<ChatMessage> messages, ChatOptions options, boolean stream) {
         ObjectNode reqBody = objectMapper.createObjectNode();
         reqBody.put("model", model);
         reqBody.put("temperature", options.temperature());
         reqBody.put("max_completion_tokens", options.maxTokens());
+        if (stream) {
+            reqBody.put("stream", true);
+        }
         if (options.reasoningEffort() != null && !options.reasoningEffort().isBlank() && supportsReasoningEffort(model)) {
             reqBody.put("reasoning_effort", options.reasoningEffort().trim().toLowerCase(Locale.ROOT));
         }
@@ -133,6 +144,31 @@ public class GroqChatClient {
                     .put("content", msg.content() != null ? msg.content() : "");
         }
         return reqBody;
+    }
+
+    private HttpRequest buildHttpRequest(String model, List<ChatMessage> messages,
+                                       ChatOptions options, boolean stream) throws Exception {
+        if (!isConfigured()) {
+            throw new IllegalStateException("Groq API key not configured");
+        }
+        ObjectNode reqBody = buildRequestBody(model, messages, options, stream);
+
+        int baseTimeout = timeoutSeconds > 0 ? timeoutSeconds : 30;
+        int resolvedTimeout = options.exactTimeoutSeconds() > 0
+                ? options.exactTimeoutSeconds()
+                : Math.max(options.minTimeoutSeconds(), baseTimeout);
+        String userAgent = (options.userAgent() != null && !options.userAgent().isBlank())
+                ? options.userAgent()
+                : "BuildStackLab/1.0";
+
+        return HttpRequest.newBuilder()
+                .uri(URI.create(apiUrl))
+                .timeout(Duration.ofSeconds(resolvedTimeout))
+                .header("Authorization", "Bearer " + apiKey.trim())
+                .header("Content-Type", "application/json")
+                .header("User-Agent", userAgent)
+                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(reqBody), StandardCharsets.UTF_8))
+                .build();
     }
 
     String extractContentOrThrow(String responseBody) throws Exception {
@@ -152,37 +188,100 @@ public class GroqChatClient {
         return rawContent;
     }
 
-    /** Sends a chat completion request to Groq and returns choices[0].message.content. */
-    public String complete(String model, List<ChatMessage> messages, ChatOptions options) throws Exception {
-        if (!isConfigured()) {
-            throw new IllegalStateException("Groq API key not configured");
+    /**
+     * Parses one SSE line from Groq's chat/completions stream.
+     * Returns delta text when present, empty string when line is metadata/done, or null on [DONE].
+     */
+    String extractStreamDelta(String sseLine) {
+        if (sseLine == null) return "";
+        String trimmed = sseLine.trim();
+        if (!trimmed.startsWith("data:")) return "";
+        String payload = trimmed.substring(5).trim();
+        if (payload.isEmpty()) return "";
+        if ("[DONE]".equals(payload)) return null;
+        try {
+            JsonNode root = objectMapper.readTree(payload);
+            JsonNode choices = root.get("choices");
+            if (choices == null || !choices.isArray() || choices.isEmpty()) return "";
+            JsonNode content = choices.get(0).path("delta").path("content");
+            return content.isTextual() ? content.asText() : "";
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    /** Single-pass O(N) newline accumulator that ignores markdown fences and emits trimmed lines immediately. */
+    static final class NdjsonLineAccumulator {
+        private final StringBuilder buffer = new StringBuilder(256);
+
+        void acceptChunk(String chunk, Consumer<String> onLine) {
+            if (chunk == null || chunk.isEmpty()) return;
+            for (int i = 0; i < chunk.length(); i++) {
+                char c = chunk.charAt(i);
+                if (c == '\n') {
+                    flushLine(onLine);
+                } else {
+                    buffer.append(c);
+                }
+            }
         }
 
-        ObjectNode reqBody = buildRequestBody(model, messages, options);
+        void flushLine(Consumer<String> onLine) {
+            if (buffer.isEmpty()) return;
+            String line = buffer.toString().trim();
+            buffer.setLength(0);
+            if (!line.isEmpty() && !line.startsWith("```")) {
+                onLine.accept(line);
+            }
+        }
+    }
 
-        int baseTimeout = timeoutSeconds > 0 ? timeoutSeconds : 30;
-        int resolvedTimeout = options.exactTimeoutSeconds() > 0
-                ? options.exactTimeoutSeconds()
-                : Math.max(options.minTimeoutSeconds(), baseTimeout);
-        String userAgent = (options.userAgent() != null && !options.userAgent().isBlank())
-                ? options.userAgent()
-                : "BuildStackLab/1.0";
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(apiUrl))
-                .timeout(Duration.ofSeconds(resolvedTimeout))
-                .header("Authorization", "Bearer " + apiKey.trim())
-                .header("Content-Type", "application/json")
-                .header("User-Agent", userAgent)
-                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(reqBody), StandardCharsets.UTF_8))
-                .build();
-
+    /** Sends a chat completion request to Groq and returns choices[0].message.content. */
+    public String complete(String model, List<ChatMessage> messages, ChatOptions options) throws Exception {
+        HttpRequest request = buildHttpRequest(model, messages, options, false);
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (response.statusCode() != 200) {
             throw new RuntimeException("Groq API returned HTTP " + response.statusCode() + ": " + response.body());
         }
 
         return extractContentOrThrow(response.body());
+    }
+
+    /**
+     * Streams a Groq chat completion over SSE and invokes onCompleteLine for each complete trimmed
+     * non-fence line as soon as its newline arrives. Aborts cleanly if isCancelled becomes true.
+     */
+    public void streamLines(String model, List<ChatMessage> messages, ChatOptions options,
+                            Consumer<String> onCompleteLine, BooleanSupplier isCancelled) throws Exception {
+        HttpRequest request = buildHttpRequest(model, messages, options, true);
+        HttpResponse<Stream<String>> response = httpClient.send(request, HttpResponse.BodyHandlers.ofLines());
+        if (response.statusCode() != 200) {
+            StringBuilder errBody = new StringBuilder();
+            try (Stream<String> lines = response.body()) {
+                lines.limit(20).forEach(errBody::append);
+            }
+            throw new RuntimeException("Groq API returned HTTP " + response.statusCode() + ": " + errBody);
+        }
+
+        NdjsonLineAccumulator accumulator = new NdjsonLineAccumulator();
+        try (Stream<String> lines = response.body()) {
+            Iterator<String> it = lines.iterator();
+            while (it.hasNext()) {
+                if (isCancelled != null && isCancelled.getAsBoolean()) {
+                    return;
+                }
+                String delta = extractStreamDelta(it.next());
+                if (delta == null) {
+                    break;
+                }
+                if (!delta.isEmpty()) {
+                    accumulator.acceptChunk(delta, onCompleteLine);
+                }
+            }
+        }
+        if (isCancelled == null || !isCancelled.getAsBoolean()) {
+            accumulator.flushLine(onCompleteLine);
+        }
     }
 
     /** Removes optional markdown code fences around a JSON payload. */

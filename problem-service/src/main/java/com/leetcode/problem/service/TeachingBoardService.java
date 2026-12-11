@@ -1,11 +1,17 @@
 package com.leetcode.problem.service;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leetcode.problem.dto.AskWhiteboardRequest;
 import com.leetcode.problem.dto.TeachingBoardElementDto;
 import com.leetcode.problem.dto.TeachingBoardLessonDto;
 import com.leetcode.problem.dto.TeachingBoardRequest;
 import com.leetcode.problem.dto.TeachingBoardStepDto;
+import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
+import com.leetcode.problem.dto.TeachingVoiceRequest;
+import com.leetcode.problem.dto.VoiceWordTimingDto;
+import com.leetcode.problem.dto.WhiteboardStreamBeatEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,7 +26,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,6 +47,7 @@ public class TeachingBoardService {
     private static final String PASS1_PROMPT_RESOURCE = "/prompts/teaching-pedagogy-plan.txt";
     private static final String PASS2_PROMPT_RESOURCE = "/prompts/teaching-visual-director.txt";
     private static final String LEGACY_PROMPT_RESOURCE = "/prompts/teaching-board-system.txt";
+    private static final String ASK_STREAM_PROMPT_RESOURCE = "/prompts/teaching-ask-stream.txt";
 
     private static final int MAX_CACHED_LESSONS = 64;
     private static final int MAX_PROMPT_CHARS = 3800;
@@ -73,6 +85,7 @@ public class TeachingBoardService {
 
     private final GroqChatClient groqChatClient;
     private final ObjectMapper objectMapper;
+    private final VoiceSynthesisService voiceSynthesisService;
     private final Map<String, String> promptCache = Collections.synchronizedMap(new LinkedHashMap<>());
 
     private final Map<String, TeachingBoardLessonDto> lessonCache = Collections.synchronizedMap(
@@ -84,10 +97,184 @@ public class TeachingBoardService {
             }
     );
 
-    @Autowired
     public TeachingBoardService(GroqChatClient groqChatClient, ObjectMapper objectMapper) {
+        this(groqChatClient, objectMapper, null);
+    }
+
+    @Autowired
+    public TeachingBoardService(GroqChatClient groqChatClient,
+                                ObjectMapper objectMapper,
+                                VoiceSynthesisService voiceSynthesisService) {
         this.groqChatClient = groqChatClient;
         this.objectMapper = objectMapper;
+        this.voiceSynthesisService = voiceSynthesisService;
+    }
+
+    /**
+     * Streams a live interactive Q&A answer beat-by-beat using NDJSON deltas from Groq and
+     * per-sentence aligned TTS synthesis, falling back deterministically when offline.
+     */
+    public void streamAskResponse(
+            AskWhiteboardRequest request,
+            Consumer<WhiteboardStreamBeatEvent> onEvent,
+            BooleanSupplier isCancelled) {
+        String question = nonBlankOr(request.getQuestion(), "Explain this concept simply.");
+        String title = nonBlankOr(request.getTitle(), "Whiteboard Q&A");
+        String topic = nonBlankOr(request.getTopic(), "");
+        String stepHeading = nonBlankOr(request.getCurrentStepHeading(), "");
+        String stepNarration = abbreviate(nonBlankOr(request.getCurrentStepNarration(), ""), 500);
+        String contentExcerpt = buildCompactContentExcerpt(request.getContentContext(), 1600);
+        String voiceId = request.getVoiceId();
+        double speed = Math.max(0.5, Math.min(2.0, request.getSpeed() > 0 ? request.getSpeed() : 1.0));
+        String ctxLower = (title + " " + topic + " " + question + " " + contentExcerpt).toLowerCase(Locale.ROOT);
+
+        Set<String> declaredIds = new java.util.HashSet<>();
+        AtomicInteger beatSeq = new AtomicInteger(0);
+        AtomicBoolean emittedAny = new AtomicBoolean(false);
+        AtomicBoolean emittedDone = new AtomicBoolean(false);
+        String defaultHeading = "Q: " + abbreviate(question, 38);
+
+        if (groqChatClient.isConfigured()) {
+            String systemPrompt = loadPrompt(ASK_STREAM_PROMPT_RESOURCE, LEGACY_PROMPT_RESOURCE);
+            StringBuilder userMsg = new StringBuilder("Question: ").append(question).append("\n");
+            if (!title.isEmpty()) userMsg.append("Lesson: ").append(title).append("\n");
+            if (!topic.isEmpty()) userMsg.append("Topic: ").append(topic).append("\n");
+            if (!stepHeading.isEmpty()) userMsg.append("Paused Slide: ").append(stepHeading).append("\n");
+            if (!stepNarration.isEmpty()) userMsg.append("Slide Narration: ").append(stepNarration).append("\n");
+            if (!contentExcerpt.isEmpty()) userMsg.append("Context: ").append(contentExcerpt).append("\n");
+
+            List<GroqChatClient.ChatMessage> messages = List.of(
+                    new GroqChatClient.ChatMessage("system", systemPrompt),
+                    new GroqChatClient.ChatMessage("user", userMsg.toString())
+            );
+            GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofText(
+                    0.35, 1600, 35, "BuildStackLab-LiveQA/1.0").withReasoningEffort("low");
+
+            for (String model : groqChatClient.modelChain()) {
+                if (isCancelled != null && isCancelled.getAsBoolean()) return;
+                try {
+                    groqChatClient.streamLines(model, messages, options, rawLine -> {
+                        if (isCancelled != null && isCancelled.getAsBoolean()) return;
+                        parseAndEmitQaLine(rawLine, defaultHeading, voiceId, speed, ctxLower,
+                                declaredIds, beatSeq, emittedAny, emittedDone, onEvent);
+                    }, isCancelled);
+                    if (emittedAny.get()) {
+                        if (!emittedDone.get() && (isCancelled == null || !isCancelled.getAsBoolean())) {
+                            emitQaBeat("done", defaultHeading, "Let me know if you want to explore another step.",
+                                    null, voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
+                        }
+                        return;
+                    }
+                } catch (Exception e) {
+                    log.warn("Live Q&A stream failed on model {} (emitted={}): {}", model, emittedAny.get(), e.getMessage());
+                    if (emittedAny.get()) {
+                        if (!emittedDone.get() && (isCancelled == null || !isCancelled.getAsBoolean())) {
+                            emitQaBeat("done", defaultHeading, "", null, voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+
+        // Deterministic fallback Q&A beats so unit tests and offline mode always teach cleanly
+        emitQaBeat("heading", defaultHeading,
+                "Great question about " + abbreviate(question, 60) + ".",
+                studioEl("heading", defaultHeading, 48, 28, 0, 0, "amber", "", "reveal", List.of(), List.of()),
+                voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
+        TeachingBoardElementDto sketch = studioEl("sketch", abbreviate(question, 42), 56, 108, 360, 140, "blue", "", "sketch", List.of(), List.of());
+        sketch.setId("q1");
+        emitQaBeat("beat", defaultHeading,
+                "Think of this step by breaking down the core rule behind what is happening here.",
+                sketch, voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
+        TeachingBoardElementDto note = studioEl("handwrite", toInkSafeAscii(abbreviate(
+                !stepHeading.isEmpty() ? stepHeading + " -> key idea" : question, 44)),
+                56, 268, 440, 42, "slate", "", "write", List.of(), List.of());
+        note.setId("q2");
+        emitQaBeat("beat", defaultHeading,
+                !stepNarration.isEmpty() ? abbreviate(stepNarration, 130) : "Focus on how each step transforms the state safely.",
+                note, voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
+        emitQaBeat("done", defaultHeading,
+                "You can jump right back to the lesson or ask another question anytime.",
+                null, voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
+    }
+
+    private void parseAndEmitQaLine(
+            String rawLine, String defaultHeading, String voiceId, double speed, String ctxLower,
+            Set<String> declaredIds, AtomicInteger beatSeq, AtomicBoolean emittedAny, AtomicBoolean emittedDone,
+            Consumer<WhiteboardStreamBeatEvent> onEvent) {
+        String cleanJson = GroqChatClient.extractJsonObject(GroqChatClient.stripJsonFences(rawLine));
+        if (cleanJson.isEmpty() || !cleanJson.startsWith("{")) return;
+        try {
+            JsonNode node = objectMapper.readTree(cleanJson);
+            String kind = node.path("kind").asText("").trim().toLowerCase(Locale.ROOT);
+            String heading = nonBlankOr(node.path("heading").asText(""), defaultHeading);
+            String speak = node.path("speak").asText("");
+            JsonNode elNode = node.get("element");
+            TeachingBoardElementDto el = (elNode != null && elNode.isObject())
+                    ? objectMapper.treeToValue(elNode, TeachingBoardElementDto.class)
+                    : null;
+
+            if ("heading".equals(kind) && el == null) {
+                el = studioEl("heading", heading, 48, 28, 0, 0, "amber", "", "reveal", List.of(), List.of());
+            } else if ("done".equals(kind)) {
+                emittedDone.set(true);
+            } else if (kind.isEmpty()) {
+                kind = el != null ? "beat" : "heading";
+            }
+
+            if (speak.isBlank() && el == null) return;
+            emittedAny.set(true);
+            String resolvedType = ("heading".equals(kind) || "done".equals(kind)) ? kind : "beat";
+            emitQaBeat(resolvedType, heading, speak, el, voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
+        } catch (Exception e) {
+            log.debug("Skipping malformed NDJSON Q&A line: {}", e.getMessage());
+        }
+    }
+
+    private void emitQaBeat(
+            String eventType, String heading, String speak, TeachingBoardElementDto rawElement,
+            String voiceId, double speed, String ctxLower, Set<String> declaredIds,
+            AtomicInteger beatSeq, Consumer<WhiteboardStreamBeatEvent> onEvent) {
+        String cleanSpeak = sanitizeSpokenNarration(speak);
+        String cleanHeading = toInkSafeAscii(nonBlankOr(heading, "Whiteboard Q&A"));
+
+        TeachingBoardElementDto cleanEl = null;
+        if (rawElement != null) {
+            if (rawElement.getId() != null && !rawElement.getId().isBlank()) {
+                declaredIds.add(rawElement.getId().trim());
+            }
+            cleanEl = sanitizeSingleElement(rawElement, ctxLower, cleanSpeak.toLowerCase(Locale.ROOT), declaredIds);
+        }
+
+        WhiteboardStreamBeatEvent ev = new WhiteboardStreamBeatEvent();
+        ev.setEventType(eventType);
+        ev.setBeatIndex(beatSeq.getAndIncrement());
+        ev.setHeading(cleanHeading);
+        ev.setSpeak(cleanSpeak);
+        ev.setElement(cleanEl);
+
+        int wordCount = cleanSpeak.isEmpty() ? 0 : cleanSpeak.split("\\s+").length;
+        double estDurationMs = wordCount == 0 ? 1200.0 : Math.max(1600.0, (wordCount * 360.0) / speed);
+
+        Optional<TeachingVoiceAlignedDto> aligned = (!cleanSpeak.isEmpty() && voiceSynthesisService != null)
+                ? voiceSynthesisService.synthesizeAlignedSpeech(new TeachingVoiceRequest(cleanSpeak, voiceId, "auto", speed))
+                : Optional.empty();
+        if (aligned.isPresent()) {
+            TeachingVoiceAlignedDto dto = aligned.get();
+            ev.setAudioBase64(dto.getAudioBase64());
+            ev.setMimeType(nonBlankOr(dto.getMimeType(), "audio/mpeg"));
+            List<VoiceWordTimingDto> words = dto.getWords() != null ? dto.getWords() : List.of();
+            ev.setWords(words);
+            ev.setProvider(nonBlankOr(dto.getProvider(), "kokoro"));
+            double audioDur = dto.getDurationMs() > 0 ? dto.getDurationMs()
+                    : (!words.isEmpty() ? words.get(words.size() - 1).getEndMs() : estDurationMs);
+            ev.setDurationMs(Math.max(800.0, audioDur));
+        } else {
+            ev.setProvider("browser");
+            ev.setDurationMs(estDurationMs);
+        }
+        onEvent.accept(ev);
     }
 
     public TeachingBoardLessonDto generateLesson(TeachingBoardRequest request) {
@@ -475,79 +662,11 @@ public class TeachingBoardService {
         double fallbackY = 92;
         String lowerNarration = step.getNarration().toLowerCase(Locale.ROOT);
 
-        for (TeachingBoardElementDto el : step.getElements()) {
-            if (el == null) continue;
-            String t = el.getType() == null ? "bullet" : el.getType().trim().toLowerCase(Locale.ROOT);
-            if (!ALLOWED_TYPES.contains(t)) {
-                t = "bullet";
-            }
-            el.setType(t);
-            sanitizeDomainVisualType(el, lessonContextLower);
-            t = el.getType();
-            splitCollapsedArrayItems(el);
-            if (!"code_spotlight".equals(t) && !"code".equals(t)) {
-                if (el.getText() != null) {
-                    el.setText(toInkSafeAscii(el.getText()));
-                }
-                if (el.getItems() != null && !el.getItems().isEmpty()) {
-                    List<String> safeItems = new ArrayList<>(el.getItems().size());
-                    for (String item : el.getItems()) {
-                        safeItems.add(item != null ? toInkSafeAscii(item) : "");
-                    }
-                    el.setItems(safeItems);
-                }
-            }
-
-            String c = el.getColor() == null ? "slate" : el.getColor().trim().toLowerCase(Locale.ROOT);
-            if (!ALLOWED_COLORS.contains(c)) {
-                c = "blue";
-            }
-            el.setColor(c);
-
-            String g = el.getGesture() == null ? "" : el.getGesture().trim().toLowerCase(Locale.ROOT);
-            if (!ALLOWED_GESTURES.contains(g)) {
-                g = defaultGestureForType(t);
-            }
-            el.setGesture(g);
-
-            String z = el.getZone() == null ? "" : el.getZone().trim().toLowerCase(Locale.ROOT);
-            if (!ALLOWED_ZONES.contains(z)) {
-                z = inferZoneForElement(el, t);
-            }
-            el.setZone(z);
-
-            String act = el.getAction() == null ? "" : el.getAction().trim().toLowerCase(Locale.ROOT);
-            if (!ALLOWED_ACTIONS.contains(act)) {
-                act = inferActionForType(t);
-            }
-            el.setAction(act);
-
-            if (el.getId() != null) {
-                el.setId(el.getId().trim());
-            }
-            if (el.getTargetId() != null && !el.getTargetId().isBlank()) {
-                String tid = el.getTargetId().trim();
-                boolean validTarget = declaredIds.contains(tid) && !tid.equals(el.getId());
-                el.setTargetId(validTarget ? tid : "");
-            } else {
-                el.setTargetId("");
-            }
-            if (el.getTargetId().isEmpty()) {
-                el.setTargetToken("");
-            } else if (el.getTargetToken() != null) {
-                String tok = toInkSafeAscii(el.getTargetToken()).trim();
-                el.setTargetToken(tok.isEmpty() ? "" : abbreviate(tok, 32));
-            }
-
-            if ("plot".equals(t)) {
-                String cv = el.getCurve() == null ? "relu" : el.getCurve().trim().toLowerCase(Locale.ROOT);
-                el.setCurve(ALLOWED_CURVES.contains(cv) ? cv : "linear");
-                el.setXLabel(nonBlankOr(el.getXLabel(), "Input x"));
-                el.setYLabel(nonBlankOr(el.getYLabel(), "Output y"));
-            } else if ("sketch".equals(t)) {
-                String ic = el.getIcon() == null ? "" : el.getIcon().trim().toLowerCase(Locale.ROOT);
-                el.setIcon(ALLOWED_SKETCH_ICONS.contains(ic) ? ic : inferSketchIcon(el.getText() + " " + lessonContextLower));
-            }
+        for (TeachingBoardElementDto rawEl : step.getElements()) {
+            if (rawEl == null) continue;
+            TeachingBoardElementDto el = sanitizeSingleElement(rawEl, lessonContextLower, lowerNarration, declaredIds);
+            String t = el.getType();
+            String z = el.getZone();
 
             double defaultX = "right_notes".equals(z) ? 554 : 48;
             el.setX(clamp(el.getX() > 0 ? el.getX() : defaultX, 36, 980));
@@ -592,13 +711,6 @@ public class TeachingBoardService {
                 occupiedBoxes.add(new double[]{el.getX(), y, w, h});
             }
 
-            if (el.getTriggerWord() != null && !el.getTriggerWord().isBlank()) {
-                String cleanTrigger = el.getTriggerWord().trim();
-                el.setTriggerWord(lowerNarration.contains(cleanTrigger.toLowerCase(Locale.ROOT)) ? cleanTrigger : "");
-            } else {
-                el.setTriggerWord("");
-            }
-
             fallbackY = Math.min(440, fallbackY + 62);
             valid.add(el);
         }
@@ -608,6 +720,78 @@ public class TeachingBoardService {
             valid.add(studioEl("handwrite", abbreviate(step.getNarration(), 46), 48, 120, 440, 42, "blue", "", "write", List.of(), List.of()));
         }
         step.setElements(valid);
+    }
+
+    /** Shared per-element sanitizer reused across batch lessons and real-time streaming Q&A beats. */
+    private static TeachingBoardElementDto sanitizeSingleElement(
+            TeachingBoardElementDto el, String lessonContextLower, String narrationLower, Set<String> declaredIds) {
+        String t = el.getType() == null ? "bullet" : el.getType().trim().toLowerCase(Locale.ROOT);
+        if (!ALLOWED_TYPES.contains(t)) {
+            t = "bullet";
+        }
+        el.setType(t);
+        sanitizeDomainVisualType(el, lessonContextLower);
+        t = el.getType();
+        splitCollapsedArrayItems(el);
+        if (!"code_spotlight".equals(t) && !"code".equals(t)) {
+            if (el.getText() != null) {
+                el.setText(toInkSafeAscii(el.getText()));
+            }
+            if (el.getItems() != null && !el.getItems().isEmpty()) {
+                List<String> safeItems = new ArrayList<>(el.getItems().size());
+                for (String item : el.getItems()) {
+                    safeItems.add(item != null ? toInkSafeAscii(item) : "");
+                }
+                el.setItems(safeItems);
+            }
+        }
+
+        String c = el.getColor() == null ? "slate" : el.getColor().trim().toLowerCase(Locale.ROOT);
+        el.setColor(ALLOWED_COLORS.contains(c) ? c : "blue");
+
+        String g = el.getGesture() == null ? "" : el.getGesture().trim().toLowerCase(Locale.ROOT);
+        el.setGesture(ALLOWED_GESTURES.contains(g) ? g : defaultGestureForType(t));
+
+        String z = el.getZone() == null ? "" : el.getZone().trim().toLowerCase(Locale.ROOT);
+        el.setZone(ALLOWED_ZONES.contains(z) ? z : inferZoneForElement(el, t));
+
+        String act = el.getAction() == null ? "" : el.getAction().trim().toLowerCase(Locale.ROOT);
+        el.setAction(ALLOWED_ACTIONS.contains(act) ? act : inferActionForType(t));
+
+        if (el.getId() != null) {
+            el.setId(el.getId().trim());
+        }
+        if (el.getTargetId() != null && !el.getTargetId().isBlank()) {
+            String tid = el.getTargetId().trim();
+            boolean validTarget = declaredIds.contains(tid) && !tid.equals(el.getId());
+            el.setTargetId(validTarget ? tid : "");
+        } else {
+            el.setTargetId("");
+        }
+        if (el.getTargetId().isEmpty()) {
+            el.setTargetToken("");
+        } else if (el.getTargetToken() != null) {
+            String tok = toInkSafeAscii(el.getTargetToken()).trim();
+            el.setTargetToken(tok.isEmpty() ? "" : abbreviate(tok, 32));
+        }
+
+        if ("plot".equals(t)) {
+            String cv = el.getCurve() == null ? "relu" : el.getCurve().trim().toLowerCase(Locale.ROOT);
+            el.setCurve(ALLOWED_CURVES.contains(cv) ? cv : "linear");
+            el.setXLabel(nonBlankOr(el.getXLabel(), "Input x"));
+            el.setYLabel(nonBlankOr(el.getYLabel(), "Output y"));
+        } else if ("sketch".equals(t)) {
+            String ic = el.getIcon() == null ? "" : el.getIcon().trim().toLowerCase(Locale.ROOT);
+            el.setIcon(ALLOWED_SKETCH_ICONS.contains(ic) ? ic : inferSketchIcon(el.getText() + " " + lessonContextLower));
+        }
+
+        if (el.getTriggerWord() != null && !el.getTriggerWord().isBlank() && narrationLower != null) {
+            String cleanTrigger = el.getTriggerWord().trim();
+            el.setTriggerWord(narrationLower.contains(cleanTrigger.toLowerCase(Locale.ROOT)) ? cleanTrigger : "");
+        } else {
+            el.setTriggerWord("");
+        }
+        return el;
     }
 
     private static double resolveVerticalOverlap(double x, double y, double w, double h, List<double[]> occupied, double gapY) {
@@ -832,16 +1016,25 @@ public class TeachingBoardService {
     }
 
     private static String buildCompactContentExcerpt(String raw, int maxChars) {
-        if (raw == null) return "";
+        if (raw == null || maxChars <= 0) return "";
         String trimmed = raw.trim();
         if (trimmed.length() <= maxChars) return trimmed;
-        int head = 1750;
-        int mid = 1000;
-        int tail = maxChars - head - mid;
-        int midStart = Math.max(head, (trimmed.length() - mid) / 2);
-        return trimmed.substring(0, head)
-                + "\n...\n" + trimmed.substring(midStart, Math.min(trimmed.length(), midStart + mid))
-                + "\n...\n" + trimmed.substring(Math.max(head, trimmed.length() - tail));
+        if (maxChars < 60) return trimmed.substring(0, maxChars);
+        int head = (int) Math.round(maxChars * 0.45);
+        int mid = (int) Math.round(maxChars * 0.25);
+        int tail = Math.max(0, maxChars - head - mid - 10);
+        int midStart = Math.max(head, Math.min(trimmed.length() - mid, (trimmed.length() - mid) / 2));
+        int midEnd = Math.min(trimmed.length(), midStart + mid);
+        int tailStart = Math.max(midEnd, trimmed.length() - tail);
+        StringBuilder sb = new StringBuilder(maxChars);
+        sb.append(trimmed, 0, Math.min(head, trimmed.length()));
+        if (midEnd > midStart) {
+            sb.append("\n...\n").append(trimmed, midStart, midEnd);
+        }
+        if (tail > 0 && tailStart < trimmed.length()) {
+            sb.append("\n...\n").append(trimmed, tailStart, trimmed.length());
+        }
+        return sb.toString();
     }
 
     private static List<String> extractSampleArrayTokens(String content) {

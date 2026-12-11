@@ -99,4 +99,36 @@ import {
   const ptrR = ptrResolved.find((e) => e.id === 'ptr_r')!;
   assert.ok((ptrR.x2 ?? 999) < (ptrR.x ?? 0), 'anchored pointer_move R (3 -> 1) should move leftward');
   assert.ok((ptrR.y ?? 0) > (arrShift.y ?? 0) + 95, `pointer y (${ptrR.y}) should anchor directly below shifted worked_array cells`);
+
+  // 6. Zero-dimension Java DTOs and tall stacked notes never clamp backwards or overlap at SAFE_BOTTOM_Y
+  const denseNotes = resolveZoneLayout([
+    { id: 'top_tbl', type: 'table', zone: 'right_notes', x: 0, y: 0, width: 0, height: 0, text: 'BFS', items: ['Step | Queue', '1 | (0,0)', '2 | (0,1)'] },
+    {
+      id: 'long_hw',
+      type: 'handwrite',
+      zone: 'right_notes',
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      text: 'while queue: r,c = queue.pop(0) for dr,dc in [(1,0),(-1,0),(0,1),(0,-1)]: nr,nc = r+dr,c+dc if 0<=nr<m and 0<=nc<n and maze[nr][nc]==0: maze[nr][nc] = 1 queue.append((nr,nc))',
+    },
+    {
+      id: 'exit_hw',
+      type: 'handwrite',
+      zone: 'right_notes',
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      text: 'if nr==0 or nr==m-1 or nc==0 or nc==n-1 and (nr,nc)!=(sr,sc): return steps',
+    },
+    { id: 'comp_hw', type: 'handwrite', zone: 'right_notes', x: 0, y: 0, width: 0, height: 0, text: 'Complexity: O(m*n) time, O(m*n) space' },
+  ]);
+  const longHw = denseNotes.find((e) => e.id === 'long_hw')!;
+  const exitHw = denseNotes.find((e) => e.id === 'exit_hw')!;
+  const compHw = denseNotes.find((e) => e.id === 'comp_hw')!;
+  assert.ok((longHw.width ?? 0) >= 480, `Java 0-width note must use full column width, got ${longHw.width}`);
+  assert.ok((exitHw.y ?? 0) >= (longHw.y ?? 0) + (longHw.height ?? 0), 'exit note must stay below long note without backward clamp');
+  assert.ok((compHw.y ?? 0) >= (exitHw.y ?? 0) + (exitHw.height ?? 0), 'complexity note must stay below exit note without stacking');
 }

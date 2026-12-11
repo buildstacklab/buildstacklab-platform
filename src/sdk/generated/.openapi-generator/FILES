@@ -16,6 +16,7 @@ models/AiWordExplanationDto.ts
 models/AiWordExplanationRequest.ts
 models/Arc.ts
 models/Arrow.ts
+models/AskWhiteboardRequest.ts
 models/AuthResponse.ts
 models/Bar.ts
 models/Capacity.ts
@@ -79,5 +80,6 @@ models/UserDto.ts
 models/UserStatsDto.ts
 models/UserTagsSnapshotDto.ts
 models/VoiceWordTimingDto.ts
+models/WhiteboardStreamBeatEvent.ts
 models/index.ts
 runtime.ts

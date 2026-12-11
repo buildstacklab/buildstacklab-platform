@@ -62,6 +62,7 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
     enabled: Boolean(problemId || documentId),
   });
 
+  const deepClassContext = useMemo(() => buildMindsEyeDeepClassContext(model), [model]);
   const baseWhiteboardLesson = useMemo(
     () => (whiteboardMovieMode ? spatialModelToTeachingLesson(model) : null),
     [whiteboardMovieMode, model]
@@ -213,10 +214,11 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
       </div>
 
       {whiteboardMovieMode && whiteboardLesson ? (
-        <div style={{ width: '100%', height: 'clamp(440px, 66vh, 720px)', borderRadius: '10px', overflow: 'hidden', border: '1px solid #27272A', boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)' }}>
+        <div style={{ width: '100%', height: 'clamp(480px, 70vh, 760px)', borderRadius: '10px', overflow: 'hidden', border: '1px solid #27272A', boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)' }}>
           <WhiteboardVideoPlayer
             lesson={whiteboardLesson}
             title={model.topic || 'Minds Eye'}
+            contentContext={deepClassContext}
             headerLeft={(
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                 <span style={{ fontSize: '12px', fontWeight: 700, color: '#F4F4F5', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>

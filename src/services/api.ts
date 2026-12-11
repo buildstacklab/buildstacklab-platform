@@ -11,6 +11,7 @@ import type {
   AiDoubtChatResponse,
   AiWordExplanationDto,
   AiWordExplanationRequest,
+  AskWhiteboardRequest,
   AuthResponseDto,
   CodeDraftDto,
   CourseDocumentDto,
@@ -40,7 +41,9 @@ import type {
   UserStatsDto,
   UserTagsSnapshot,
   WhiteboardDto,
+  WhiteboardStreamBeatEvent,
 } from './apiTypes';
+import { SseEventDecoder } from '../utils/teachingVoiceClient';
 
 export type * from './apiTypes';
 
@@ -386,6 +389,38 @@ export const api = {
 
   generateTeachingBoardLesson: (req: TeachingBoardRequest): Promise<TeachingBoardLessonDto | null> =>
     sdkClient.tryCall(async () => await sdkClient.teachingBoard.generateTeachingBoardLesson({ teachingBoardRequest: req }), null),
+
+  streamWhiteboardAsk: async (
+    req: AskWhiteboardRequest,
+    onEvent: (event: WhiteboardStreamBeatEvent) => void,
+    signal?: AbortSignal
+  ): Promise<void> => {
+    const token = readAuthToken();
+    const res = await fetch(`${ORIGIN_BASE}/api/teaching-board/ask-stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(req),
+      signal,
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Live whiteboard stream failed (HTTP ${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const textDecoder = new TextDecoder('utf-8');
+    const sseDecoder = new SseEventDecoder();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sseDecoder.feed(textDecoder.decode(value, { stream: true }), onEvent);
+    }
+    const tail = textDecoder.decode();
+    if (tail) sseDecoder.feed(tail, onEvent);
+    sseDecoder.flush(onEvent);
+  },
 
   getTeachingVoiceCatalog: (): Promise<TeachingVoiceCatalogDto | null> =>
     sdkClient.tryCall(async () => {

@@ -1,4 +1,4 @@
-import type { VoiceWordTimingDto } from '../services/apiTypes';
+import type { VoiceWordTimingDto, WhiteboardStreamBeatEvent } from '../services/apiTypes';
 
 export interface CachedAlignedClip {
   url: string;
@@ -7,6 +7,15 @@ export interface CachedAlignedClip {
   cached: boolean;
   provider?: string;
   voiceId?: string;
+}
+
+export interface QueuedVoiceSegment {
+  beatIndex: number;
+  startMs: number;
+  endMs: number;
+  speak: string;
+  audioUrl: string | null;
+  provider?: string;
 }
 
 const ENGINE_LABELS: Record<string, string> = {
@@ -82,6 +91,82 @@ export function decodeBase64ToBlobUrl(base64: string, mimeType: string): string 
     bytes[i] = binary.charCodeAt(i);
   }
   return URL.createObjectURL(new Blob([bytes], { type: mimeType || 'audio/mpeg' }));
+}
+
+/**
+ * Single-pass SSE frame parser decoding streamed WhiteboardStreamBeatEvent JSON payloads
+ * across arbitrarily chunked ReadableStream buffers.
+ */
+export class SseEventDecoder {
+  private buffer = '';
+
+  feed(chunk: string, onEvent: (ev: WhiteboardStreamBeatEvent) => void): void {
+    if (!chunk) return;
+    this.buffer += chunk.replace(/\r\n/g, '\n');
+    let boundary = this.buffer.indexOf('\n\n');
+    while (boundary !== -1) {
+      const frame = this.buffer.slice(0, boundary);
+      this.buffer = this.buffer.slice(boundary + 2);
+      this.emitFrame(frame, onEvent);
+      boundary = this.buffer.indexOf('\n\n');
+    }
+  }
+
+  flush(onEvent: (ev: WhiteboardStreamBeatEvent) => void): void {
+    const rest = this.buffer.trim();
+    this.buffer = '';
+    if (rest) this.emitFrame(rest, onEvent);
+  }
+
+  private emitFrame(frame: string, onEvent: (ev: WhiteboardStreamBeatEvent) => void): void {
+    const dataLines: string[] = [];
+    for (const rawLine of frame.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith(':')) continue;
+      if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) return;
+    const payload = dataLines.join('\n');
+    try {
+      onEvent(JSON.parse(payload) as WhiteboardStreamBeatEvent);
+    } catch {
+      // Ignore malformed SSE control frames safely
+    }
+  }
+}
+
+/** Binary-searches ordered queued voice segments to locate the segment covering `ms`. */
+export function findQueuedSegmentAtMs(segments: readonly QueuedVoiceSegment[], ms: number): number {
+  if (segments.length === 0) return -1;
+  const clamped = Math.max(0, ms);
+  let lo = 0;
+  let hi = segments.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const seg = segments[mid];
+    if (clamped < seg.startMs) {
+      if (mid === 0) return 0;
+      hi = mid - 1;
+    } else if (clamped >= seg.endMs - 20) {
+      lo = mid + 1;
+    } else {
+      return mid;
+    }
+  }
+  return lo < segments.length ? lo : -1;
+}
+
+/** Revokes object URLs created for streamed sentence audio segments cleanly. */
+export function revokeVoiceSegments(segments: readonly QueuedVoiceSegment[]): void {
+  for (const seg of segments) {
+    if (seg.audioUrl) {
+      try {
+        URL.revokeObjectURL(seg.audioUrl);
+      } catch {}
+    }
+  }
 }
 
 /**

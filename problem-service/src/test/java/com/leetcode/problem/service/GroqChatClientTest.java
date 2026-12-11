@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -48,5 +49,29 @@ class GroqChatClientTest {
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> client.extractContentOrThrow(emptyLengthPayload));
         assertTrue(ex.getMessage().contains("finish_reason=length"));
+    }
+
+    @Test
+    void parsesSseStreamDeltasAndAccumulatesNdjsonLinesAcrossSplitChunks() {
+        ObjectNode streamBody = client.buildRequestBody(
+                "openai/gpt-oss-120b",
+                List.of(new GroqChatClient.ChatMessage("user", "why")),
+                GroqChatClient.ChatOptions.ofText(0.3, 1200, 30, "TestAgent/1.0"),
+                true);
+        assertTrue(streamBody.get("stream").asBoolean());
+
+        String sse1 = "data: {\"choices\":[{\"delta\":{\"content\":\"```json\\n{\\\"kind\\\":\\\"hea\"}}]}";
+        String sse2 = "data: {\"choices\":[{\"delta\":{\"content\":\"ding\\\"}\\n{\\\"kind\\\":\\\"done\\\"}\\n```\"}}]}";
+        String sseDone = "data: [DONE]";
+
+        List<String> emitted = new ArrayList<>();
+        GroqChatClient.NdjsonLineAccumulator acc = new GroqChatClient.NdjsonLineAccumulator();
+        acc.acceptChunk(client.extractStreamDelta(sse1), emitted::add);
+        acc.acceptChunk(client.extractStreamDelta(sse2), emitted::add);
+        assertNull(client.extractStreamDelta(sseDone));
+        assertEquals("", client.extractStreamDelta(": keepalive"));
+        acc.flushLine(emitted::add);
+
+        assertEquals(List.of("{\"kind\":\"heading\"}", "{\"kind\":\"done\"}"), emitted);
     }
 }

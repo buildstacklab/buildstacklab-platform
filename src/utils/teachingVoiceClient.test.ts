@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import {
+  SseEventDecoder,
   VoiceClipCache,
   buildVoiceClipCacheKey,
+  findQueuedSegmentAtMs,
   formatVoiceEngineLabel,
   resolveResumeStartMs,
   resolveVoicePlaybackRoute,
   sliceNarrationFromOffset,
   type CachedAlignedClip,
+  type QueuedVoiceSegment,
 } from './teachingVoiceClient';
 
 {
@@ -53,6 +56,27 @@ import {
   const text = 'one two three four five six seven eight';
   assert.equal(sliceNarrationFromOffset(text, 0, 8000), text);
   assert.equal(sliceNarrationFromOffset(text, 4000, 8000), 'five six seven eight');
+
+  // 2e. SSE decoder assembles multi-chunk frames and ignores comments cleanly
+  const decoder = new SseEventDecoder();
+  const sseEvents: Array<{ eventType?: string; beatIndex?: number }> = [];
+  decoder.feed(': keepalive\n\nevent: heading\ndata: {"eventType":"head', (ev) => sseEvents.push(ev));
+  decoder.feed('ing","beatIndex":0}\r\n\r\ndata: {"eventType":"done","beatIndex":1}\n\n', (ev) => sseEvents.push(ev));
+  decoder.flush((ev) => sseEvents.push(ev));
+  assert.deepEqual(
+    sseEvents.map((e) => `${e.eventType}:${e.beatIndex}`),
+    ['heading:0', 'done:1']
+  );
+
+  // 2f. Queued voice segment lookup matches resumed timestamps in O(log N)
+  const segments: QueuedVoiceSegment[] = [
+    { beatIndex: 0, startMs: 0, endMs: 1800, speak: 'First sentence', audioUrl: null },
+    { beatIndex: 1, startMs: 1800, endMs: 4200, speak: 'Second sentence', audioUrl: null },
+  ];
+  assert.equal(findQueuedSegmentAtMs(segments, 0), 0);
+  assert.equal(findQueuedSegmentAtMs(segments, 900), 0);
+  assert.equal(findQueuedSegmentAtMs(segments, 1800), 1);
+  assert.equal(findQueuedSegmentAtMs(segments, 4200), -1);
 }
 
 // 3. Singleflight deduplication & bounded LRU eviction with Blob URL cleanup
