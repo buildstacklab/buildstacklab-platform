@@ -3,7 +3,9 @@ import {
   VoiceClipCache,
   buildVoiceClipCacheKey,
   formatVoiceEngineLabel,
+  resolveResumeStartMs,
   resolveVoicePlaybackRoute,
+  sliceNarrationFromOffset,
   type CachedAlignedClip,
 } from './teachingVoiceClient';
 
@@ -39,6 +41,18 @@ import {
     resolveVoicePlaybackRoute({ voiceEnabled: false, hasNarration: true, catalogResolved: false, studioVoiceEnabled: false }),
     'silent'
   );
+
+  // 2c. Paused/scrubbed offsets preserve mid-slide timestamp and restart finished slides cleanly
+  assert.equal(resolveResumeStartMs(undefined, 35000), 0);
+  assert.equal(resolveResumeStartMs(-100, 35000), 0);
+  assert.equal(resolveResumeStartMs(14250, 35000), 14250);
+  assert.equal(resolveResumeStartMs(34850, 35000), 0);
+  assert.equal(resolveResumeStartMs(35000, 35000), 0);
+
+  // 2d. Browser speech resume slices narration proportionally past finished prefix
+  const text = 'one two three four five six seven eight';
+  assert.equal(sliceNarrationFromOffset(text, 0, 8000), text);
+  assert.equal(sliceNarrationFromOffset(text, 4000, 8000), 'five six seven eight');
 }
 
 // 3. Singleflight deduplication & bounded LRU eviction with Blob URL cleanup
