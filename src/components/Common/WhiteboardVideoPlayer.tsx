@@ -345,7 +345,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     manualCamLockRef.current = false;
     const timer = window.setTimeout(() => focusStepCamera(activeStepIdx, true), 30);
     return () => window.clearTimeout(timer);
-  }, [outlineOpen, activeStepIdx, focusStepCamera]);
+  }, [outlineOpen, subtitlesVisible, activeStepIdx, focusStepCamera]);
 
   useEffect(() => {
     if (!isPlaying || !autoCamera || manualCamLockRef.current) return;
