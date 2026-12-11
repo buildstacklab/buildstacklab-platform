@@ -77,16 +77,16 @@ export interface ChoreographySample {
   totalActions: number;
 }
 
-const LEFT_ZONE_X = 48;
-const LEFT_ZONE_MAX_W = 476;
-const RIGHT_ZONE_X = 554;
-const SAFE_BOTTOM_Y = STEP_BAND_HEIGHT - 84;
+export const LEFT_ZONE_X = 48;
+export const LEFT_ZONE_MAX_W = 476;
+export const RIGHT_ZONE_X = 554;
+export const SAFE_BOTTOM_Y = STEP_BAND_HEIGHT - 84;
 
 function cleanToken(w: string): string {
   return (w || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: number): number {
+export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: number): number {
   const type = (el.type || '').toLowerCase();
   if (type === 'heading') return 42;
   if (type === 'handwrite' || type === 'callout' || type === 'highlight') {
@@ -121,7 +121,7 @@ function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: number): n
   return Math.max(72, Math.min(220, el.height ?? 130));
 }
 
-function isFullWidthBand(el: TeachingBoardElementDto): boolean {
+export function isFullWidthBand(el: TeachingBoardElementDto): boolean {
   const z = (el.zone || '').toLowerCase();
   if (z === 'bottom_code') return true;
   if (z === 'left_visual' || z === 'right_notes') return false;
@@ -129,7 +129,7 @@ function isFullWidthBand(el: TeachingBoardElementDto): boolean {
   return (el.width ?? 0) >= 600 || type === 'code_spotlight';
 }
 
-function isRightColumnNote(el: TeachingBoardElementDto): boolean {
+export function isRightColumnNote(el: TeachingBoardElementDto): boolean {
   const z = (el.zone || '').toLowerCase();
   if (z === 'right_notes') return true;
   if (z === 'left_visual' || z === 'bottom_code') return false;
@@ -138,7 +138,7 @@ function isRightColumnNote(el: TeachingBoardElementDto): boolean {
   return type === 'handwrite' || type === 'callout' || type === 'highlight' || type === 'bullet';
 }
 
-function placeColumnElement(
+export function placeColumnElement(
   el: TeachingBoardElementDto,
   targetX: number,
   maxW: number,
@@ -209,34 +209,40 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
 
   // Anchor pointer_move coordinates dynamically onto measured worked_array cell geometry
   for (const el of resolved) {
-    if ((el.type || '').toLowerCase() !== 'pointer_move' || !el.targetId) continue;
-    const target = byId.get(el.targetId);
-    if (!target || (target.type || '').toLowerCase() !== 'worked_array') continue;
-    const cells = target.items || [];
-    const targetW = target.width ?? LEFT_ZONE_MAX_W;
-    const titleH = target.text
-      ? measureHandwrittenText(target.text, 14.5, Math.max(120, targetW - 24), 'print').height
-      : 0;
-    const geom = computeWorkedArrayGeometry(
-      target.x ?? LEFT_ZONE_X,
-      target.y ?? 84,
-      targetW,
-      target.height ?? 148,
-      cells.length,
-      titleH
-    );
-    const fromIdx = Math.min(geom.cellCount - 1, Math.max(0, Number(el.layers?.[0] ?? 0)));
-    const toIdx = Math.min(geom.cellCount - 1, Math.max(0, Number(el.layers?.[1] ?? fromIdx)));
-    const x1 = geom.startX + fromIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
-    const x2 = geom.startX + toIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
-    const anchorY = geom.cellY + geom.cellH + 18;
-    el.x = x1;
-    el.x2 = x2;
-    el.y = anchorY;
-    el.y2 = anchorY;
+    anchorWorkedArrayPointer(el, byId);
   }
 
   return resolved;
+}
+
+/** Shared pointer_move anchoring helper reused by static zone layout and live Q&A streams. */
+export function anchorWorkedArrayPointer(
+  el: TeachingBoardElementDto,
+  byId: Map<string, TeachingBoardElementDto>
+): void {
+  if ((el.type || '').toLowerCase() !== 'pointer_move' || !el.targetId) return;
+  const target = byId.get(el.targetId);
+  if (!target || (target.type || '').toLowerCase() !== 'worked_array') return;
+  const cells = target.items || [];
+  const targetW = target.width ?? LEFT_ZONE_MAX_W;
+  const titleH = target.text
+    ? measureHandwrittenText(target.text, 14.5, Math.max(120, targetW - 24), 'print').height
+    : 0;
+  const geom = computeWorkedArrayGeometry(
+    target.x ?? LEFT_ZONE_X,
+    target.y ?? 84,
+    targetW,
+    target.height ?? 148,
+    cells.length,
+    titleH
+  );
+  const fromIdx = Math.min(geom.cellCount - 1, Math.max(0, Number(el.layers?.[0] ?? 0)));
+  const toIdx = Math.min(geom.cellCount - 1, Math.max(0, Number(el.layers?.[1] ?? fromIdx)));
+  const anchorY = geom.cellY + geom.cellH + 18;
+  el.x = geom.startX + fromIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
+  el.x2 = geom.startX + toIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
+  el.y = anchorY;
+  el.y2 = anchorY;
 }
 
 function resolveWordTriggerRatio(
@@ -379,10 +385,18 @@ export function compileLessonChoreography(
   let globalCursorMs = 0;
 
   rawSteps.forEach((rawStep, stepIndex) => {
+    const liveMeta = rawStep as TeachingBoardStepDto & {
+      _liveQaLayout?: boolean;
+      _liveStreamDurationMs?: number;
+    };
     const timings = stepWordTimings?.get(stepIndex);
     const timedMs = timings && timings.length > 0 ? timings[timings.length - 1].endMs : 0;
-    const durationMs = Math.max(7500, timedMs || (rawStep.durationSec || 35) * 1000);
-    const resolvedElements = resolveZoneLayout(rawStep.elements || []);
+    const durationMs = typeof liveMeta._liveStreamDurationMs === 'number'
+      ? Math.max(500, liveMeta._liveStreamDurationMs)
+      : Math.max(7500, timedMs || (rawStep.durationSec || 35) * 1000);
+    const resolvedElements = liveMeta._liveQaLayout
+      ? (rawStep.elements || [])
+      : resolveZoneLayout(rawStep.elements || []);
     const resolvedStep: TeachingBoardStepDto = { ...rawStep, elements: resolvedElements };
     const zoneRect = getBoardZoneRect(stepIndex, rawSteps.length);
     const tokens = timings && timings.length > 0

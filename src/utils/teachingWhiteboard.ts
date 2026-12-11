@@ -1882,7 +1882,8 @@ function renderSingleStepSlide(
   palette: Palette,
   zoneOriginX = 0,
   cursorStyle: BoardCursorStyle = 'stylus',
-  isContinuousBoard = false
+  isContinuousBoard = false,
+  currentMs?: number
 ) {
   ctx.save();
   if (zoneOriginX !== 0) {
@@ -1951,8 +1952,21 @@ function renderSingleStepSlide(
       let triggerRatio = win.triggerRatio;
       const animSpan = win.animSpan;
       const elType = (el.type || '').toLowerCase();
+      const liveEl = el as TeachingBoardElementDto & { _liveStartMs?: number; _liveEndMs?: number };
+      const hasLiveWindow =
+        typeof liveEl._liveStartMs === 'number' && typeof liveEl._liveEndMs === 'number';
       let localProg: number;
-      if (!isActive || stepProg >= 0.995) {
+      if (!isActive) {
+        localProg = 1;
+      } else if (hasLiveWindow && typeof currentMs === 'number') {
+        const dep = isOverlayPass && el.targetId ? targetFinishMap.get(el.targetId) : undefined;
+        if (dep && dep.prog < 0.92) {
+          localProg = 0;
+        } else {
+          const spanMs = Math.max(120, liveEl._liveEndMs! - liveEl._liveStartMs!);
+          localProg = Math.max(0, Math.min(1, (currentMs - liveEl._liveStartMs!) / spanMs));
+        }
+      } else if (stepProg >= 0.995) {
         localProg = 1;
       } else {
         if (isOverlayPass && el.targetId) {
@@ -2165,7 +2179,8 @@ export function renderTeachingBoardCanvas(
         palette,
         rect.x,
         opts.cursorStyle || 'stylus',
-        true
+        true,
+        isActive ? opts.currentMs : undefined
       );
       if (isActive) {
         frameState = {
@@ -2188,7 +2203,9 @@ export function renderTeachingBoardCanvas(
       opts.wordTimings,
       palette,
       0,
-      opts.cursorStyle || 'stylus'
+      opts.cursorStyle || 'stylus',
+      false,
+      opts.currentMs
     );
   } else {
     opts.steps.forEach((step, idx) => {
@@ -2209,7 +2226,9 @@ export function renderTeachingBoardCanvas(
         isActive ? opts.wordTimings : undefined,
         palette,
         0,
-        opts.cursorStyle || 'stylus'
+        opts.cursorStyle || 'stylus',
+        false,
+        isActive ? opts.currentMs : undefined
       );
       if (isActive) frameState = res;
     });
