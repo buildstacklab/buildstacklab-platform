@@ -550,6 +550,7 @@ export interface TeachingBoardElementDto {
   gesture?: string;
   zone?: string;
   action?: string;
+  icon?: string;
   activeIndices?: number[];
   id?: string;
   targetId?: string;

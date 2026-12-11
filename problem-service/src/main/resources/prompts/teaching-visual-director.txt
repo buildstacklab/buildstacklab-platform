@@ -13,6 +13,7 @@ Allowed types:
 - "worked_array" (items: separate cell tokens, activeIndices; zone="left_visual")
 - "table" (items: rows split by " | ", activeIndices; zone="left_visual")
 - "flow" (items: 2-4 concise stage labels, activeIndices; zone="left_visual")
+- "sketch" (hand-drawn icon illustration beside notes; set "icon": "lightbulb"|"warning"|"balance"|"stack"|"pointer"|"tree"|"pipeline"|"cache"|"cpu"|"lock" + short caption in "text"; zone="left_visual")
 - "code_spotlight" (text: <=4 lines code, activeIndices; zone="bottom_code")
 - "plot" (ONLY for math/ML curves: xLabel, yLabel, curve="linear"|"relu"|"sigmoid"|"quadratic"|"logarithmic"; zone="left_visual")
 - "network_graph" (ONLY for neural nets/multi-layer graphs: layers=["x1,x2","h1,h2","y"]; zone="left_visual")

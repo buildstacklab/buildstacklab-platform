@@ -20,7 +20,7 @@ import { mapValues } from '../runtime';
  */
 export interface TeachingBoardElementDto {
     /**
-     * Primitive kind: heading | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet
+     * Primitive kind: heading | sketch | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet
      * @type {string}
      * @memberof TeachingBoardElementDto
      */
@@ -104,6 +104,12 @@ export interface TeachingBoardElementDto {
      */
     action?: string;
     /**
+     * Optional hand-drawn SVG sketch preset: lightbulb | warning | balance | stack | pointer | tree | pipeline | cache | cpu | lock
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    icon?: string;
+    /**
      * Active 0-based indices for worked_array cells or code_spotlight lines
      * @type {Array<number>}
      * @memberof TeachingBoardElementDto
@@ -184,6 +190,7 @@ export function TeachingBoardElementDtoFromJSONTyped(json: any, ignoreDiscrimina
         'gesture': json['gesture'] == null ? undefined : json['gesture'],
         'zone': json['zone'] == null ? undefined : json['zone'],
         'action': json['action'] == null ? undefined : json['action'],
+        'icon': json['icon'] == null ? undefined : json['icon'],
         'activeIndices': json['activeIndices'] == null ? undefined : json['activeIndices'],
         'id': json['id'] == null ? undefined : json['id'],
         'targetId': json['targetId'] == null ? undefined : json['targetId'],
@@ -220,6 +227,7 @@ export function TeachingBoardElementDtoToJSONTyped(value?: TeachingBoardElementD
         'gesture': value['gesture'],
         'zone': value['zone'],
         'action': value['action'],
+        'icon': value['icon'],
         'activeIndices': value['activeIndices'],
         'id': value['id'],
         'targetId': value['targetId'],

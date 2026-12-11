@@ -97,6 +97,7 @@ function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: number): n
     return Math.max(34, dims.height + (type === 'handwrite' ? 8 : 20));
   }
   if (type === 'worked_array') return Math.max(128, Math.min(180, el.height ?? 148));
+  if (type === 'sketch') return Math.max(110, Math.min(180, el.height ?? 140));
   if (type === 'table') {
     const rows = Math.min(6, Math.max(2, el.items?.length || 3));
     return Math.max(120, Math.min(240, el.height ?? 42 + rows * 34));
@@ -315,6 +316,14 @@ function expandElementToMicroActions(
     for (let i = 0; i < lines; i++) {
       pushSlice('type_code_line', `code line ${i + 1}`, i / lines, (i + 1) / lines, i);
     }
+    return out;
+  }
+
+  if (type === 'sketch') {
+    const iconName = el.icon || 'illustration';
+    pushSlice('draw_box', `sketch ${iconName} contour`, 0, 0.55, 0);
+    pushSlice('draw_box', `shade ${iconName}`, 0.55, 0.85, 1);
+    pushSlice('handwrite_word', `label ${iconName}`, 0.85, 1.0, 2);
     return out;
   }
 

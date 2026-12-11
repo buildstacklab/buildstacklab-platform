@@ -126,6 +126,7 @@ import { compileLessonChoreography } from './whiteboardChoreography';
   assert.ok(step3Els.some((e) => e.type === 'table'), 'GRID inside COMPOSITE should convert to table');
 
   const probeEls = lesson.steps![4].elements!;
+  assert.ok(probeEls.some((e) => e.type === 'sketch' && e.icon === 'warning'), 'reality probe should include ordered warning sketch');
   assert.ok(probeEls.some((e) => e.type === 'strike_out'), 'reality probe should cross out trap option');
 
   const codeEls = lesson.steps![5].elements!;

@@ -446,21 +446,23 @@ function buildIntroSetupStep(model: SpatialMentalModelDto): TeachingBoardStepDto
     },
   ];
 
-  if (prime.initialElements && prime.initialElements.length >= 2) {
+  const hasInitialArray = Boolean(prime.initialElements && prime.initialElements.length >= 2);
+  if (hasInitialArray) {
     els.push({
       id: 'me_setup_arr',
       type: 'worked_array',
       zone: 'left_visual',
       action: 'draw',
       text: toInkAscii(prime.geometrySummary || 'Initial State', 40),
-      items: prime.initialElements.slice(0, 8).map((x) => toInkAscii(x, 14)),
+      items: (prime.initialElements || []).slice(0, 8).map((x) => toInkAscii(x, 14)),
       activeIndices: [0],
       color: 'blue',
       triggerWord: cue1,
       gesture: 'trace',
     });
   }
-  if (prime.components && prime.components.length > 0) {
+  const hasComponentsTable = Boolean(prime.components && prime.components.length > 0);
+  if (hasComponentsTable) {
     els.push({
       id: 'me_setup_tbl',
       type: 'table',
@@ -469,9 +471,24 @@ function buildIntroSetupStep(model: SpatialMentalModelDto): TeachingBoardStepDto
       text: 'Key Pieces on the Board',
       items: [
         'Symbol | Role & Start',
-        ...prime.components.slice(0, 4).map((c) => `${toInkAscii(c.symbol, 10)} | ${toInkAscii(`${c.name} (${c.initialPosition})`, 26)}`),
+        ...(prime.components || []).slice(0, 4).map((c) => `${toInkAscii(c.symbol, 10)} | ${toInkAscii(`${c.name} (${c.initialPosition})`, 26)}`),
       ],
       activeIndices: [1],
+      color: 'blue',
+      triggerWord: cue1,
+      gesture: 'sketch',
+    });
+  }
+  if (!hasInitialArray || !hasComponentsTable) {
+    els.push({
+      id: 'me_setup_sketch',
+      type: 'sketch',
+      zone: 'left_visual',
+      action: 'draw',
+      icon: /stack|dfs/i.test(model.archetype || '') ? 'stack' : /tree|graph/i.test(model.archetype || '') ? 'tree' : /hash|cache|window/i.test(model.archetype || '') ? 'cache' : 'lightbulb',
+      text: toInkAscii(prime.geometrySummary || model.archetype || 'Core Setup', 26),
+      width: 240,
+      height: 136,
       color: 'blue',
       triggerWord: cue1,
       gesture: 'sketch',
@@ -560,6 +577,19 @@ function buildRealityProbeStep(model: SpatialMentalModelDto): TeachingBoardStepD
       text: 'Trap Check: Why Does This Rule Hold?',
       color: 'amber',
       gesture: 'reveal',
+    },
+    {
+      id: 'me_probe_warn',
+      type: 'sketch',
+      zone: 'left_visual',
+      action: 'draw',
+      icon: 'warning',
+      text: 'Avoid Common Trap',
+      width: 220,
+      height: 118,
+      color: 'amber',
+      triggerWord: cueTrap,
+      gesture: 'sketch',
     },
     {
       id: 'me_probe_tbl',

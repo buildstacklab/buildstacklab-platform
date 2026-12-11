@@ -1888,7 +1888,7 @@ components:
       properties:
         type:
           type: string
-          description: "Primitive kind: heading | handwrite | table | flow | plot\
+          description: "Primitive kind: heading | sketch | handwrite | table | flow | plot\
             \ | network_graph | brace | worked_array | code_spotlight | pdf_excerpt\
             \ | pen_circle | pen_underline | strike_out | erase_rect | pointer_move\
             \ | callout | box | arrow | code | highlight | bullet"
@@ -1950,6 +1950,11 @@ components:
           description: "Semantic action intent: draw | mutate | highlight | cross_out\
             \ | erase | move_pointer | summarize"
           example: draw
+        icon:
+          type: string
+          description: "Optional hand-drawn SVG sketch preset: lightbulb | warning\
+            \ | balance | stack | pointer | tree | pipeline | cache | cpu | lock"
+          example: lightbulb
         activeIndices:
           type: array
           description: Active 0-based indices for worked_array cells or code_spotlight

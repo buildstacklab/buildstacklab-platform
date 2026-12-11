@@ -9,7 +9,7 @@ import java.util.List;
 @Schema(description = "Single progressive drawing primitive rendered onto the teaching whiteboard canvas")
 public class TeachingBoardElementDto {
 
-    @Schema(description = "Primitive kind: heading | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet", example = "handwrite")
+    @Schema(description = "Primitive kind: heading | sketch | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet", example = "handwrite")
     private String type;
 
     @Schema(description = "Primary label, sentence, or code snippet")
@@ -50,6 +50,9 @@ public class TeachingBoardElementDto {
 
     @Schema(description = "Semantic action intent: draw | mutate | highlight | cross_out | erase | move_pointer | summarize", example = "draw")
     private String action;
+
+    @Schema(description = "Optional hand-drawn SVG sketch preset: lightbulb | warning | balance | stack | pointer | tree | pipeline | cache | cpu | lock", example = "lightbulb")
+    private String icon;
 
     @Schema(description = "Active 0-based indices for worked_array cells or code_spotlight lines")
     private List<Integer> activeIndices = new ArrayList<>();
@@ -204,6 +207,14 @@ public class TeachingBoardElementDto {
 
     public void setAction(String action) {
         this.action = action;
+    }
+
+    public String getIcon() {
+        return icon;
+    }
+
+    public void setIcon(String icon) {
+        this.icon = icon;
     }
 
     public List<Integer> getActiveIndices() {

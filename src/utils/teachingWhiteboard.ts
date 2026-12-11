@@ -23,6 +23,7 @@ import {
 } from './sequentialStrokeHelper';
 import { drawSeamlessZoneMargin, renderPhysicalBoardBackdrop } from './whiteboardSurface';
 import { drawPhotoHandSpriteCursor, isPhotoHandSpriteReady } from './whiteboardHandSprites';
+import { drawSketchPrimitive } from './whiteboardSketches';
 
 export interface TeachingPoint {
   x: number;
@@ -1352,6 +1353,23 @@ function drawStepElement(
   if (type === 'heading') {
     const res = drawHeading(ctx, el, x, y, p, accent, palette);
     resultBox = res.box;
+    activeTip = res.tip;
+  } else if (type === 'sketch') {
+    const res = drawSketchPrimitive(
+      ctx,
+      el,
+      x,
+      y,
+      w,
+      h,
+      p,
+      accent.stroke,
+      palette.textPrimary,
+      getCachedDrawable,
+      getSharedRoughGenerator(),
+      stableHash
+    );
+    resultBox = { x, y, width: res.width, height: res.height };
     activeTip = res.tip;
   } else if (type === 'handwrite') {
     const text = el.text || '';

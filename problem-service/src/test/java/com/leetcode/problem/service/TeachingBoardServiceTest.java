@@ -477,6 +477,7 @@ class TeachingBoardServiceTest {
                       "stepNumber": 1,
                       "elements": [
                         { "id": "h1", "type": "heading", "text": "Trim Too-Large Pairs" },
+                        { "id": "sk1", "type": "sketch", "zone": "left_visual", "icon": "balance", "text": "Pair Balance", "triggerWord": "Cross" },
                         { "id": "n1", "type": "handwrite", "zone": "right_notes", "text": "2 + 15 = 17 > 9", "triggerWord": "Cross" },
                         { "id": "st1", "type": "strike_out", "targetId": "n1", "targetToken": "17", "color": "red", "triggerWord": "Cross" },
                         { "id": "pm1", "type": "pointer_move", "text": "R", "x": 380, "y": 210, "x2": 280, "y2": 210, "color": "amber", "triggerWord": "slide" },
@@ -496,10 +497,15 @@ class TeachingBoardServiceTest {
                 "Two Pointer", "Sorted array pair sum", "Two Pointers", 4));
 
         List<TeachingBoardElementDto> els = lesson.getSteps().get(0).getElements();
-        TeachingBoardElementDto note = els.get(1);
-        TeachingBoardElementDto strike = els.get(2);
-        TeachingBoardElementDto ptr = els.get(3);
-        TeachingBoardElementDto code = els.get(4);
+        TeachingBoardElementDto sketch = els.get(1);
+        TeachingBoardElementDto note = els.get(2);
+        TeachingBoardElementDto strike = els.get(3);
+        TeachingBoardElementDto ptr = els.get(4);
+        TeachingBoardElementDto code = els.get(5);
+
+        assertEquals("sketch", sketch.getType());
+        assertEquals("balance", sketch.getIcon());
+        assertEquals("left_visual", sketch.getZone());
 
         assertEquals("right_notes", note.getZone());
         assertEquals("draw", note.getAction());
