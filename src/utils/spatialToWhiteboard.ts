@@ -14,6 +14,7 @@ import type {
   TeachingBoardLessonDto,
   TeachingBoardStepDto,
 } from '../services/apiTypes';
+import { wrapCodeSnippetLines } from './sequentialStrokeHelper';
 
 function toInkAscii(raw: string | undefined, maxLen = 58): string {
   if (!raw) return '';
@@ -742,7 +743,7 @@ function buildCodeBridgeStep(model: SpatialMentalModelDto): TeachingBoardStepDto
       type: 'code_spotlight',
       zone: 'bottom_code',
       action: 'draw',
-      text: cb.starterSnippet.split('\n').slice(0, 5).join('\n'),
+      text: wrapCodeSnippetLines(cb.starterSnippet, 72, 5).join('\n'),
       activeIndices: [0, 1],
       color: 'violet',
       triggerWord: cueInv,

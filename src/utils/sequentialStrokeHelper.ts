@@ -231,3 +231,43 @@ export function drawSketchFilledRect(
   ctx.restore();
   return hatchTip || olTip;
 }
+
+/**
+ * Splits escaped or flattened single-line snippets across indented, width-safe lines so
+ * code written onto the whiteboard never crushes horizontally on line 1.
+ */
+export function wrapCodeSnippetLines(rawText: string, maxChars = 72, maxLines = 6): string[] {
+  const normalized = (rawText || '')
+    .replace(/\\n/g, '\n')
+    .replace(/\r/g, '')
+    .trim();
+  if (!normalized) return [];
+
+  let sourceLines = normalized.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length > 0);
+  if (sourceLines.length === 1 && sourceLines[0].length > maxChars) {
+    sourceLines = sourceLines[0]
+      .replace(/;\s+/g, ';\n')
+      .replace(/\{\s+/g, '{\n  ')
+      .replace(/\s*\}\s*/g, '\n}\n')
+      .split('\n')
+      .map((l) => l.trimEnd())
+      .filter((l) => l.trim().length > 0);
+  }
+
+  const out: string[] = [];
+  for (const rawLine of sourceLines) {
+    let rem = rawLine;
+    while (rem.length > maxChars && out.length < maxLines) {
+      const slice = rem.slice(0, maxChars);
+      let breakAt = Math.max(slice.lastIndexOf(' '), slice.lastIndexOf(','), slice.lastIndexOf(';'));
+      if (breakAt < Math.floor(maxChars * 0.45)) breakAt = maxChars;
+      out.push(rem.slice(0, breakAt).trimEnd());
+      rem = `  ${rem.slice(breakAt).trimStart()}`;
+    }
+    if (rem.trim() && out.length < maxLines) {
+      out.push(rem);
+    }
+    if (out.length >= maxLines) break;
+  }
+  return out;
+}

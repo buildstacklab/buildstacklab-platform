@@ -20,6 +20,7 @@ import {
   computeStepElementSchedule,
   computeWorkedArrayGeometry,
   drawSketchFilledRect,
+  wrapCodeSnippetLines,
 } from './sequentialStrokeHelper';
 import { drawSeamlessZoneMargin, renderPhysicalBoardBackdrop } from './whiteboardSurface';
 import { drawVectorPencilCursor } from './whiteboardHandSprites';
@@ -88,9 +89,6 @@ interface Palette {
   footerBg: string;
   textPrimary: string;
   textSecondary: string;
-  codeBg: string;
-  codeText: string;
-  codeDim: string;
   isPaper: boolean;
   accents: Record<string, AccentStyle>;
 }
@@ -105,9 +103,6 @@ const DARK_PALETTE: Palette = {
   footerBg: 'rgba(15, 23, 42, 0.92)',
   textPrimary: '#F8FAFC',
   textSecondary: '#94A3B8',
-  codeBg: '#090F1D',
-  codeText: '#86EFAC',
-  codeDim: 'rgba(148, 163, 184, 0.36)',
   isPaper: false,
   accents: {
     slate: { stroke: '#94A3B8', fill: 'rgba(148, 163, 184, 0.12)', text: '#E2E8F0' },
@@ -130,9 +125,6 @@ const PAPER_PALETTE: Palette = {
   footerBg: 'rgba(255, 253, 248, 0.92)',
   textPrimary: '#18181B',
   textSecondary: '#57534E',
-  codeBg: '#0F172A',
-  codeText: '#A7F3D0',
-  codeDim: 'rgba(148, 163, 184, 0.42)',
   isPaper: true,
   accents: {
     slate: { stroke: '#18181B', fill: 'rgba(24, 24, 27, 0.05)', text: '#18181B' },
@@ -321,29 +313,6 @@ function resolveTriggerRatio(
     }
   }
   return elIdx === 0 ? 0 : Math.min(0.72, (elIdx / Math.max(1, count)) * 0.66);
-}
-
-function drawRoundedRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  const safeW = Math.max(0, w);
-  const safeH = Math.max(0, h);
-  const rad = Math.min(r, safeW / 2, safeH / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.lineTo(x + safeW - rad, y);
-  ctx.quadraticCurveTo(x + safeW, y, x + safeW, y + rad);
-  ctx.lineTo(x + safeW, y + safeH - rad);
-  ctx.quadraticCurveTo(x + safeW, y + safeH, x + safeW - rad, y + safeH);
-  ctx.lineTo(x + rad, y + safeH);
-  ctx.quadraticCurveTo(x, y + safeH, x, y + safeH - rad);
-  ctx.lineTo(x, y + rad);
-  ctx.quadraticCurveTo(x, y, x + rad, y);
-  ctx.closePath();
-}
-
-function sliceTypedText(text: string, revealRatio: number): string {
-  if (revealRatio >= 0.99) return text;
-  const len = Math.max(0, Math.floor(text.length * Math.max(0, revealRatio)));
-  return text.slice(0, len);
 }
 
 /** Builds a lazy resolver mapping targetToken strings to exact translated token ink boxes. */
@@ -1210,66 +1179,60 @@ function drawCodeSpotlight(
   palette: Palette
 ): { box: MeasuredBox; tip: InkTip | null } {
   const gen = getSharedRoughGenerator();
-  const seed = stableHash(`code_${x}_${y}_${w}_${h}`);
-  const phases = [0.12, 0.88] as const;
+  const seed = stableHash(`code_paper_${x}_${y}_${w}_${h}`);
+  const phases = [0.14, 0.86] as const;
   const frameProg = allocWeightedSlot(p, 0, phases);
   const codeProg = allocWeightedSlot(p, 1, phases);
   let activeTip: InkTip | null = null;
 
-  ctx.save();
-  if (frameProg > 0.35) {
-    ctx.globalAlpha = easeOutCubic(Math.min(1, (frameProg - 0.35) / 0.65));
-    drawRoundedRectPath(ctx, x, y, w, h, 10);
-    ctx.fillStyle = palette.codeBg;
-    ctx.fill();
-    const dotColors = ['#EF4444', '#FBBF24', '#22C55E'];
-    dotColors.forEach((dc, idx) => {
-      ctx.fillStyle = dc;
-      ctx.beginPath();
-      ctx.arc(x + 16 + idx * 14, y + 15, 4, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  }
-  ctx.restore();
-
-  const frameDrawable = getCachedDrawable(`code_frm_${seed}`, () =>
-    gen.rectangle(x, y, w, h, { roughness: 0.85, seed })
+  // Hand-sketched paper margin rule & light bracket outline (zero dark IDE image chrome)
+  const frameDrawable = getCachedDrawable(`code_frm_v2_${seed}`, () =>
+    gen.rectangle(x, y, w, h, { roughness: 0.48, seed })
   );
-  const frmTip = drawRoughDrawableProgressively(ctx, frameDrawable, Math.min(1, frameProg * 1.4), accent.stroke, 2.0);
+  const frmTip = drawRoughDrawableProgressively(ctx, frameDrawable, Math.min(1, frameProg * 1.4), palette.sectionBorder, 1.5);
   if (frmTip) activeTip = frmTip;
 
-  const allLines = (el.text || '').split('\n');
+  const marginDrawable = getCachedDrawable(`code_mgn_${seed}`, () =>
+    gen.line(x + 34, y + 8, x + 34, y + h - 8, { roughness: 0.35, seed: seed + 7 })
+  );
+  const mgnTip = drawRoughDrawableProgressively(ctx, marginDrawable, frameProg, accent.stroke, 1.4);
+  if (mgnTip) activeTip = mgnTip;
+
+  const lineH = 26;
+  const maxVisibleLines = Math.max(3, Math.floor((h - 20) / lineH));
+  const maxCharsPerLine = Math.max(46, Math.floor((w - 64) / 8.5));
+  const allLines = wrapCodeSnippetLines(el.text || '', maxCharsPerLine, maxVisibleLines);
   const activeLines = new Set(el.activeIndices || []);
-  const hasSpotlight = activeLines.size > 0 && codeProg > 0.15;
-  const lineH = 22;
+  const hasSpotlight = activeLines.size > 0 && codeProg > 0.12;
 
   if (codeProg > 0.005) {
     allLines.forEach((rawLine, idx) => {
       const lineProg = allocSequentialSlot(codeProg, idx, Math.max(1, allLines.length));
       if (lineProg <= 0.005) return;
-      const ly = y + 40 + idx * lineH;
-      if (ly > y + h - 10) return;
+      const ly = y + 12 + idx * lineH;
+      if (ly + 18 > y + h) return;
 
       const isSpotlight = !hasSpotlight || activeLines.has(idx);
       if (hasSpotlight && activeLines.has(idx)) {
-        drawRoundedRectPath(ctx, x + 8, ly - 15, w - 16, lineH, 5);
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.24)';
-        ctx.fill();
-        ctx.fillStyle = '#60A5FA';
-        ctx.fillRect(x + 8, ly - 15, 3, lineH);
+        drawSoftTintRect(ctx, x + 38, ly - 2, Math.max(40, w - 48), lineH - 2, accent.stroke, 0.12 * Math.min(1, lineProg * 2), 4);
       }
 
-      ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillText(`${idx + 1}`, x + 18, ly);
+      drawHandwrittenText(ctx, `${idx + 1}`, x + 10, ly + 1, Math.min(1, lineProg * 2.5), {
+        color: palette.textSecondary,
+        fontSize: 13,
+        maxWidth: 22,
+        style: 'print',
+        penWidth: 1.35,
+      });
 
-      const typedLine = sliceTypedText(rawLine, lineProg);
-      ctx.font = '500 13px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillStyle = isSpotlight ? palette.codeText : palette.codeDim;
-      ctx.fillText(typedLine, x + 42, ly, w - 58);
-      if (lineProg < 0.99) {
-        activeTip = { x: Math.min(x + w - 18, x + 42 + typedLine.length * 7.8), y: ly - 4, angle: 0 };
-      }
+      const codeRes = drawHandwrittenText(ctx, rawLine, x + 44, ly, lineProg, {
+        color: isSpotlight ? palette.textPrimary : palette.textSecondary,
+        fontSize: 15.5,
+        maxWidth: Math.max(120, w - 58),
+        style: 'print',
+        penWidth: 1.5,
+      });
+      if (codeRes.tip) activeTip = codeRes.tip;
     });
   }
   return { box: { x, y, width: w, height: h }, tip: activeTip };
@@ -1795,7 +1758,7 @@ function getFallbackPointerTip(
   const h = el.height ?? 100;
   const p = easeOutCubic(Math.max(0, Math.min(1, localProg)));
   if ((el.type || '').toLowerCase() === 'code_spotlight' && el.activeIndices && el.activeIndices.length > 0) {
-    return { x: x + Math.min(w - 24, 180 + p * 120), y: y + 36 + el.activeIndices[0] * 22, angle: 0 };
+    return { x: x + Math.min(w - 24, 180 + p * 120), y: y + 22 + el.activeIndices[0] * 26, angle: 0 };
   }
   return { x: x + w * 0.45, y: y + Math.min(h * 0.5, 42), angle: 0 };
 }

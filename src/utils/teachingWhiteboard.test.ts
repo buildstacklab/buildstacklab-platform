@@ -319,4 +319,40 @@ function createMockCanvas2d(): {
   });
   assert.ok(lateRed().length > 0, 'pen_circle should draw cleanly once target handwrite finishes');
   assert.ok(lateStrokes() > 10, 'worked_array outlines + overlays should render cleanly');
+
+  // 9. code_spotlight writes wrapped lines purely with paper pen strokes and 0 fillText calls
+  const codeMock = createMockCanvas2d();
+  renderTeachingBoardCanvas(codeMock.ctx, 1120, 630, {
+    steps: [
+      {
+        stepNumber: 1,
+        heading: 'Paper Code Block',
+        narration: 'Write wrapped DP recurrence onto paper.',
+        elements: [
+          {
+            id: 'code_flat',
+            type: 'code_spotlight',
+            zone: 'bottom_code',
+            text: 'for (int i = 1; i < n; i++) { dp[i] = Math.min(dp[i], hull.query(x[i]) + cost[i]); }',
+            activeIndices: [1],
+            x: 48,
+            y: 260,
+            width: 820,
+            height: 150,
+          },
+        ],
+      },
+    ],
+    activeStepIndex: 0,
+    stepProgress: 0.92,
+    studioFrame: true,
+    userStrokes: [],
+    activeUserStroke: null,
+    pan: { x: 0, y: 0 },
+    zoom: 1,
+    isNightMode: false,
+  });
+  assert.equal(codeMock.fillTextCalls.length, 0, 'code_spotlight must use pure pen ink strokes rather than typed fillText');
+  assert.ok(codeMock.strokeCount() >= 5, `expected paper border + margin rule strokes, got ${codeMock.strokeCount()}`);
+  assert.ok(codeMock.rotateCount() >= 1, 'expected pencil/stylus cursor tracking wrapped code strokes');
 }

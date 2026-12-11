@@ -4,6 +4,7 @@ import {
   allocSequentialSlot,
   allocWeightedSlot,
   computeStepElementSchedule,
+  wrapCodeSnippetLines,
 } from './sequentialStrokeHelper';
 
 {
@@ -50,4 +51,14 @@ import {
     (cue) => (cue === 'invariant' ? 0.65 : 0)
   );
   assert.ok(voiceTimed[1].triggerRatio >= 0.6, `expected voice-locked trigger >= 0.6, got ${voiceTimed[1].triggerRatio}`);
+
+  // 4. wrapCodeSnippetLines breaks flat single-line snippets across indented readable lines
+  const wrappedFlat = wrapCodeSnippetLines(
+    'while (l < r) { int s = a[l] + a[r]; if (s == target) return new int[]{l, r}; }',
+    36,
+    6
+  );
+  assert.ok(wrappedFlat.length >= 3 && wrappedFlat.every((l) => l.length <= 36));
+  const wrappedEscaped = wrapCodeSnippetLines('int best = 0;\\nbest = Math.max(best, dp[i]);', 40, 4);
+  assert.equal(wrappedEscaped.length, 2);
 }

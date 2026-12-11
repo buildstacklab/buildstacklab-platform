@@ -12,7 +12,7 @@ import {
   chooseAnnotationInkStyle,
   getBoardZoneRect,
 } from './teachingWhiteboard';
-import { computeStepElementSchedule, computeWorkedArrayGeometry } from './sequentialStrokeHelper';
+import { computeStepElementSchedule, computeWorkedArrayGeometry, wrapCodeSnippetLines } from './sequentialStrokeHelper';
 
 export type MicroActionKind =
   | 'pan_camera'
@@ -110,8 +110,8 @@ function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: number): n
     return Math.max(145, Math.min(240, el.height ?? 68 + bars * 32));
   }
   if (type === 'code_spotlight' || type === 'code') {
-    const lines = Math.min(8, Math.max(2, (el.text || '').split('\n').length));
-    return Math.max(100, Math.min(220, el.height ?? 52 + lines * 22));
+    const lines = Math.min(6, Math.max(2, wrapCodeSnippetLines(el.text || '', 72, 6).length));
+    return Math.max(108, Math.min(220, el.height ?? 32 + lines * 26));
   }
   return Math.max(72, Math.min(220, el.height ?? 130));
 }
