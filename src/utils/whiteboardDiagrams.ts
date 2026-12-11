@@ -84,7 +84,7 @@ export interface TimelineSpec {
   markers: TimelineMarkerSpec[];
 }
 
-const FONT_UI = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+export const FONT_UI = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -99,7 +99,7 @@ function resolveStateAccent(state: string, palette: DiagramPalette, fallback: Di
   return fallback;
 }
 
-function traceRoundedRect(
+export function traceRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,

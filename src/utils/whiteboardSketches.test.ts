@@ -67,4 +67,20 @@ import {
   );
   assert.ok(strokes >= 3, 'expected ordered outline/detail strokes rendered');
   assert.ok(mid.tip !== null, 'expected live pen tip while mid-sketch');
+
+  const done = drawSketchPrimitive(
+    ctx,
+    { type: 'sketch', icon: 'lightbulb', text: 'Core Idea', x: 50, y: 100, width: 200, height: 150 },
+    50,
+    100,
+    200,
+    150,
+    0.92,
+    '#1D4ED8',
+    '#18181B',
+    (_k, b) => b(),
+    fakeGen,
+    () => 42
+  );
+  assert.ok(done.width >= 200 && strokes >= 8, 'expected completed smooth vector illustration + caption strokes');
 }

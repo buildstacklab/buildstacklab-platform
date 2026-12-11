@@ -24,141 +24,187 @@ interface SketchDef {
   outlines: [number, number][][];
   /** Secondary details (pointers, pins, rays, keyhole) drawn second. */
   details: [number, number][][];
-  /** Optional interior box [x, y, w, h] in 0..100 coordinates filled via marker hachure third. */
-  fillBox?: [number, number, number, number];
+  /** Soft translucent wash contour rendered behind strokes (replaces boxy hatch grids). */
+  washContour?: [number, number][];
 }
+
+function arcPts(cx: number, cy: number, rx: number, ry: number, startDeg: number, endDeg: number, steps = 16): [number, number][] {
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const deg = startDeg + ((endDeg - startDeg) * i) / steps;
+    const rad = (deg * Math.PI) / 180;
+    pts.push([Math.round((cx + Math.cos(rad) * rx) * 10) / 10, Math.round((cy + Math.sin(rad) * ry) * 10) / 10]);
+  }
+  return pts;
+}
+
+function roundedRectPts(x: number, y: number, w: number, h: number, r: number): [number, number][] {
+  const rad = Math.min(r, w * 0.45, h * 0.45);
+  return [
+    ...arcPts(x + w - rad, y + rad, rad, rad, -90, 0, 4),
+    ...arcPts(x + w - rad, y + h - rad, rad, rad, 0, 90, 4),
+    ...arcPts(x + rad, y + h - rad, rad, rad, 90, 180, 4),
+    ...arcPts(x + rad, y + rad, rad, rad, 180, 270, 4),
+    [x + w - rad, y],
+  ];
+}
+
+const BULB_GLASS: [number, number][] = [
+  [40, 64],
+  ...arcPts(50, 38, 22, 22, 132, 408, 18),
+  [40, 64],
+];
+
+const WARN_SHIELD: [number, number][] = [
+  [50, 14],
+  [86, 78],
+  ...arcPts(82, 78, 5, 5, 0, 90, 3),
+  [18, 83],
+  ...arcPts(18, 78, 5, 5, 90, 180, 3),
+  [50, 14],
+];
 
 export const SKETCH_CATALOG: Record<SketchIconKey, SketchDef> = {
   lightbulb: {
     outlines: [
-      [[38, 66], [32, 54], [27, 40], [31, 24], [43, 15], [57, 15], [69, 24], [73, 40], [68, 54], [62, 66], [38, 66]],
-      [[40, 74], [60, 74]],
-      [[42, 82], [58, 82]],
+      BULB_GLASS,
+      [[39, 69], [61, 69]],
+      [[41, 76], [59, 76]],
+      [[44, 83], [56, 83]],
     ],
     details: [
-      [[44, 64], [44, 46], [50, 39], [56, 46], [56, 64]],
-      [[50, 3], [50, 10]],
-      [[15, 24], [22, 28]],
-      [[85, 24], [78, 28]],
-      [[12, 42], [20, 42]],
-      [[88, 42], [80, 42]],
+      [[44, 62], [44, 46], [50, 39], [56, 46], [56, 62]],
+      [[50, 4], [50, 11]],
+      [[17, 22], [23, 27]],
+      [[83, 22], [77, 27]],
+      [[13, 40], [20, 40]],
+      [[87, 40], [80, 40]],
     ],
-    fillBox: [34, 22, 32, 36],
+    washContour: BULB_GLASS,
   },
   warning: {
-    outlines: [
-      [[50, 12], [88, 84], [12, 84], [50, 12]],
-    ],
+    outlines: [WARN_SHIELD],
     details: [
-      [[50, 36], [50, 58]],
-      [[48, 70], [52, 70], [52, 74], [48, 74], [48, 70]],
+      [[50, 33], [50, 58]],
+      arcPts(50, 71, 2.8, 2.8, 0, 360, 8),
     ],
-    fillBox: [34, 42, 32, 36],
+    washContour: WARN_SHIELD,
   },
   balance: {
     outlines: [
+      arcPts(50, 86, 20, 4, 180, 360, 10),
       [[30, 86], [70, 86]],
-      [[50, 86], [50, 24]],
+      [[50, 82], [50, 25]],
       [[16, 36], [84, 24]],
     ],
     details: [
-      [[16, 36], [8, 60], [26, 60], [16, 36]],
-      [[84, 24], [74, 48], [92, 48], [84, 24]],
-      [[10, 62], [24, 62]],
+      [[16, 36], [8, 57]],
+      [[16, 36], [24, 57]],
+      arcPts(16, 57, 10, 6, 0, 180, 8),
+      [[84, 24], [76, 45]],
+      [[84, 24], [92, 45]],
+      arcPts(84, 45, 10, 6, 0, 180, 8),
     ],
-    fillBox: [10, 54, 14, 10],
+    washContour: [[8, 57], [24, 57], [16, 64]],
   },
   stack: {
     outlines: [
-      [[22, 68], [68, 68], [68, 84], [22, 84], [22, 68]],
-      [[22, 46], [68, 46], [68, 62], [22, 62], [22, 46]],
-      [[22, 24], [68, 24], [68, 40], [22, 40], [22, 24]],
+      roundedRectPts(18, 66, 50, 16, 5),
+      roundedRectPts(18, 44, 50, 16, 5),
+      roundedRectPts(18, 22, 50, 16, 5),
     ],
     details: [
-      [[78, 16], [86, 28], [78, 40]],
-      [[70, 28], [86, 28]],
+      [[72, 28], [86, 28]],
+      [[79, 21], [86, 28], [79, 35]],
+      [[28, 30], [56, 30]],
+      [[28, 52], [48, 52]],
     ],
-    fillBox: [24, 26, 42, 12],
+    washContour: roundedRectPts(18, 22, 50, 16, 5),
   },
   pointer: {
     outlines: [
-      [[16, 56], [84, 56], [84, 84], [16, 84], [16, 56]],
-      [[40, 56], [40, 84]],
-      [[62, 56], [62, 84]],
+      roundedRectPts(12, 54, 22, 28, 4),
+      roundedRectPts(39, 54, 22, 28, 4),
+      roundedRectPts(66, 54, 22, 28, 4),
     ],
     details: [
-      [[50, 14], [50, 48]],
-      [[38, 36], [50, 48], [62, 36]],
+      [[50, 14], [50, 46]],
+      [[40, 36], [50, 47], [60, 36]],
     ],
-    fillBox: [42, 58, 18, 24],
+    washContour: roundedRectPts(39, 54, 22, 28, 4),
   },
   tree: {
     outlines: [
-      [[41, 12], [59, 12], [59, 28], [41, 28], [41, 12]],
-      [[18, 56], [36, 56], [36, 74], [18, 74], [18, 56]],
-      [[64, 56], [82, 56], [82, 74], [64, 74], [64, 56]],
+      arcPts(50, 20, 12, 12, 0, 360, 14),
+      arcPts(25, 66, 12, 12, 0, 360, 14),
+      arcPts(75, 66, 12, 12, 0, 360, 14),
     ],
     details: [
-      [[46, 28], [28, 56]],
-      [[54, 28], [72, 56]],
+      [[42, 30], [31, 55]],
+      [[58, 30], [69, 55]],
     ],
-    fillBox: [43, 14, 14, 12],
+    washContour: arcPts(50, 20, 12, 12, 0, 360, 14),
   },
   pipeline: {
     outlines: [
-      [[10, 30], [34, 30], [34, 64], [10, 64], [10, 30]],
-      [[44, 30], [68, 30], [68, 64], [44, 64], [44, 30]],
-      [[78, 30], [94, 30], [94, 64], [78, 64], [78, 30]],
+      roundedRectPts(8, 32, 22, 30, 8),
+      roundedRectPts(39, 32, 22, 30, 8),
+      roundedRectPts(70, 32, 22, 30, 8),
     ],
     details: [
-      [[35, 47], [43, 47]],
-      [[69, 47], [77, 47]],
-      [[50, 14], [56, 26], [62, 14]],
+      [[31, 47], [38, 47]],
+      [[35, 43], [38, 47], [35, 51]],
+      [[62, 47], [69, 47]],
+      [[66, 43], [69, 47], [66, 51]],
+      [[50, 14], [50, 27]],
+      [[45, 22], [50, 27], [55, 22]],
     ],
-    fillBox: [46, 32, 20, 30],
+    washContour: roundedRectPts(39, 32, 22, 30, 8),
   },
   cache: {
     outlines: [
-      [[18, 22], [72, 22], [72, 78], [18, 78], [18, 22]],
-      [[18, 42], [72, 42]],
-      [[18, 60], [72, 60]],
+      arcPts(46, 24, 24, 8, 0, 360, 16),
+      [[22, 24], [22, 72], ...arcPts(46, 72, 24, 8, 180, 0, 12), [70, 24]],
+      arcPts(46, 48, 24, 7, 0, 180, 10),
     ],
     details: [
-      [[82, 16], [70, 42], [84, 42], [72, 68]],
-      [[26, 32], [38, 32]],
-      [[26, 51], [38, 51]],
+      [[83, 18], [72, 42], [84, 42], [73, 66]],
+      [[32, 37], [46, 37]],
+      [[32, 60], [46, 60]],
     ],
-    fillBox: [20, 24, 50, 16],
+    washContour: arcPts(46, 24, 24, 8, 0, 360, 16),
   },
   cpu: {
     outlines: [
-      [[26, 26], [74, 26], [74, 74], [26, 74], [26, 26]],
-      [[38, 38], [62, 38], [62, 62], [38, 62], [38, 38]],
+      roundedRectPts(24, 24, 52, 52, 7),
+      roundedRectPts(37, 37, 26, 26, 4),
     ],
     details: [
-      [[38, 12], [38, 26]],
-      [[50, 12], [50, 26]],
-      [[62, 12], [62, 26]],
-      [[38, 74], [38, 88]],
-      [[50, 74], [50, 88]],
-      [[62, 74], [62, 88]],
-      [[12, 40], [26, 40]],
-      [[12, 60], [26, 60]],
-      [[74, 40], [88, 40]],
-      [[74, 60], [88, 60]],
+      [[38, 12], [38, 24]],
+      [[50, 12], [50, 24]],
+      [[62, 12], [62, 24]],
+      [[38, 76], [38, 88]],
+      [[50, 76], [50, 88]],
+      [[62, 76], [62, 88]],
+      [[12, 38], [24, 38]],
+      [[12, 50], [24, 50]],
+      [[12, 62], [24, 62]],
+      [[76, 38], [88, 38]],
+      [[76, 50], [88, 50]],
+      [[76, 62], [88, 62]],
     ],
-    fillBox: [40, 40, 20, 20],
+    washContour: roundedRectPts(37, 37, 26, 26, 4),
   },
   lock: {
     outlines: [
-      [[26, 44], [74, 44], [74, 84], [26, 84], [26, 44]],
-      [[34, 44], [34, 26], [42, 16], [58, 16], [66, 26], [66, 44]],
+      roundedRectPts(24, 44, 52, 40, 8),
+      [[34, 44], ...arcPts(50, 30, 16, 16, 180, 360, 12), [66, 44]],
     ],
     details: [
-      [[50, 56], [46, 64], [54, 64], [50, 56]],
-      [[50, 64], [50, 74]],
+      arcPts(50, 59, 5, 5, 0, 360, 10),
+      [[50, 64], [50, 75]],
     ],
-    fillBox: [28, 46, 44, 36],
+    washContour: roundedRectPts(24, 44, 52, 40, 8),
   },
 };
 
@@ -179,8 +225,8 @@ export function resolveSketchKey(hint?: string): SketchIconKey {
 }
 
 /**
- * Draws an ordered vector sketch (outlines -> details -> marker hachure -> caption)
- * cleanly centered inside (x, y, w, h) while tracking the live pen nib.
+ * Draws an ordered, smooth vector sketch (soft wash -> outlines -> details -> caption)
+ * centered inside (x, y, w, h) while tracking the live pen nib.
  */
 export function drawSketchPrimitive(
   ctx: CanvasRenderingContext2D,
@@ -195,7 +241,7 @@ export function drawSketchPrimitive(
   getDrawable: (key: string, build: () => Drawable) => Drawable,
   gen: {
     linearPath: (pts: [number, number][], opts?: Record<string, unknown>) => Drawable;
-    rectangle: (rx: number, ry: number, rw: number, rh: number, opts?: Record<string, unknown>) => Drawable;
+    rectangle?: (rx: number, ry: number, rw: number, rh: number, opts?: Record<string, unknown>) => Drawable;
   },
   seedHash: (raw: string) => number
 ): { width: number; height: number; tip: InkTip | null } {
@@ -206,12 +252,29 @@ export function drawSketchPrimitive(
   const ox = x + Math.max(0, (w - iconSize) * 0.5);
   const oy = y + 4;
   const scale = iconSize / 100;
-  const seed = seedHash(`sk_${key}_${Math.round(x)}_${Math.round(y)}_${el.text || ''}`);
+  const seed = seedHash(`sk_v2_${key}_${Math.round(x)}_${Math.round(y)}_${el.text || ''}`);
   const toWorld = (pts: [number, number][]): [number, number][] =>
     pts.map(([px, py]) => [ox + px * scale, oy + py * scale]);
 
-  const weights = [0.5, 0.24, def.fillBox ? 0.14 : 0.01, el.text ? 0.16 : 0.01] as const;
+  const weights = [0.5, 0.28, def.washContour ? 0.08 : 0.01, el.text ? 0.16 : 0.01] as const;
   let activeTip: InkTip | null = null;
+
+  // Soft interior studio wash rendered smoothly without jagged cross-hatch rectangles
+  const washP = allocWeightedSlot(p, 2, weights);
+  if (def.washContour && def.washContour.length >= 3 && washP > 0.05) {
+    const worldPts = toWorld(def.washContour);
+    ctx.save();
+    ctx.globalAlpha *= 0.14 * Math.min(1, washP * 1.4);
+    ctx.fillStyle = accentStroke;
+    ctx.beginPath();
+    ctx.moveTo(worldPts[0][0], worldPts[0][1]);
+    for (let i = 1; i < worldPts.length; i++) {
+      ctx.lineTo(worldPts[i][0], worldPts[i][1]);
+    }
+    ctx.lineTo(worldPts[0][0], worldPts[0][1]);
+    ctx.fill();
+    ctx.restore();
+  }
 
   const outP = allocWeightedSlot(p, 0, weights);
   if (outP > 0.005) {
@@ -219,9 +282,9 @@ export function drawSketchPrimitive(
       const slot = allocSequentialSlot(outP, i, def.outlines.length);
       if (slot <= 0.005) return;
       const d = getDrawable(`sk_o_${seed}_${i}`, () =>
-        gen.linearPath(toWorld(poly), { roughness: 1.05, seed: seed + i })
+        gen.linearPath(toWorld(poly), { roughness: 0.34, bowing: 0.35, seed: seed + i })
       );
-      const t = drawRoughDrawableProgressively(ctx, d, slot, textPrimary, 2.3);
+      const t = drawRoughDrawableProgressively(ctx, d, slot, textPrimary, 2.2);
       if (t) activeTip = t;
     });
   }
@@ -232,34 +295,11 @@ export function drawSketchPrimitive(
       const slot = allocSequentialSlot(detP, i, Math.max(1, def.details.length));
       if (slot <= 0.005) return;
       const d = getDrawable(`sk_d_${seed}_${i}`, () =>
-        gen.linearPath(toWorld(poly), { roughness: 0.95, seed: seed + 40 + i })
+        gen.linearPath(toWorld(poly), { roughness: 0.3, bowing: 0.3, seed: seed + 40 + i })
       );
-      const t = drawRoughDrawableProgressively(ctx, d, slot, accentStroke, 2.2);
+      const t = drawRoughDrawableProgressively(ctx, d, slot, accentStroke, 2.0);
       if (t) activeTip = t;
     });
-  }
-
-  const fillP = allocWeightedSlot(p, 2, weights);
-  if (def.fillBox && fillP > 0.005) {
-    const [fx, fy, fw, fh] = def.fillBox;
-    const hatch = getDrawable(`sk_f_${seed}`, () =>
-      gen.rectangle(ox + fx * scale, oy + fy * scale, fw * scale, fh * scale, {
-        fill: accentStroke,
-        fillStyle: 'hachure',
-        fillWeight: 2.1,
-        hachureAngle: -38,
-        hachureGap: 8,
-        roughness: 0.75,
-        stroke: 'none',
-        strokeWidth: 0,
-        seed: seed + 99,
-      })
-    );
-    ctx.save();
-    ctx.globalAlpha *= 0.22;
-    const ft = drawRoughDrawableProgressively(ctx, hatch, fillP, accentStroke, 2.1);
-    ctx.restore();
-    if (ft) activeTip = ft;
   }
 
   const txtP = allocWeightedSlot(p, 3, weights);
@@ -275,7 +315,7 @@ export function drawSketchPrimitive(
         fontSize: 14,
         maxWidth: Math.max(96, w - 8),
         style: 'print',
-        penWidth: 2.0,
+        penWidth: 1.5,
         align: 'center',
       }
     );

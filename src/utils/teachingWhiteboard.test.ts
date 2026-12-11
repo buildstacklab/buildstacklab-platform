@@ -130,10 +130,30 @@ function createMockCanvas2d(): {
     isNightMode: false,
   });
 
-  // Non-code whiteboard elements must draw entirely with marker strokes rather than typed fillText fades
-  assert.equal(fillTextCalls.length, 0, 'whiteboard scene without code should use 0 typed fillText calls');
-  assert.ok(strokeCount() >= 25, `expected progressive marker & hachure strokes, got ${strokeCount()}`);
+  // Hybrid typography: structured diagrams use crisp canvas fillText while annotations stay handwritten ink
+  assert.ok(fillTextCalls.length >= 6, `expected crisp fillText labels on worked_array/table/flow/plot, got ${fillTextCalls.length}`);
+  assert.ok(strokeCount() >= 25, `expected progressive marker strokes across diagram outlines & ink notes, got ${strokeCount()}`);
   assert.ok(rotateCount() >= 1, 'expected angled stylus/hand nib rotation on active stroke');
+
+  // Handwritten-only step (heading, handwrite, callout, pdf_excerpt, box, pen_circle, brace, takeaway) uses 0 fillText calls
+  const inkOnlyMock = createMockCanvas2d();
+  renderTeachingBoardCanvas(inkOnlyMock.ctx, 1120, 630, {
+    steps: [
+      {
+        ...step,
+        elements: (step.elements || []).filter((e) => !['worked_array', 'table', 'flow', 'plot'].includes(e.type || '')),
+      },
+    ],
+    activeStepIndex: 0,
+    stepProgress: 0.72,
+    studioFrame: true,
+    userStrokes: [],
+    activeUserStroke: null,
+    pan: { x: 0, y: 0 },
+    zoom: 1,
+    isNightMode: false,
+  });
+  assert.equal(inkOnlyMock.fillTextCalls.length, 0, 'pure handwritten annotations/heading/takeaway must use 0 fillText calls');
 
   const sync = computeActiveWordState(step, 0.5);
   assert.ok(sync.tokens.length >= 6);
@@ -238,7 +258,8 @@ function createMockCanvas2d(): {
     zoom: 0.5,
     isNightMode: false,
   });
-  assert.equal(cbText.length, 0, 'seamless continuous whiteboard must not stamp typed BEAT/KEY IDEA/badge fillText');
+  assert.ok(!cbText.some((t) => /BEAT|KEY IDEA|Sliding R/.test(t)), 'seamless continuous whiteboard must not stamp typed BEAT/KEY IDEA/takeaway fillText');
+  assert.ok(cbText.includes('2'), 'worked_array cell values should render with crisp readable fillText');
   assert.ok(cbStrokes() >= 20, `expected worked_array + strike_out + pointer_move strokes, got ${cbStrokes()}`);
   assert.ok(cbDash() >= 2, 'expected seamless gutter divider and pointer_move dashed trajectory');
   assert.ok(cbRot() >= 1, 'expected stylus nib drawn on active zone');
