@@ -177,30 +177,26 @@ export function placeColumnElement(
     h = estimateElementHeight({ ...el, width: w, height: undefined }, w);
   }
 
-  // Strictly monotonic vertical floor so stacked elements never clamp backwards onto prior ink
+  // Strictly monotonic vertical cursor so stacked elements never inherit stale server gaps or overflow SAFE_BOTTOM_Y
   const startFloor = cursorY;
-  const desiredY = el.y && el.y >= 84 ? el.y : startFloor;
-  let y = Math.max(desiredY, startFloor);
+  const y = startFloor;
   if (y + h > SAFE_BOTTOM_Y && startFloor < SAFE_BOTTOM_Y - 36) {
-    y = Math.max(startFloor, SAFE_BOTTOM_Y - h);
-    const remainingH = Math.max(36, SAFE_BOTTOM_Y - y);
-    if (h > remainingH) {
-      if (isTextNote) {
-        const text = el.text || '';
-        const pad = type === 'handwrite' ? 0 : 24;
-        const baseFs = type === 'handwrite' ? 20 : 19;
-        const chromePad = type === 'handwrite' ? 8 : 20;
-        const fitted = fitHandwrittenTextToHeight(
-          text,
-          Math.max(120, w - pad),
-          Math.max(24, remainingH - chromePad),
-          baseFs,
-          chooseAnnotationInkStyle(text)
-        );
-        h = Math.max(34, fitted.height + chromePad);
-      } else {
-        h = Math.max(48, remainingH);
-      }
+    const remainingH = Math.max(34, SAFE_BOTTOM_Y - y);
+    if (isTextNote) {
+      const text = el.text || '';
+      const pad = type === 'handwrite' ? 0 : 24;
+      const baseFs = type === 'handwrite' ? 20 : 19;
+      const chromePad = type === 'handwrite' ? 8 : 20;
+      const fitted = fitHandwrittenTextToHeight(
+        text,
+        Math.max(120, w - pad),
+        Math.max(24, remainingH - chromePad),
+        baseFs,
+        chooseAnnotationInkStyle(text)
+      );
+      h = Math.max(34, Math.min(remainingH, fitted.height + chromePad));
+    } else {
+      h = Math.max(48, remainingH);
     }
   }
 
@@ -208,7 +204,7 @@ export function placeColumnElement(
   el.width = w;
   el.y = y;
   el.height = h;
-  return y + h + 12;
+  return y + h + 10;
 }
 
 /**

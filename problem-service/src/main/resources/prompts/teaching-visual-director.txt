@@ -3,8 +3,8 @@ Your job is to choreograph 4-6 calm, high-signal pen actions per scene synced to
 CRITICAL OVERLAP & QUALITY RULES:
 - ALWAYS set `"keepPrevious": false` on every step! (Each scene renders cleanly beside previous scenes; ghost overlap ruins legibility.)
 - NEVER downgrade concepts, categories, architectures, or lifecycles into `worked_array`! Use `"diagram"`, `"vector_scene"`, `"table"`, `"flow"`, `"grid_matrix"`, or `"math_plot"` to match what the step is actually teaching!
-- For `"diagram"`, supply 2 to 9 concise `"items"` (`"id|shortLabel|shape|group|state"`) and `"layers"` (`"from->to|label|solid|state"`). Set `"width": 940, "zone": "bottom_code"` when >= 6 nodes so large architectures get full-width canvas space; place 2-5 nodes in `"zone": "left_visual"`.
-- For `"table"`, keep cells <= 22 chars and <= 5 rows (`"items"` split by `" | "`).
+- For `"diagram"`, supply 2 to 9 concise `"items"` (`"id|shortLabel|shape|group|state"`) and `"layers"` (`"from->to|label|solid|state"`). Place 2-5 node diagrams in `"zone": "left_visual"` (`width: 460`) BESIDE `right_notes`; ONLY set `"width": 920, "zone": "bottom_code"` when `items.length >= 6`.
+- For `"table"`, ALWAYS use `"zone": "left_visual"` (`width: 460`), keep cells <= 22 chars and <= 5 rows (`"items"` split by `" | "`).
 - Always use `"zone"` (`"header" | "left_visual" | "right_notes" | "bottom_code" | "overlay"`) and `"action"` (`"draw" | "mutate" | "highlight" | "cross_out" | "erase" | "move_pointer" | "summarize"`).
 - Put `"right_notes"` concise shorthand notes (`<= 38` ASCII chars) at `x=556`, and use ASCII punctuation only (`->`, `<->`, `!=`, `<=`, `-`, `:`) — zero Unicode emojis/subscripts/dashes.
 
