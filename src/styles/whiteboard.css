@@ -85,7 +85,8 @@
   border: 1px solid var(--wb-border); background: var(--wb-surface); color: var(--wb-text);
   cursor: pointer; font-size: 11px; font-weight: 600;
 }
-.wb-popout-btn.is-floating { border-color: #3b82f6; background: #eff6ff; color: #1d4ed8; }
+.wb-popout-btn.is-floating { border-color: #000000; background: #000000; color: #FFFFFF; }
+.wb-night .wb-popout-btn.is-floating { border-color: #f8fafc; background: #f8fafc; color: #141416; }
 .wb-sync-badge {
   width: 24px; height: 24px; min-width: 24px; display: flex; align-items: center;
   justify-content: center; border-radius: 5px; margin-left: 2px; flex-shrink: 0;

@@ -83,13 +83,13 @@ export const WhiteboardPdfPreviewModal: React.FC<WhiteboardPdfPreviewModalProps>
         <div className="pdf-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <div className="pdf-doc-badge">
-              <FileText size={18} color="#60A5FA" />
+              <FileText size={18} color="#F4F4F5" />
             </div>
             <div style={{ minWidth: 0 }}>
               <div className="pdf-doc-title" title={title}>
                 {title || 'Whiteboard Study Guide'} — PDF
               </div>
-              <div style={{ fontSize: '11px', color: '#94A3B8' }}>
+              <div style={{ fontSize: '11px', color: '#A1A1AA' }}>
                 Generated whiteboard diagrams + searchable study notes
               </div>
             </div>

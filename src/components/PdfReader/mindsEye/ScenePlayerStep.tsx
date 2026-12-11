@@ -114,7 +114,7 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             {savedMindsEyeBoards.length > 0 && (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '6px', padding: '2px 6px' }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: '#FFFFFF', border: '1px solid #E3E1DE', borderRadius: '6px', padding: '2px 6px' }}>
                 <BookmarkCheck size={12} color="#059669" />
                 <select
                   value={activeOverride?.savedId || ''}
@@ -124,7 +124,7 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
                   }}
                   aria-label="Open saved Mind's Eye whiteboard"
                   title="Open a saved whiteboard without regenerating"
-                  style={{ background: 'transparent', border: 'none', fontSize: '11.5px', fontWeight: 600, color: '#065F46', cursor: 'pointer', outline: 'none', maxWidth: '170px' }}
+                  style={{ background: 'transparent', border: 'none', fontSize: '11.5px', fontWeight: 600, color: '#191919', cursor: 'pointer', outline: 'none', maxWidth: '170px' }}
                 >
                   <option value="">Saved ({savedMindsEyeBoards.length})...</option>
                   {savedMindsEyeBoards.map((sb) => (
@@ -147,9 +147,9 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
                   padding: '5px 10px',
                   fontSize: '11.5px',
                   borderRadius: '6px',
-                  backgroundColor: whiteboardMovieMode ? '#0F172A' : '#FFFFFF',
+                  backgroundColor: whiteboardMovieMode ? '#000000' : '#FFFFFF',
                   color: whiteboardMovieMode ? '#FFFFFF' : '#191919',
-                  borderColor: whiteboardMovieMode ? '#0F172A' : '#D1CFCA',
+                  borderColor: whiteboardMovieMode ? '#000000' : '#E3E1DE',
                 }}
                 title="Watch this mental model as an animated whiteboard video with voice"
               >
@@ -213,13 +213,13 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
       </div>
 
       {whiteboardMovieMode && whiteboardLesson ? (
-        <div style={{ width: '100%', height: 'clamp(440px, 66vh, 720px)', borderRadius: '10px', overflow: 'hidden', border: '1px solid #334155', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)' }}>
+        <div style={{ width: '100%', height: 'clamp(440px, 66vh, 720px)', borderRadius: '10px', overflow: 'hidden', border: '1px solid #27272A', boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)' }}>
           <WhiteboardVideoPlayer
             lesson={whiteboardLesson}
             title={model.topic || 'Minds Eye'}
             headerLeft={(
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                <span style={{ fontSize: '12px', fontWeight: 700, color: '#E2E8F0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#F4F4F5', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>
                   {whiteboardLesson.title || model.topic}
                 </span>
                 <button
@@ -227,7 +227,7 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
                   disabled={isGeneratingDeepClass}
                   onClick={() => void handleGenerateDeepClass()}
                   title="Generate a full 6-minute multi-step AI classroom lecture on this topic"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '5px', padding: '4px 9px', fontSize: '11px', fontWeight: 600, cursor: isGeneratingDeepClass ? 'wait' : 'pointer', opacity: isGeneratingDeepClass ? 0.75 : 1 }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', backgroundColor: '#FFFFFF', color: '#000000', border: '1px solid #FFFFFF', borderRadius: '6px', padding: '4px 9px', fontSize: '11px', fontWeight: 600, cursor: isGeneratingDeepClass ? 'wait' : 'pointer', opacity: isGeneratingDeepClass ? 0.75 : 1 }}
                 >
                   {isGeneratingDeepClass ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
                   <span>{isGeneratingDeepClass ? 'Building Deep Class...' : 'Deep AI Class (6m)'}</span>

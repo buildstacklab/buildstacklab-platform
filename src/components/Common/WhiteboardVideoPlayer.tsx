@@ -86,6 +86,38 @@ interface WhiteboardVideoPlayerProps {
 const NIGHT_PEN_COLORS = ['#F8FAFC', '#60A5FA', '#4ADE80', '#FBBF24', '#F87171'];
 const LIGHT_PEN_COLORS = ['#0F172A', '#2563EB', '#16A34A', '#D97706', '#DC2626'];
 
+const CHROME_BG = '#0E0E11';
+const CHROME_BAR_BG = '#141418';
+const CHROME_BTN_BG = '#1C1C22';
+const CHROME_BTN_BORDER = '#2A2A33';
+const CHROME_DIVIDER = '#27272A';
+
+function chromeBtnStyle(
+  variant: 'idle' | 'active-soft' | 'active-primary' = 'idle',
+  disabled = false
+): React.CSSProperties {
+  const isPrimary = variant === 'active-primary';
+  const isSoft = variant === 'active-soft';
+  return {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    backgroundColor: isPrimary ? '#FFFFFF' : isSoft ? '#27272A' : CHROME_BTN_BG,
+    color: disabled ? '#52525B' : isPrimary ? '#000000' : isSoft ? '#FFFFFF' : '#E4E4E7',
+    border: isPrimary
+      ? '1px solid #FFFFFF'
+      : isSoft
+        ? '1px solid #52525B'
+        : `1px solid ${CHROME_BTN_BORDER}`,
+    borderRadius: '6px',
+    padding: '5px 8px',
+    fontSize: '11px',
+    fontWeight: 600,
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    opacity: disabled ? 0.55 : 1,
+  };
+}
+
 function formatDurationClock(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(totalSec / 60);
@@ -711,15 +743,15 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
         position: isFullview ? 'fixed' : 'relative',
         inset: isFullview ? 0 : undefined,
         zIndex: isFullview ? 100000 : undefined,
-        backgroundColor: '#060B16',
-        color: '#F8FAFC',
+        backgroundColor: CHROME_BG,
+        color: '#F4F4F5',
         outline: 'none',
       }}
       data-document-id={dataId}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 14px', backgroundColor: '#0F172A', borderBottom: '1px solid #1E293B' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 14px', backgroundColor: CHROME_BAR_BG, borderBottom: `1px solid ${CHROME_DIVIDER}` }}>
         {headerLeft || (
-          <div style={{ fontSize: '12px', fontWeight: 700, color: '#E2E8F0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '340px' }}>
+          <div style={{ fontSize: '12px', fontWeight: 700, color: '#F4F4F5', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '340px' }}>
             {lesson?.title || title}
           </div>
         )}
@@ -738,14 +770,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               type="button"
               onClick={() => setTool(id)}
               title={label}
-              style={{
-                backgroundColor: tool === id ? '#2563EB' : '#1E293B',
-                color: '#F8FAFC',
-                border: '1px solid #334155',
-                borderRadius: '5px',
-                padding: '5px 8px',
-                cursor: 'pointer',
-              }}
+              style={chromeBtnStyle(tool === id ? 'active-primary' : 'idle')}
             >
               <Icon size={13} />
             </button>
@@ -762,27 +787,27 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                 height: '15px',
                 borderRadius: '50%',
                 backgroundColor: hex,
-                border: penColorIdx === i ? '2px solid #FFFFFF' : '1px solid #475569',
+                border: penColorIdx === i ? '2px solid #FFFFFF' : '1px solid #52525B',
                 cursor: 'pointer',
                 marginLeft: '2px',
               }}
             />
           ))}
 
-          <button type="button" onClick={() => setUserStrokes([])} title="Clear annotations" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer', marginLeft: '4px' }}>
+          <button type="button" onClick={() => setUserStrokes([])} title="Clear annotations" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px', marginLeft: '4px' }}>
             <Trash2 size={13} />
           </button>
-          <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.min(2, z + 0.1)); }} title="Zoom In" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.min(2, z + 0.1)); }} title="Zoom In" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px' }}>
             <ZoomIn size={13} />
           </button>
-          <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.max(0.2, z - 0.1)); }} title="Zoom Out" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.max(0.2, z - 0.1)); }} title="Zoom Out" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px' }}>
             <ZoomOut size={13} />
           </button>
-          <button type="button" onClick={() => { manualCamLockRef.current = false; lastCamKeyRef.current = ''; focusStepCamera(activeStepIdx, true); }} title="Recenter Active Zone" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => { manualCamLockRef.current = false; lastCamKeyRef.current = ''; focusStepCamera(activeStepIdx, true); }} title="Recenter Active Zone" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px' }}>
             <RotateCcw size={13} />
           </button>
           {steps.length >= 1 && (
-            <button type="button" onClick={() => { manualCamLockRef.current = true; focusBoardOverview(560); }} title="Fit Full Whiteboard Overview" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+            <button type="button" onClick={() => { manualCamLockRef.current = true; focusBoardOverview(560); }} title="Fit Full Whiteboard Overview" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px' }}>
               <Scan size={13} />
             </button>
           )}
@@ -790,19 +815,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             type="button"
             onClick={toggleFullview}
             title={isFullview ? 'Exit Fullview (Esc / F)' : 'Expand Whiteboard to Fullview (F)'}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              backgroundColor: isFullview ? '#2563EB' : '#1E293B',
-              color: isFullview ? '#FFFFFF' : '#E2E8F0',
-              border: isFullview ? '1px solid #3B82F6' : '1px solid #334155',
-              borderRadius: '5px',
-              padding: '5px 8px',
-              fontSize: '10.5px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            style={{ ...chromeBtnStyle(isFullview ? 'active-primary' : 'idle'), fontSize: '10.5px' }}
           >
             {isFullview ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
             <span>{isFullview ? 'Exit Fullview' : 'Fullview'}</span>
@@ -818,7 +831,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               });
             }}
             title={autoCamera ? 'Auto Camera Tracking: glides smoothly onto active diagram parts' : 'Fixed Camera: stays wide on active zone'}
-            style={{ backgroundColor: autoCamera ? '#1E3A8A' : '#1E293B', color: autoCamera ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '10.5px', fontWeight: 600, cursor: 'pointer' }}
+            style={{ ...chromeBtnStyle(autoCamera ? 'active-soft' : 'idle'), fontSize: '10.5px' }}
           >
             {autoCamera ? 'Cam: Auto' : 'Cam: Fixed'}
           </button>
@@ -826,17 +839,17 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             type="button"
             onClick={() => setCursorStyle((c) => (c === 'hand_marker' ? 'stylus' : 'hand_marker'))}
             title={cursorStyle === 'hand_marker' ? 'Cursor: Vector Pencil (click for Pen Nib)' : 'Cursor: Fine Pen Nib (click for Vector Pencil)'}
-            style={{ backgroundColor: cursorStyle === 'hand_marker' ? '#1E3A8A' : '#1E293B', color: cursorStyle === 'hand_marker' ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '10.5px', fontWeight: 600, cursor: 'pointer' }}
+            style={{ ...chromeBtnStyle(cursorStyle === 'hand_marker' ? 'active-soft' : 'idle'), fontSize: '10.5px' }}
           >
             {cursorStyle === 'hand_marker' ? 'Pencil' : 'Pen'}
           </button>
-          <button type="button" onClick={() => setSubtitlesVisible((s) => !s)} title="Toggle Word-Synced Subtitles" style={{ backgroundColor: subtitlesVisible ? '#1E3A8A' : '#1E293B', color: subtitlesVisible ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => setSubtitlesVisible((s) => !s)} title="Toggle Word-Synced Subtitles" style={{ ...chromeBtnStyle(subtitlesVisible ? 'active-soft' : 'idle'), padding: '5px 7px' }}>
             <Captions size={13} />
           </button>
-          <button type="button" onClick={() => setOutlineOpen((o) => !o)} title="Toggle Lesson Script Drawer" style={{ backgroundColor: outlineOpen ? '#1E3A8A' : '#1E293B', color: outlineOpen ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => setOutlineOpen((o) => !o)} title="Toggle Lesson Script Drawer" style={{ ...chromeBtnStyle(outlineOpen ? 'active-soft' : 'idle'), padding: '5px 7px' }}>
             <PanelRight size={13} />
           </button>
-          <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Paper Ink / Chalkboard" style={{ backgroundColor: '#1E293B', color: '#FBBF24', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Paper Ink / Chalkboard" style={{ ...chromeBtnStyle('idle'), color: '#FBBF24', padding: '5px 7px' }}>
             {isNightMode ? <Sun size={13} /> : <Moon size={13} />}
           </button>
           <button
@@ -845,21 +858,12 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             onClick={() => void handleSaveLesson()}
             title={isLessonSaved ? 'Saved to your Whiteboards library (click to update)' : 'Save whiteboard so you can revisit without regenerating'}
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              backgroundColor: isLessonSaved ? '#064E3B' : '#1E293B',
-              color: !lesson || !lesson.steps?.length ? '#64748B' : isLessonSaved ? '#6EE7B7' : '#E2E8F0',
-              border: isLessonSaved ? '1px solid #10B981' : '1px solid #334155',
-              borderRadius: '5px',
+              ...chromeBtnStyle(isLessonSaved ? 'active-soft' : 'idle', !lesson || !lesson.steps?.length),
               padding: '5px 9px',
-              fontSize: '11px',
-              fontWeight: 600,
               cursor: !lesson || !lesson.steps?.length ? 'not-allowed' : isSavingLesson ? 'wait' : 'pointer',
-              opacity: !lesson || !lesson.steps?.length ? 0.55 : 1,
             }}
           >
-            {isSavingLesson ? <Loader2 size={12} className="animate-spin" /> : isLessonSaved ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
+            {isSavingLesson ? <Loader2 size={12} className="animate-spin" /> : isLessonSaved ? <BookmarkCheck size={13} color="#10B981" /> : <Bookmark size={13} />}
             <span>{isSavingLesson ? 'Saving...' : isLessonSaved ? 'Saved' : 'Save'}</span>
           </button>
           <button
@@ -868,18 +872,9 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             onClick={() => void handleExportPdf()}
             title="Generate & View Readable Whiteboard Study PDF"
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              backgroundColor: '#1E293B',
-              color: !lesson || !lesson.steps?.length ? '#64748B' : '#E2E8F0',
-              border: '1px solid #334155',
-              borderRadius: '5px',
+              ...chromeBtnStyle('idle', !lesson || !lesson.steps?.length),
               padding: '5px 9px',
-              fontSize: '11px',
-              fontWeight: 600,
               cursor: !lesson || !lesson.steps?.length ? 'not-allowed' : isExportingPdf ? 'wait' : 'pointer',
-              opacity: !lesson || !lesson.steps?.length ? 0.55 : 1,
             }}
           >
             {isExportingPdf ? <Loader2 size={12} className="animate-spin" /> : <FileText size={13} />}
@@ -889,7 +884,13 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             type="button"
             onClick={handleToggleRecording}
             title={isRecording ? 'Stop & save 60fps WebM studio video (with narration audio)' : 'Record 60fps Studio Canvas + Narration Audio to WebM'}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: isRecording ? '#DC2626' : '#1E293B', color: '#FFFFFF', border: '1px solid #334155', borderRadius: '5px', padding: '5px 9px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+            style={{
+              ...chromeBtnStyle('idle'),
+              backgroundColor: isRecording ? '#DC2626' : CHROME_BTN_BG,
+              borderColor: isRecording ? '#EF4444' : CHROME_BTN_BORDER,
+              color: '#FFFFFF',
+              padding: '5px 9px',
+            }}
           >
             {isRecording ? <Square size={12} /> : <Video size={13} />}
             <span>{isRecording ? `Stop (${formatDurationClock(recElapsedSec * 1000)})` : 'Export WebM'}</span>
@@ -920,26 +921,26 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
         </div>
 
         {lesson && outlineOpen && (
-          <div style={{ width: '296px', backgroundColor: '#0B1222', borderLeft: '1px solid #1E293B', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <div style={{ padding: '10px 12px', borderBottom: '1px solid #1E293B', fontSize: '11px', fontWeight: 700, color: '#E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+          <div style={{ width: '296px', backgroundColor: CHROME_BAR_BG, borderLeft: `1px solid ${CHROME_DIVIDER}`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ padding: '10px 12px', borderBottom: `1px solid ${CHROME_DIVIDER}`, fontSize: '11px', fontWeight: 700, color: '#F4F4F5', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
               <span>{lesson.estimatedMinutes || 5} min • {lesson.sourceMode || 'AI'}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 {isSynthesizingVoice && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '99px', backgroundColor: 'rgba(37, 99, 235, 0.2)', color: '#93C5FD', fontSize: '10px' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '99px', backgroundColor: '#27272A', color: '#E4E4E7', border: '1px solid #3F3F46', fontSize: '10px' }}>
                     <Loader2 size={10} className="animate-spin" /> Synthesizing
                   </span>
                 )}
                 {!isSynthesizingVoice && clipCached && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '99px', backgroundColor: 'rgba(22, 163, 74, 0.2)', color: '#4ADE80', fontSize: '10px' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '99px', backgroundColor: '#1C1C22', color: '#4ADE80', border: '1px solid #27272A', fontSize: '10px' }}>
                     <Database size={10} /> Cached
                   </span>
                 )}
-                <span style={{ color: '#60A5FA' }}>{voiceEngineLabel}</span>
+                <span style={{ color: '#D4D4D8' }}>{voiceEngineLabel}</span>
               </div>
             </div>
 
             {lesson.concreteExample && (
-              <div style={{ padding: '6px 12px', borderBottom: '1px solid #1E293B', fontSize: '11px', color: '#FDE68A', backgroundColor: 'rgba(245, 158, 11, 0.08)' }}>
+              <div style={{ padding: '6px 12px', borderBottom: `1px solid ${CHROME_DIVIDER}`, fontSize: '11px', color: '#FDE68A', backgroundColor: 'rgba(245, 158, 11, 0.08)' }}>
                 Trace: <code style={{ fontFamily: 'monospace' }}>{lesson.concreteExample}</code>
               </div>
             )}
@@ -956,16 +957,16 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                       textAlign: 'left',
                       padding: '9px 10px',
                       borderRadius: '7px',
-                      backgroundColor: active ? 'rgba(37, 99, 235, 0.2)' : '#111A2E',
-                      border: active ? '1px solid #3B82F6' : '1px solid #1E293B',
-                      color: '#F8FAFC',
+                      backgroundColor: active ? '#27272A' : '#18181D',
+                      border: active ? '1px solid #71717A' : `1px solid ${CHROME_DIVIDER}`,
+                      color: '#F4F4F5',
                       cursor: 'pointer',
                     }}
                   >
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: active ? '#93C5FD' : '#E2E8F0', marginBottom: '4px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: active ? '#FFFFFF' : '#E4E4E7', marginBottom: '4px' }}>
                       {s.heading}
                     </div>
-                    <div style={{ fontSize: '11px', color: '#94A3B8', lineHeight: 1.45 }}>
+                    <div style={{ fontSize: '11px', color: '#A1A1AA', lineHeight: 1.45 }}>
                       {s.narration}
                     </div>
                   </button>
@@ -980,8 +981,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
         <div
           style={{
             padding: '5px 14px',
-            backgroundColor: isNightMode ? '#091122' : '#F8FAFC',
-            borderTop: isNightMode ? '1px solid #1E293B' : '1px solid #E2E8F0',
+            backgroundColor: isNightMode ? CHROME_BAR_BG : '#F7F6F5',
+            borderTop: isNightMode ? `1px solid ${CHROME_DIVIDER}` : '1px solid #E3E1DE',
             textAlign: 'center',
             fontSize: '13px',
             lineHeight: 1.4,
@@ -1002,10 +1003,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                   marginRight: '5px',
                   fontWeight: isActiveWord ? 700 : isCue ? 600 : 400,
                   color: isActiveWord
-                    ? (isNightMode ? '#38BDF8' : '#1D4ED8')
+                    ? (isNightMode ? '#FFFFFF' : '#000000')
                     : isCue
-                      ? (isNightMode ? '#FBBF24' : '#B45309')
-                      : (isNightMode ? '#E2E8F0' : '#1E293B'),
+                      ? (isNightMode ? '#FBBF24' : '#92400E')
+                      : (isNightMode ? '#A1A1AA' : '#4B5563'),
                   textDecoration: isActiveWord ? 'underline' : 'none',
                 }}
               >
@@ -1017,13 +1018,13 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       )}
 
       {lesson && activeStep && (
-        <div style={{ padding: '8px 14px', backgroundColor: '#0F172A', borderTop: '1px solid #1E293B', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+        <div style={{ padding: '8px 14px', backgroundColor: CHROME_BAR_BG, borderTop: `1px solid ${CHROME_DIVIDER}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
               type="button"
               disabled={activeStepIdx === 0}
               onClick={() => selectStep(Math.max(0, activeStepIdx - 1))}
-              style={{ backgroundColor: '#1E293B', color: '#F8FAFC', border: '1px solid #334155', borderRadius: '5px', padding: '6px 8px', cursor: 'pointer', opacity: activeStepIdx === 0 ? 0.45 : 1 }}
+              style={{ ...chromeBtnStyle('idle', activeStepIdx === 0), padding: '6px 8px', opacity: activeStepIdx === 0 ? 0.45 : 1 }}
             >
               <SkipBack size={14} />
             </button>
@@ -1035,7 +1036,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                 else foleyRef.current?.silence();
                 setIsPlaying(next);
               }}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '5px', padding: '6px 14px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+              style={{ ...chromeBtnStyle('active-primary'), padding: '6px 14px', fontSize: '12px', gap: '5px' }}
             >
               {isPlaying ? <Pause size={14} /> : <Play size={14} />}
               <span>{isPlaying ? 'Pause' : 'Play'}</span>
@@ -1044,23 +1045,23 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               type="button"
               disabled={activeStepIdx >= steps.length - 1}
               onClick={() => selectStep(Math.min(steps.length - 1, activeStepIdx + 1))}
-              style={{ backgroundColor: '#1E293B', color: '#F8FAFC', border: '1px solid #334155', borderRadius: '5px', padding: '6px 8px', cursor: 'pointer', opacity: activeStepIdx >= steps.length - 1 ? 0.45 : 1 }}
+              style={{ ...chromeBtnStyle('idle', activeStepIdx >= steps.length - 1), padding: '6px 8px', opacity: activeStepIdx >= steps.length - 1 ? 0.45 : 1 }}
             >
               <SkipForward size={14} />
             </button>
           </div>
 
           <div style={{ flex: 1, minWidth: '220px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '11px', color: '#CBD5E1', marginBottom: '3px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '11px', color: '#D4D4D8', marginBottom: '3px' }}>
               <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 Scene {activeStepIdx + 1}/{steps.length}: {activeStep.heading}
                 {activeSample.totalActions > 0 && activeSample.activeAction && (
-                  <span style={{ color: '#60A5FA', marginLeft: '8px' }}>
+                  <span style={{ color: '#A1A1AA', marginLeft: '8px' }}>
                     • Action {activeSample.actionIndex + 1}/{activeSample.totalActions} ({activeSample.activeAction.label})
                   </span>
                 )}
               </span>
-              <span style={{ fontFamily: 'monospace', fontSize: '10.5px', color: '#94A3B8', flexShrink: 0 }}>
+              <span style={{ fontFamily: 'monospace', fontSize: '10.5px', color: '#A1A1AA', flexShrink: 0 }}>
                 {formatDurationClock(globalCurrentMs)} / {formatDurationClock(compiled.totalDurationMs)}
               </span>
             </div>
@@ -1071,7 +1072,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               value={Math.min(compiled.totalDurationMs, Math.round(globalCurrentMs))}
               onChange={(e) => handleScrubGlobalTime(Number(e.target.value))}
               aria-label="Scrub whiteboard video timeline"
-              style={{ width: '100%', accentColor: '#3B82F6', height: '5px', cursor: 'pointer', display: 'block' }}
+              style={{ width: '100%', accentColor: '#FFFFFF', height: '5px', cursor: 'pointer', display: 'block' }}
             />
           </div>
 
@@ -1082,19 +1083,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               title={voiceCatalogAvailable
                 ? 'Toggle neural studio narration with word-level alignment and WebM audio export (local Kokoro / ElevenLabs). Off uses browser speech.'
                 : 'Try backend Studio Voice (Kokoro / ElevenLabs) with browser speech fallback.'}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                backgroundColor: studioVoiceEnabled ? 'rgba(37, 99, 235, 0.25)' : '#1E293B',
-                color: studioVoiceEnabled ? '#93C5FD' : '#94A3B8',
-                border: studioVoiceEnabled ? '1px solid #3B82F6' : '1px solid #334155',
-                borderRadius: '5px',
-                padding: '5px 10px',
-                fontSize: '11px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+              style={{ ...chromeBtnStyle(studioVoiceEnabled ? 'active-soft' : 'idle'), padding: '5px 10px' }}
             >
               <Radio size={12} />
               <span>
@@ -1111,7 +1100,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                 onChange={(e) => selectVoicePreset(e.target.value)}
                 aria-label="Studio voice preset"
                 title="Select local Kokoro neural narrator voice"
-                style={{ backgroundColor: '#1E293B', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '11px', color: '#E2E8F0', maxWidth: '175px' }}
+                style={{ backgroundColor: CHROME_BTN_BG, border: `1px solid ${CHROME_BTN_BORDER}`, borderRadius: '6px', padding: '5px 8px', fontSize: '11px', color: '#E4E4E7', maxWidth: '175px' }}
               >
                 {voiceOptions.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -1129,14 +1118,14 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                 setMarkerSfxEnabled(next);
               }}
               title="Toggle subtle dry-erase marker & felt eraser sound texture"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: '#1E293B', color: markerSfxEnabled ? '#93C5FD' : '#64748B', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '11px', cursor: 'pointer' }}
+              style={{ ...chromeBtnStyle(markerSfxEnabled ? 'active-soft' : 'idle'), color: markerSfxEnabled ? '#FFFFFF' : '#71717A' }}
             >
               <span>{markerSfxEnabled ? 'Pen SFX On' : 'SFX Off'}</span>
             </button>
             <button
               type="button"
               onClick={() => setVoiceEnabled((v) => !v)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: '#1E293B', color: voiceEnabled ? '#4ADE80' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 10px', fontSize: '11px', cursor: 'pointer' }}
+              style={{ ...chromeBtnStyle(voiceEnabled ? 'active-soft' : 'idle'), color: voiceEnabled ? '#FFFFFF' : '#A1A1AA', padding: '5px 10px' }}
             >
               {voiceEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
               <span>{voiceEnabled ? 'Voice On' : 'Muted'}</span>
@@ -1145,7 +1134,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               value={speed}
               onChange={(e) => setSpeed(Number(e.target.value))}
               aria-label="Playback speed"
-              style={{ backgroundColor: '#1E293B', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '11px', color: '#E2E8F0' }}
+              style={{ backgroundColor: CHROME_BTN_BG, border: `1px solid ${CHROME_BTN_BORDER}`, borderRadius: '6px', padding: '5px 8px', fontSize: '11px', color: '#E4E4E7' }}
             >
               <option value={0.75}>0.75x</option>
               <option value={1}>1x</option>

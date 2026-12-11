@@ -27,8 +27,8 @@ type SourceFilter = 'ALL' | 'MINDS_EYE' | 'PDF_LESSON';
 
 const SOURCE_META: Record<string, { label: string; bg: string; color: string; border: string }> = {
   MINDS_EYE: { label: "Mind's Eye", bg: '#FFFBEB', color: '#92400E', border: '#FDE68A' },
-  PDF_LESSON: { label: 'PDF Lesson', bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
-  CUSTOM: { label: 'Whiteboard', bg: '#F1F5F9', color: '#334155', border: '#CBD5E1' },
+  PDF_LESSON: { label: 'PDF Lesson', bg: '#F7F6F5', color: '#191919', border: '#E3E1DE' },
+  CUSTOM: { label: 'Whiteboard', bg: '#F0EEEB', color: '#191919', border: '#E3E1DE' },
 };
 
 function formatRelativeDate(iso?: string): string {
@@ -159,7 +159,7 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
       <div
         style={{
           backgroundColor: '#FFFFFF',
-          border: '1px solid #E2E8F0',
+          border: '1px solid #E3E1DE',
           borderRadius: '10px',
           padding: '16px 20px',
           display: 'flex',
@@ -167,22 +167,22 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: '14px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+          boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
         }}
       >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Video size={18} color="#2563EB" />
-            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0F172A' }}>
+            <Video size={18} color="#000000" />
+            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#000000' }}>
               Saved Whiteboards Studio
             </h2>
             <span
               style={{
                 fontSize: '11px',
-                fontWeight: 700,
-                backgroundColor: '#EFF6FF',
-                color: '#1D4ED8',
-                border: '1px solid #BFDBFE',
+                fontWeight: 600,
+                backgroundColor: '#F0EEEB',
+                color: '#191919',
+                border: '1px solid #E3E1DE',
                 borderRadius: '99px',
                 padding: '1px 8px',
               }}
@@ -190,7 +190,7 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
               {items.length} Saved
             </span>
           </div>
-          <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#64748B' }}>
+          <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#6B6966' }}>
             Revisit saved Mind's Eye & PDF whiteboard videos in fullview or export readable study PDFs without regenerating.
           </p>
         </div>
@@ -218,9 +218,9 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                   fontSize: '12px',
                   fontWeight: 600,
                   cursor: 'pointer',
-                  backgroundColor: active ? '#0F172A' : '#F8FAFC',
-                  color: active ? '#FFFFFF' : '#475569',
-                  border: active ? '1px solid #0F172A' : '1px solid #E2E8F0',
+                  backgroundColor: active ? '#000000' : '#FFFFFF',
+                  color: active ? '#FFFFFF' : '#6B6966',
+                  border: active ? '1px solid #000000' : '1px solid #E3E1DE',
                 }}
               >
                 <span>{label}</span>
@@ -235,26 +235,26 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                backgroundColor: '#F8FAFC',
-                border: '1px solid #E2E8F0',
+                backgroundColor: '#F7F6F5',
+                border: '1px solid #E3E1DE',
                 borderRadius: '6px',
                 padding: '6px 10px',
                 width: '230px',
               }}
             >
-              <Search size={13} color="#64748B" />
+              <Search size={13} color="#6B6966" />
               <input
                 type="text"
                 value={localSearch}
                 onChange={(e) => setLocalSearch(e.target.value)}
                 placeholder="Search saved whiteboards..."
-                style={{ border: 'none', outline: 'none', background: 'transparent', fontSize: '12px', color: '#0F172A', width: '100%' }}
+                style={{ border: 'none', outline: 'none', background: 'transparent', fontSize: '12px', color: '#191919', width: '100%' }}
               />
               {localSearch && (
                 <button
                   type="button"
                   onClick={() => setLocalSearch('')}
-                  style={{ background: 'none', border: 'none', color: '#64748B', cursor: 'pointer', padding: 0 }}
+                  style={{ background: 'none', border: 'none', color: '#6B6966', cursor: 'pointer', padding: 0 }}
                 >
                   <X size={12} />
                 </button>
@@ -389,8 +389,8 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                       fontWeight: 700,
                       padding: '3px 8px',
                       borderRadius: '6px',
-                      backgroundColor: 'rgba(15, 23, 42, 0.84)',
-                      color: '#F8FAFC',
+                      backgroundColor: 'rgba(14, 14, 17, 0.86)',
+                      color: '#F4F4F5',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '4px',
@@ -408,7 +408,7 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                         margin: 0,
                         fontSize: '14.5px',
                         fontWeight: 700,
-                        color: '#0F172A',
+                        color: '#000000',
                         lineHeight: 1.35,
                         display: '-webkit-box',
                         WebkitLineClamp: 2,
@@ -420,11 +420,11 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                       {item.title}
                     </h3>
                     {item.topic && item.topic !== item.title && (
-                      <div style={{ fontSize: '12px', color: '#64748B', marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <div style={{ fontSize: '12px', color: '#6B6966', marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {item.topic}
                       </div>
                     )}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '8px', fontSize: '11px', color: '#64748B' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '8px', fontSize: '11px', color: '#6B6966' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                         <Clock size={11} /> ~{item.estimatedMinutes} min
                       </span>
@@ -432,7 +432,7 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '8px', borderTop: '1px solid #F1F5F9' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '8px', borderTop: '1px solid #F0EEEB' }}>
                     <button
                       type="button"
                       disabled={Boolean(busyAction)}
@@ -443,9 +443,9 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '6px',
-                        backgroundColor: '#0F172A',
+                        backgroundColor: '#000000',
                         color: '#FFFFFF',
-                        border: 'none',
+                        border: '1px solid #000000',
                         borderRadius: '6px',
                         padding: '7px 12px',
                         fontSize: '12px',
@@ -466,9 +466,9 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '5px',
-                        backgroundColor: '#EFF6FF',
-                        color: '#1D4ED8',
-                        border: '1px solid #BFDBFE',
+                        backgroundColor: '#FFFFFF',
+                        color: '#191919',
+                        border: '1px solid #E3E1DE',
                         borderRadius: '6px',
                         padding: '7px 11px',
                         fontSize: '12px',
@@ -491,8 +491,8 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                         alignItems: 'center',
                         justifyContent: 'center',
                         backgroundColor: '#FFFFFF',
-                        color: '#64748B',
-                        border: '1px solid #E2E8F0',
+                        color: '#6B6966',
+                        border: '1px solid #E3E1DE',
                         borderRadius: '6px',
                         padding: '7px 8px',
                         cursor: 'pointer',
@@ -516,7 +516,7 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
             width: '100vw',
             height: '100vh',
             zIndex: 99990,
-            backgroundColor: '#060B16',
+            backgroundColor: '#0E0E11',
             display: 'flex',
             flexDirection: 'column',
           }}
@@ -544,10 +544,10 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '4px',
-                    backgroundColor: '#1E293B',
-                    color: '#F8FAFC',
-                    border: '1px solid #334155',
-                    borderRadius: '5px',
+                    backgroundColor: '#1C1C22',
+                    color: '#F4F4F5',
+                    border: '1px solid #2A2A33',
+                    borderRadius: '6px',
                     padding: '5px 9px',
                     fontSize: '11.5px',
                     fontWeight: 600,
@@ -557,7 +557,7 @@ export const SavedWhiteboardLibrary: React.FC<SavedWhiteboardLibraryProps> = ({
                   <X size={13} />
                   <span>Close</span>
                 </button>
-                <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#F8FAFC', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '300px' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#F4F4F5', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '300px' }}>
                   {activePlayerDetail.title}
                 </span>
               </div>

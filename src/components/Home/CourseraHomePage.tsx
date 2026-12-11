@@ -310,8 +310,8 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
                 <span style={{
                   fontSize: '10.5px',
                   fontWeight: 700,
-                  backgroundColor: homeTab === 'whiteboards' ? '#000000' : '#F1F5F9',
-                  color: homeTab === 'whiteboards' ? '#FFFFFF' : '#334155',
+                  backgroundColor: homeTab === 'whiteboards' ? '#000000' : '#F0EEEB',
+                  color: homeTab === 'whiteboards' ? '#FFFFFF' : '#191919',
                   borderRadius: '99px',
                   padding: '1px 6px',
                 }}>

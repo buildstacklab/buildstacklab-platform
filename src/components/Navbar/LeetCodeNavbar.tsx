@@ -100,7 +100,7 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
           className="bsl-btn bsl-btn-secondary"
           style={{ padding: '5px 11px', fontSize: 12, fontWeight: 500, borderColor: '#E3E1DE', color: '#191919' }}
         >
-          <Video size={13} color="#2563EB" />
+          <Video size={13} color="#191919" />
           <span>Whiteboards</span>
         </button>
       )}
