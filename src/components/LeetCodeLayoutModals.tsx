@@ -241,6 +241,7 @@ export const LeetCodeLayoutModals: React.FC<LeetCodeLayoutModalsProps> = ({
         <MindsEyeModal
           isOpen={true}
           onClose={mindsEye.closeMindsEye}
+          courseId={activeCourse?.id}
           problemId={mindsEye.mindsEyeLaunch.problem.id}
           selectedContent={mindsEye.mindsEyeLaunch.problem.title}
           contextText={mindsEye.mindsEyePayload.contextText}

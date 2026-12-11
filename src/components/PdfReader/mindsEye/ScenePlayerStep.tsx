@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Sparkles, Layers, Check, Copy, Play, Pause, ChevronLeft, ChevronRight, ShieldCheck, ArrowRight, Video, Loader2 } from 'lucide-react';
+import { Sparkles, Layers, Check, Copy, Play, Pause, ChevronLeft, ChevronRight, ShieldCheck, ArrowRight, Video, Loader2, BookmarkCheck } from 'lucide-react';
 import api, { type SpatialMentalModelDto, type SpatialStageDto, type TeachingBoardLessonDto } from '../../../services/api';
+import { useSavedWhiteboards } from '../../../hooks/useSavedWhiteboards';
 import { buildMindsEyeDeepClassContext, spatialModelToTeachingLesson } from '../../../utils/spatialToWhiteboard';
 import { WhiteboardVideoPlayer } from '../../Common/WhiteboardVideoPlayer';
 import { SpatialDiagramRenderer } from '../SpatialDiagramRenderer';
@@ -10,6 +11,9 @@ import { SceneCard } from './SceneCard';
 interface ScenePlayerStepProps {
   model: SpatialMentalModelDto;
   stages: SpatialStageDto[];
+  courseId?: string;
+  documentId?: string;
+  problemId?: string;
   activeStageIdx: number;
   showAllScenes: boolean;
   isAutoPlaying: boolean;
@@ -26,6 +30,9 @@ interface ScenePlayerStepProps {
 export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
   model,
   stages,
+  courseId,
+  documentId,
+  problemId,
   activeStageIdx,
   showAllScenes,
   isAutoPlaying,
@@ -39,21 +46,44 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
   onGoToProbe,
 }) => {
   const [whiteboardMovieMode, setWhiteboardMovieMode] = useState(false);
-  const [deepLessonOverride, setDeepLessonOverride] = useState<{ topicKey: string; lesson: TeachingBoardLessonDto } | null>(null);
+  const [deepLessonOverride, setDeepLessonOverride] = useState<{ topicKey: string; lesson: TeachingBoardLessonDto; savedId?: string } | null>(null);
   const [isGeneratingDeepClass, setIsGeneratingDeepClass] = useState(false);
+  const [isLoadingSaved, setIsLoadingSaved] = useState(false);
   const hasStages = stages.length > 0;
   const clampedStageIdx = hasStages ? Math.min(activeStageIdx, stages.length - 1) : 0;
   const activeStage = hasStages ? stages[clampedStageIdx] : null;
   const components = model.spatialPrime?.components || [];
   const topicKey = `${model.topic || ''}::${stages.length}`;
+
+  const { items: savedMindsEyeBoards, loadDetail } = useSavedWhiteboards({
+    problemId,
+    documentId: problemId ? undefined : documentId,
+    sourceType: 'MINDS_EYE',
+    enabled: Boolean(problemId || documentId),
+  });
+
   const baseWhiteboardLesson = useMemo(
     () => (whiteboardMovieMode ? spatialModelToTeachingLesson(model) : null),
     [whiteboardMovieMode, model]
   );
-  const whiteboardLesson =
-    deepLessonOverride && deepLessonOverride.topicKey === topicKey
-      ? deepLessonOverride.lesson
-      : baseWhiteboardLesson;
+  const activeOverride =
+    deepLessonOverride && deepLessonOverride.topicKey === topicKey ? deepLessonOverride : null;
+  const whiteboardLesson = activeOverride ? activeOverride.lesson : baseWhiteboardLesson;
+
+  const handleOpenSavedBoard = async (savedId: string) => {
+    if (!savedId || isLoadingSaved) return;
+    setIsLoadingSaved(true);
+    try {
+      const detail = await loadDetail(savedId);
+      if (detail?.lesson?.steps?.length) {
+        if (isAutoPlaying) onToggleAutoPlay();
+        setWhiteboardMovieMode(true);
+        setDeepLessonOverride({ topicKey, lesson: detail.lesson, savedId: detail.id });
+      }
+    } finally {
+      setIsLoadingSaved(false);
+    }
+  };
 
   const handleGenerateDeepClass = async () => {
     setIsGeneratingDeepClass(true);
@@ -82,7 +112,29 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            {savedMindsEyeBoards.length > 0 && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '6px', padding: '2px 6px' }}>
+                <BookmarkCheck size={12} color="#059669" />
+                <select
+                  value={activeOverride?.savedId || ''}
+                  disabled={isLoadingSaved}
+                  onChange={(e) => {
+                    if (e.target.value) void handleOpenSavedBoard(e.target.value);
+                  }}
+                  aria-label="Open saved Mind's Eye whiteboard"
+                  title="Open a saved whiteboard without regenerating"
+                  style={{ background: 'transparent', border: 'none', fontSize: '11.5px', fontWeight: 600, color: '#065F46', cursor: 'pointer', outline: 'none', maxWidth: '170px' }}
+                >
+                  <option value="">Saved ({savedMindsEyeBoards.length})...</option>
+                  {savedMindsEyeBoards.map((sb) => (
+                    <option key={sb.id} value={sb.id}>
+                      {sb.title} ({sb.stepCount} scenes)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             {hasStages && (
               <button
                 type="button"
@@ -183,6 +235,17 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
               </div>
             )}
             defaultOutlineOpen={false}
+            saveContext={{
+              id: activeOverride?.savedId,
+              courseId,
+              documentId,
+              problemId,
+              sourceType: 'MINDS_EYE',
+              topic: model.topic || whiteboardLesson.topic,
+            }}
+            onSaved={(summary) => {
+              setDeepLessonOverride({ topicKey, lesson: whiteboardLesson, savedId: summary.id });
+            }}
             autoPlayOnLessonChange
           />
         </div>

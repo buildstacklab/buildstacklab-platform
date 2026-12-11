@@ -27,9 +27,17 @@ import {
   Minimize2,
   Scan,
   FileText,
+  Bookmark,
+  BookmarkCheck,
 } from 'lucide-react';
-import api, { type TeachingBoardLessonDto, type TeachingBoardStepDto } from '../../services/api';
-import { renderLessonSceneSnapshots } from '../../utils/whiteboardSnapshot';
+import api, {
+  type SavedWhiteboardSourceType,
+  type SavedWhiteboardSummaryDto,
+  type TeachingBoardLessonDto,
+  type TeachingBoardStepDto,
+} from '../../services/api';
+import { captureLessonThumbnail, renderLessonSceneSnapshots } from '../../utils/whiteboardSnapshot';
+import { notifySavedWhiteboardsUpdated } from '../../hooks/useSavedWhiteboards';
 import { WhiteboardPdfPreviewModal } from './WhiteboardPdfPreviewModal';
 import { useTeachingVoicePlayback } from '../../hooks/useTeachingVoicePlayback';
 import {
@@ -52,6 +60,15 @@ import {
 import { computeElementFocusRect, getCameraFocusKey } from '../../utils/whiteboardCameraDirector';
 import { MarkerAudioFoley } from '../../utils/markerAudioFoley';
 
+export interface WhiteboardSaveContext {
+  id?: string;
+  courseId?: string;
+  documentId?: string;
+  problemId?: string;
+  sourceType?: SavedWhiteboardSourceType;
+  topic?: string;
+}
+
 interface WhiteboardVideoPlayerProps {
   lesson: TeachingBoardLessonDto | null;
   title: string;
@@ -61,6 +78,8 @@ interface WhiteboardVideoPlayerProps {
   errorMsg?: string | null;
   defaultOutlineOpen?: boolean;
   autoPlayOnLessonChange?: boolean;
+  saveContext?: WhiteboardSaveContext;
+  onSaved?: (summary: SavedWhiteboardSummaryDto) => void;
   onError?: (msg: string | null) => void;
 }
 
@@ -87,6 +106,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   errorMsg: externalError,
   defaultOutlineOpen = true,
   autoPlayOnLessonChange = false,
+  saveContext,
+  onSaved,
   onError,
 }) => {
   const [localError, setLocalError] = useState<string | null>(null);
@@ -114,6 +135,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [recElapsedSec, setRecElapsedSec] = useState(0);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [pdfPreviewBlob, setPdfPreviewBlob] = useState<Blob | null>(null);
+  const [isSavingLesson, setIsSavingLesson] = useState(false);
+  const [savedLessonRef, setSavedLessonRef] = useState<{ lesson: TeachingBoardLessonDto; id: string } | null>(null);
   const [isFullview, setIsFullview] = useState(false);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
 
@@ -603,6 +626,44 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     }
   };
 
+  const activeSavedId =
+    lesson && savedLessonRef?.lesson === lesson
+      ? savedLessonRef.id
+      : saveContext?.id || undefined;
+  const isLessonSaved = Boolean(
+    lesson && ((savedLessonRef && savedLessonRef.lesson === lesson) || saveContext?.id)
+  );
+
+  const handleSaveLesson = async () => {
+    if (!lesson || !lesson.steps?.length || isSavingLesson) return;
+    setLocalError(null);
+    onError?.(null);
+    setIsSavingLesson(true);
+    try {
+      const thumbnailDataUrl = captureLessonThumbnail(lesson);
+      const summary = await api.saveWhiteboardLesson({
+        id: activeSavedId,
+        courseId: saveContext?.courseId,
+        documentId: saveContext?.documentId,
+        problemId: saveContext?.problemId,
+        sourceType: saveContext?.sourceType || 'CUSTOM',
+        title: (lesson.title || title || 'Saved Whiteboard').trim(),
+        topic: saveContext?.topic || lesson.topic,
+        thumbnailDataUrl,
+        lesson,
+      });
+      setSavedLessonRef({ lesson, id: summary.id });
+      notifySavedWhiteboardsUpdated();
+      onSaved?.(summary);
+    } catch {
+      const msg = 'Could not save whiteboard lesson. Please try again.';
+      setLocalError(msg);
+      onError?.(msg);
+    } finally {
+      setIsSavingLesson(false);
+    }
+  };
+
   const selectStep = (idx: number) => {
     stopAudioPlayback();
     setActiveStepIdx(idx);
@@ -775,6 +836,29 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           </button>
           <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Paper Ink / Chalkboard" style={{ backgroundColor: '#1E293B', color: '#FBBF24', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             {isNightMode ? <Sun size={13} /> : <Moon size={13} />}
+          </button>
+          <button
+            type="button"
+            disabled={!lesson || !lesson.steps?.length || isSavingLesson}
+            onClick={() => void handleSaveLesson()}
+            title={isLessonSaved ? 'Saved to your Whiteboards library (click to update)' : 'Save whiteboard so you can revisit without regenerating'}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              backgroundColor: isLessonSaved ? '#064E3B' : '#1E293B',
+              color: !lesson || !lesson.steps?.length ? '#64748B' : isLessonSaved ? '#6EE7B7' : '#E2E8F0',
+              border: isLessonSaved ? '1px solid #10B981' : '1px solid #334155',
+              borderRadius: '5px',
+              padding: '5px 9px',
+              fontSize: '11px',
+              fontWeight: 600,
+              cursor: !lesson || !lesson.steps?.length ? 'not-allowed' : isSavingLesson ? 'wait' : 'pointer',
+              opacity: !lesson || !lesson.steps?.length ? 0.55 : 1,
+            }}
+          >
+            {isSavingLesson ? <Loader2 size={12} className="animate-spin" /> : isLessonSaved ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
+            <span>{isSavingLesson ? 'Saving...' : isLessonSaved ? 'Saved' : 'Save'}</span>
           </button>
           <button
             type="button"

@@ -43,6 +43,7 @@ interface MindsEyeModalProps {
   contextText?: string;
   documentTitle?: string;
   documentText?: string;
+  courseId?: string;
   problemId?: string;
   documentId?: string;
   defaultWhiteboardOpen?: boolean;
@@ -56,6 +57,7 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
   contextText = '',
   documentTitle,
   documentText = '',
+  courseId,
   problemId,
   documentId,
   defaultWhiteboardOpen = false,
@@ -393,6 +395,9 @@ export const MindsEyeModal: React.FC<MindsEyeModalProps> = ({
               <ScenePlayerStep
                 model={model}
                 stages={stages}
+                courseId={courseId}
+                documentId={documentId}
+                problemId={problemId}
                 activeStageIdx={activeStageIdx}
                 showAllScenes={showAllScenes}
                 isAutoPlaying={isAutoPlaying}
