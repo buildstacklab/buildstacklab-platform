@@ -31,13 +31,17 @@ import {
   drawBalanceScalePrimitive,
   drawTimelineBarsPrimitive,
   drawTreeGraphPrimitive,
+  getCachedRoughDrawable,
+  hashDiagramSeed,
   traceRoundedRect,
 } from './whiteboardDiagrams';
+import { drawVectorScenePrimitive } from './whiteboardVectorScene';
 
 const DIAGRAM_DRAWERS: Record<string, typeof drawTreeGraphPrimitive> = {
   tree_graph: drawTreeGraphPrimitive,
   balance_scale: drawBalanceScalePrimitive,
   timeline_bars: drawTimelineBarsPrimitive,
+  vector_scene: drawVectorScenePrimitive,
 };
 
 export interface TeachingPoint {
@@ -151,24 +155,12 @@ interface MeasuredBox {
   resolveTokenBox?: (token: string) => MeasuredBox | null;
 }
 
-const ROUGH_SHAPE_CACHE = new Map<string, Drawable>();
-
 function getCachedDrawable(key: string, build: () => Drawable): Drawable {
-  let hit = ROUGH_SHAPE_CACHE.get(key);
-  if (!hit) {
-    if (ROUGH_SHAPE_CACHE.size > 500) ROUGH_SHAPE_CACHE.clear();
-    hit = build();
-    ROUGH_SHAPE_CACHE.set(key, hit);
-  }
-  return hit;
+  return getCachedRoughDrawable(key, build);
 }
 
 function stableHash(str: string): number {
-  let h = 17;
-  for (let i = 0; i < str.length; i++) {
-    h = (h * 31 + str.charCodeAt(i)) | 0;
-  }
-  return Math.abs(h) % 99991;
+  return hashDiagramSeed(str);
 }
 
 function cleanToken(w: string): string {
@@ -1404,11 +1396,12 @@ function drawStepElement(
 
   const p = Math.min(1, Math.max(0, progress));
   const type = (el.type || 'bullet').toLowerCase();
+  const isCustomDiagram = Boolean(DIAGRAM_DRAWERS[type]);
   const accent = palette.accents[(el.color || 'blue').toLowerCase()] || palette.accents.blue;
   const x = el.x ?? 48;
   const y = bandTop + (el.y ?? 32);
-  const w = typeof el.width === 'number' && el.width > 0 ? el.width : 320;
-  const h = typeof el.height === 'number' && el.height > 0 ? el.height : 100;
+  const w = typeof el.width === 'number' && el.width > 0 ? el.width : (isCustomDiagram ? 440 : 320);
+  const h = typeof el.height === 'number' && el.height > 0 ? el.height : (isCustomDiagram ? 240 : 100);
   const hasExplicitH = typeof el.height === 'number' && el.height > 0;
 
   // Snap targetId overlays directly onto rendered target dimensions (or exact targetToken sub-box when provided)

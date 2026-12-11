@@ -1,3 +1,4 @@
+import type { Drawable } from 'roughjs/bin/core';
 import type { TeachingBoardElementDto } from '../services/apiTypes';
 import {
   type InkTip,
@@ -89,11 +90,54 @@ export interface TimelineSpec {
   markers: TimelineMarkerSpec[];
 }
 
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
+const SHARED_ROUGH_CACHE = new Map<string, Drawable>();
+
+export function getCachedRoughDrawable(key: string, build: () => Drawable): Drawable {
+  let hit = SHARED_ROUGH_CACHE.get(key);
+  if (!hit) {
+    if (SHARED_ROUGH_CACHE.size > 500) SHARED_ROUGH_CACHE.clear();
+    hit = build();
+    SHARED_ROUGH_CACHE.set(key, hit);
+  }
+  return hit;
 }
 
-function resolveStateAccent(state: string, palette: DiagramPalette, fallback: DiagramAccentStyle): DiagramAccentStyle {
+export function hashDiagramSeed(str: string): number {
+  let h = 17;
+  for (let i = 0; i < str.length; i++) {
+    h = (h * 31 + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h) % 99991;
+}
+
+export function drawInkArrowHead(
+  ctx: CanvasRenderingContext2D,
+  tipX: number,
+  tipY: number,
+  angle: number,
+  color: string,
+  headLen = 8
+): void {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(tipX - headLen * Math.cos(angle - 0.42), tipY - headLen * Math.sin(angle - 0.42));
+  ctx.lineTo(tipX - headLen * Math.cos(angle + 0.42), tipY - headLen * Math.sin(angle + 0.42));
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function clampDiagramValue(v: number, lo: number, hi: number): number {
+  return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return clampDiagramValue(v, lo, hi);
+}
+
+export function resolveStateAccent(state: string, palette: DiagramPalette, fallback: DiagramAccentStyle): DiagramAccentStyle {
   const s = (state || '').toLowerCase();
   if (s === 'goal' || s === 'match') return palette.accents.green || fallback;
   if (s === 'blocked' || s === 'error') return palette.accents.red || fallback;
@@ -124,7 +168,7 @@ export function traceRoundedRect(
   ctx.closePath();
 }
 
-function fitInkLabel(text: string, fontSize: number, maxW: number): string {
+export function fitInkLabel(text: string, fontSize: number, maxW: number): string {
   if (!text || maxW <= 14) return '';
   if (measureHandwrittenText(text, fontSize, 2000, 'print').width <= maxW) return text;
   let cut = text.trim();
@@ -134,7 +178,7 @@ function fitInkLabel(text: string, fontSize: number, maxW: number): string {
   return `${cut}...`;
 }
 
-function drawCaption(
+export function drawCaption(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
@@ -349,15 +393,14 @@ export function drawTreeGraphPrimitive(
       ctx.stroke();
 
       if (edge.directed && slot > 0.72) {
-        const angle = Math.atan2(ey - sy, ex - sx);
-        const headLen = 8;
-        ctx.fillStyle = isActive ? edgeAccent.stroke : palette.textSecondary;
-        ctx.beginPath();
-        ctx.moveTo(curX, curY);
-        ctx.lineTo(curX - headLen * Math.cos(angle - 0.42), curY - headLen * Math.sin(angle - 0.42));
-        ctx.lineTo(curX - headLen * Math.cos(angle + 0.42), curY - headLen * Math.sin(angle + 0.42));
-        ctx.closePath();
-        ctx.fill();
+        drawInkArrowHead(
+          ctx,
+          curX,
+          curY,
+          Math.atan2(ey - sy, ex - sx),
+          isActive ? edgeAccent.stroke : palette.textSecondary,
+          8
+        );
       }
 
       if (edge.label && slot > 0.55) {

@@ -15,6 +15,7 @@ import type {
   TeachingBoardStepDto,
 } from '../services/apiTypes';
 import { wrapCodeSnippetLines } from './sequentialStrokeHelper';
+import { parseSvgToVectorOps } from './whiteboardVectorScene';
 
 function toInkAscii(raw: string | undefined, maxLen = 58): string {
   if (!raw) return '';
@@ -482,19 +483,36 @@ function buildIntroSetupStep(model: SpatialMentalModelDto): TeachingBoardStepDto
     });
   }
   if (!hasInitialArray && !hasComponentsTable) {
-    els.push({
-      id: 'me_setup_sketch',
-      type: 'sketch',
-      zone: 'left_visual',
-      action: 'draw',
-      icon: /stack|dfs/i.test(model.archetype || '') ? 'stack' : /tree|graph/i.test(model.archetype || '') ? 'tree' : /hash|cache|window/i.test(model.archetype || '') ? 'cache' : 'lightbulb',
-      text: toInkAscii(prime.geometrySummary || model.archetype || 'Core Setup', 26),
-      width: 240,
-      height: 136,
-      color: 'blue',
-      triggerWord: cue1,
-      gesture: 'sketch',
-    });
+    const svgOps = prime.svgVisual ? parseSvgToVectorOps(prime.svgVisual) : [];
+    if (svgOps.length > 0) {
+      els.push({
+        id: 'me_setup_vector',
+        type: 'vector_scene',
+        zone: 'left_visual',
+        action: 'draw',
+        text: toInkAscii(prime.geometrySummary || model.archetype || 'Spatial Diagram', 38),
+        vectorOps: svgOps,
+        width: 440,
+        height: 245,
+        color: 'blue',
+        triggerWord: cue1,
+        gesture: 'sketch',
+      });
+    } else {
+      els.push({
+        id: 'me_setup_sketch',
+        type: 'sketch',
+        zone: 'left_visual',
+        action: 'draw',
+        icon: /stack|dfs/i.test(model.archetype || '') ? 'stack' : /tree|graph/i.test(model.archetype || '') ? 'tree' : /hash|cache|window/i.test(model.archetype || '') ? 'cache' : 'lightbulb',
+        text: toInkAscii(prime.geometrySummary || model.archetype || 'Core Setup', 26),
+        width: 240,
+        height: 136,
+        color: 'blue',
+        triggerWord: cue1,
+        gesture: 'sketch',
+      });
+    }
   }
 
   if (prime.visualAnchor) {

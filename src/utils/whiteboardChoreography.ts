@@ -120,6 +120,9 @@ export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: num
     const bars = Math.min(5, Math.max(2, el.items?.length || 3));
     return Math.max(145, Math.min(240, explicitH ?? 68 + bars * 32));
   }
+  if (type === 'vector_scene') {
+    return Math.max(200, Math.min(300, explicitH ?? 245));
+  }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = Math.min(6, Math.max(2, wrapCodeSnippetLines(el.text || '', 72, 6).length));
     return Math.max(108, Math.min(220, explicitH ?? 32 + lines * 26));
@@ -386,6 +389,15 @@ function expandElementToMicroActions(
 
   if (type === 'sketch') {
     pushSlice('draw_box', `sketch ${el.icon || 'illustration'}`, 0, 1, 0);
+    return out;
+  }
+
+  if (type === 'vector_scene') {
+    const hasDetails = (el.vectorOps || []).some((op) => (op.phase ?? 0) > 0);
+    pushSlice('draw_box', `sketch ${el.text || 'vector scene'}`, 0, hasDetails ? 0.62 : 1, 0);
+    if (hasDetails) {
+      pushSlice('highlight_cell', 'label & annotate scene', 0.62, 1, 1);
+    }
     return out;
   }
 
