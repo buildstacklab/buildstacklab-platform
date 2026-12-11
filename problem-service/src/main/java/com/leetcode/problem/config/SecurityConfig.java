@@ -3,6 +3,7 @@ package com.leetcode.problem.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leetcode.problem.controller.GlobalExceptionHandler;
 import com.leetcode.problem.security.JwtAuthenticationFilter;
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -79,7 +80,8 @@ public class SecurityConfig {
                         GlobalExceptionHandler.writeJsonError(objectMapper, res, HttpStatus.FORBIDDEN, "Insufficient permissions"))
             )
             .authorizeHttpRequests(auth -> {
-                auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                auth.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
+                    .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                     .requestMatchers("/api/health", "/api/auth/login", "/api/auth/signup", "/api/auth/refresh").permitAll();
                 if (apiDocsEnabled) {
                     auth.requestMatchers("/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**",

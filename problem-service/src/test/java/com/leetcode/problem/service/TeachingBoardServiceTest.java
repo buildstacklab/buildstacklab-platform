@@ -1,18 +1,27 @@
 package com.leetcode.problem.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leetcode.problem.dto.AskWhiteboardRequest;
 import com.leetcode.problem.dto.TeachingBoardElementDto;
 import com.leetcode.problem.dto.TeachingBoardLessonDto;
 import com.leetcode.problem.dto.TeachingBoardRequest;
 import com.leetcode.problem.dto.TeachingBoardStepDto;
+import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
+import com.leetcode.problem.dto.TeachingVoiceRequest;
+import com.leetcode.problem.dto.VoiceWordTimingDto;
+import com.leetcode.problem.dto.WhiteboardStreamBeatEvent;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 class TeachingBoardServiceTest {
@@ -523,5 +532,76 @@ class TeachingBoardServiceTest {
         assertEquals("bottom_code", code.getZone());
         assertTrue(code.getY() >= 340.0 && code.getY() + code.getHeight() <= 500.0,
                 "bottom_code must sit in lower band within safe bounds");
+    }
+
+    @Test
+    void streamsLiveQaNdjsonBeatsWithSanitizedInkAndSentenceTts() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("openai/gpt-oss-120b"));
+
+        doAnswer(inv -> {
+            @SuppressWarnings("unchecked")
+            Consumer<String> onLine = inv.getArgument(3);
+            onLine.accept("{\"kind\":\"heading\",\"heading\":\"Why O(n) Swap Works → Proof\",\"speak\":\"Great question! Each pointer crosses once.\"}");
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"Look at index zero first.\",\"element\":{\"id\":\"q1\",\"type\":\"worked_array\",\"items\":[\"a\",\"b\",\"a\"],\"activeIndices\":[0],\"color\":\"blue\",\"triggerWord\":\"index\"}}");
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"We circle the matching entry.\",\"element\":{\"type\":\"pen_circle\",\"targetId\":\"q1\",\"targetToken\":\"a\"}}");
+            onLine.accept("{\"kind\":\"done\",\"speak\":\"That bounds total work linearly.\"}");
+            return null;
+        }).when(mockGroq).streamLines(anyString(), any(), any(), any(), any());
+
+        VoiceSynthesisService mockVoice = Mockito.mock(VoiceSynthesisService.class);
+        TeachingVoiceAlignedDto aligned = new TeachingVoiceAlignedDto();
+        aligned.setAudioBase64("UklGRg==");
+        aligned.setMimeType("audio/mpeg");
+        aligned.setProvider("kokoro");
+        aligned.setDurationMs(1850);
+        aligned.setWords(List.of(new VoiceWordTimingDto("Great", 0, 400)));
+        when(mockVoice.synthesizeAlignedSpeech(any(TeachingVoiceRequest.class))).thenReturn(Optional.of(aligned));
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper, mockVoice);
+        AskWhiteboardRequest req = new AskWhiteboardRequest();
+        req.setQuestion("Why is two pointers O(n)?");
+        req.setTitle("Two Pointers");
+        req.setVoiceId("af_heart");
+
+        List<WhiteboardStreamBeatEvent> events = new ArrayList<>();
+        service.streamAskResponse(req, events::add, () -> false);
+
+        assertEquals(4, events.size());
+        assertEquals("heading", events.get(0).getEventType());
+        assertEquals("Why O(n) Swap Works -> Proof", events.get(0).getHeading());
+        assertEquals("kokoro", events.get(0).getProvider());
+        assertEquals("UklGRg==", events.get(0).getAudioBase64());
+        assertEquals(1850.0, events.get(0).getDurationMs());
+
+        assertEquals("beat", events.get(1).getEventType());
+        assertEquals("worked_array", events.get(1).getElement().getType());
+        assertEquals("index", events.get(1).getElement().getTriggerWord());
+
+        assertEquals("pen_circle", events.get(2).getElement().getType());
+        assertEquals("q1", events.get(2).getElement().getTargetId());
+
+        assertEquals("done", events.get(3).getEventType());
+        assertEquals(3, events.get(3).getBeatIndex());
+    }
+
+    @Test
+    void streamsDeterministicFallbackQaBeatsWhenGroqDisabled() {
+        GroqChatClient disabledGroq = Mockito.mock(GroqChatClient.class);
+        when(disabledGroq.isConfigured()).thenReturn(false);
+
+        TeachingBoardService service = new TeachingBoardService(disabledGroq, objectMapper);
+        AskWhiteboardRequest req = new AskWhiteboardRequest();
+        req.setQuestion("Why does BFS use a queue?");
+        req.setCurrentStepHeading("Level Order Traversal");
+
+        List<WhiteboardStreamBeatEvent> events = new ArrayList<>();
+        service.streamAskResponse(req, events::add, () -> false);
+
+        assertEquals(4, events.size());
+        assertEquals("heading", events.get(0).getEventType());
+        assertEquals("browser", events.get(0).getProvider());
+        assertEquals("done", events.get(events.size() - 1).getEventType());
     }
 }

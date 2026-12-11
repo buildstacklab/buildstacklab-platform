@@ -15,6 +15,7 @@
 
 import * as runtime from '../runtime';
 import type {
+  AskWhiteboardRequest,
   ExportWhiteboardPdfRequest,
   SaveWhiteboardRequest,
   SavedWhiteboardDetailDto,
@@ -24,8 +25,11 @@ import type {
   TeachingVoiceAlignedDto,
   TeachingVoiceCatalogDto,
   TeachingVoiceRequest,
+  WhiteboardStreamBeatEvent,
 } from '../models/index';
 import {
+    AskWhiteboardRequestFromJSON,
+    AskWhiteboardRequestToJSON,
     ExportWhiteboardPdfRequestFromJSON,
     ExportWhiteboardPdfRequestToJSON,
     SaveWhiteboardRequestFromJSON,
@@ -44,7 +48,13 @@ import {
     TeachingVoiceCatalogDtoToJSON,
     TeachingVoiceRequestFromJSON,
     TeachingVoiceRequestToJSON,
+    WhiteboardStreamBeatEventFromJSON,
+    WhiteboardStreamBeatEventToJSON,
 } from '../models/index';
+
+export interface AskWhiteboardStreamRequest {
+    askWhiteboardRequest: AskWhiteboardRequest;
+}
 
 export interface DeleteSavedWhiteboardRequest {
     id: string;
@@ -91,6 +101,19 @@ export interface SynthesizeTeachingVoiceRequest {
  * @interface TeachingBoardControllerApiInterface
  */
 export interface TeachingBoardControllerApiInterface {
+    /**
+     * 
+     * @param {AskWhiteboardRequest} askWhiteboardRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof TeachingBoardControllerApiInterface
+     */
+    askWhiteboardStreamRaw(requestParameters: AskWhiteboardStreamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<WhiteboardStreamBeatEvent>>;
+
+    /**
+     */
+    askWhiteboardStream(requestParameters: AskWhiteboardStreamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<WhiteboardStreamBeatEvent>;
+
     /**
      * 
      * @param {string} id 
@@ -228,6 +251,48 @@ export interface TeachingBoardControllerApiInterface {
  * 
  */
 export class TeachingBoardControllerApi extends runtime.BaseAPI implements TeachingBoardControllerApiInterface {
+
+    /**
+     */
+    async askWhiteboardStreamRaw(requestParameters: AskWhiteboardStreamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<WhiteboardStreamBeatEvent>> {
+        if (requestParameters['askWhiteboardRequest'] == null) {
+            throw new runtime.RequiredError(
+                'askWhiteboardRequest',
+                'Required parameter "askWhiteboardRequest" was null or undefined when calling askWhiteboardStream().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearerAuth", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/api/teaching-board/ask-stream`,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: AskWhiteboardRequestToJSON(requestParameters['askWhiteboardRequest']),
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => WhiteboardStreamBeatEventFromJSON(jsonValue));
+    }
+
+    /**
+     */
+    async askWhiteboardStream(requestParameters: AskWhiteboardStreamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<WhiteboardStreamBeatEvent> {
+        const response = await this.askWhiteboardStreamRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
 
     /**
      */

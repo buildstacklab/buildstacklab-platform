@@ -510,6 +510,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeachingBoardLessonDto"
+  /api/teaching-board/ask-stream:
+    post:
+      tags:
+      - teaching-board-controller
+      operationId: askWhiteboardStream
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AskWhiteboardRequest"
+        required: true
+      responses:
+        "200":
+          description: Real-time Server-Sent Events stream of interactive whiteboard Q&A beats with audio
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/WhiteboardStreamBeatEvent"
   /api/teaching-board/export-pdf:
     post:
       tags:
@@ -3284,6 +3302,68 @@ components:
         totalSolved:
           type: integer
           format: int64
+    AskWhiteboardRequest:
+      required:
+      - question
+      type: object
+      properties:
+        question:
+          type: string
+          description: Learner question asked live on the whiteboard
+        title:
+          type: string
+          description: Current lesson or document title
+        topic:
+          type: string
+          description: Current topic focus
+        currentStepHeading:
+          type: string
+          description: Heading of the currently paused whiteboard scene
+        currentStepNarration:
+          type: string
+          description: Narration excerpt of the currently paused scene for grounded context
+        contentContext:
+          type: string
+          description: Optional extra context from the PDF or problem description
+        voiceId:
+          type: string
+          description: Optional studio TTS voice preset identifier (e.g. af_heart)
+        speed:
+          type: number
+          format: double
+          default: 1.0
+      description: Request to stream a live interactive whiteboard Q&A answer anchored to the current lesson
+    WhiteboardStreamBeatEvent:
+      type: object
+      properties:
+        eventType:
+          type: string
+          description: "Event kind: heading | beat | done | error"
+        beatIndex:
+          type: integer
+          format: int32
+        heading:
+          type: string
+        speak:
+          type: string
+        element:
+          $ref: "#/components/schemas/TeachingBoardElementDto"
+        audioBase64:
+          type: string
+        mimeType:
+          type: string
+        words:
+          type: array
+          items:
+            $ref: "#/components/schemas/VoiceWordTimingDto"
+        durationMs:
+          type: number
+          format: double
+        provider:
+          type: string
+        message:
+          type: string
+      description: Single incremental SSE event emitted during live streaming whiteboard Q&A
   securitySchemes:
     bearerAuth:
       type: http

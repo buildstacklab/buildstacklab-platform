@@ -22,6 +22,7 @@ import java.util.Base64;
 
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -254,5 +255,40 @@ class TeachingBoardControllerTest {
             assertTrue(text.contains("int size = q.size();"));
             assertTrue(text.contains("Scene 2 of 2: 2. Expand Children Left to Right"));
         }
+    }
+
+    @Test
+    void askWhiteboardStreamRequiresAuthAndStreamsOrderedSseBeats() throws Exception {
+        String askBody = """
+                {
+                  "question": "Why does hash lookup take O(1) expected time?",
+                  "title": "Two Sum",
+                  "currentStepHeading": "Hash Map Pass"
+                }
+                """;
+
+        mockMvc.perform(post("/api/teaching-board/ask-stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(askBody))
+                .andExpect(status().isUnauthorized());
+
+        String token = jwtTokenProvider.generateToken("usr_qa_stream", "qa@test.local", "LEARNER");
+        MvcResult started = mockMvc.perform(post("/api/teaching-board/ask-stream")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(askBody))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        MvcResult completed = mockMvc.perform(asyncDispatch(started))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", containsString("text/event-stream")))
+                .andReturn();
+
+        String ssePayload = completed.getResponse().getContentAsString();
+        assertTrue(ssePayload.contains("event:heading"));
+        assertTrue(ssePayload.contains("event:beat"));
+        assertTrue(ssePayload.contains("event:done"));
+        assertTrue(ssePayload.contains("\"eventType\":\"heading\""));
     }
 }

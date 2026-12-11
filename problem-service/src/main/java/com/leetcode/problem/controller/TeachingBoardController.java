@@ -1,5 +1,6 @@
 package com.leetcode.problem.controller;
 
+import com.leetcode.problem.dto.AskWhiteboardRequest;
 import com.leetcode.problem.dto.ExportWhiteboardPdfRequest;
 import com.leetcode.problem.dto.SaveWhiteboardRequest;
 import com.leetcode.problem.dto.SavedWhiteboardDetailDto;
@@ -9,6 +10,7 @@ import com.leetcode.problem.dto.TeachingBoardRequest;
 import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
 import com.leetcode.problem.dto.TeachingVoiceCatalogDto;
 import com.leetcode.problem.dto.TeachingVoiceRequest;
+import com.leetcode.problem.dto.WhiteboardStreamBeatEvent;
 import com.leetcode.problem.service.SavedWhiteboardService;
 import com.leetcode.problem.service.TeachingBoardService;
 import com.leetcode.problem.service.VoiceSynthesisService;
@@ -30,11 +32,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @RestController
 @RequestMapping("/api/teaching-board")
@@ -59,6 +63,57 @@ public class TeachingBoardController {
     public ResponseEntity<TeachingBoardLessonDto> generateTeachingBoardLesson(
             @Valid @RequestBody TeachingBoardRequest request) {
         return ResponseEntity.ok(teachingBoardService.generateLesson(request));
+    }
+
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Real-time Server-Sent Events stream of interactive whiteboard Q&A beats with audio",
+                    content = @Content(
+                            mediaType = MediaType.TEXT_EVENT_STREAM_VALUE,
+                            schema = @Schema(implementation = WhiteboardStreamBeatEvent.class)
+                    )
+            )
+    })
+    @PostMapping(value = "/ask-stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter askWhiteboardStream(@Valid @RequestBody AskWhiteboardRequest request) {
+        SseEmitter emitter = new SseEmitter(120_000L);
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        emitter.onCompletion(() -> cancelled.set(true));
+        emitter.onTimeout(() -> {
+            cancelled.set(true);
+            emitter.complete();
+        });
+        emitter.onError(ex -> cancelled.set(true));
+
+        Thread.ofVirtual().name("qa-stream-").start(() -> {
+            try {
+                teachingBoardService.streamAskResponse(request, event -> {
+                    if (cancelled.get()) return;
+                    try {
+                        emitter.send(SseEmitter.event()
+                                .name(event.getEventType() != null ? event.getEventType() : "beat")
+                                .data(event, MediaType.APPLICATION_JSON));
+                    } catch (IOException | IllegalStateException sendErr) {
+                        cancelled.set(true);
+                    }
+                }, cancelled::get);
+                if (!cancelled.get()) {
+                    emitter.complete();
+                }
+            } catch (Exception ex) {
+                if (!cancelled.get()) {
+                    try {
+                        WhiteboardStreamBeatEvent err = new WhiteboardStreamBeatEvent();
+                        err.setEventType("error");
+                        err.setMessage("Could not stream live whiteboard answer. Please retry.");
+                        emitter.send(SseEmitter.event().name("error").data(err, MediaType.APPLICATION_JSON));
+                    } catch (Exception ignored) {}
+                    emitter.complete();
+                }
+            }
+        });
+        return emitter;
     }
 
     @GetMapping(value = "/voices", produces = MediaType.APPLICATION_JSON_VALUE)
