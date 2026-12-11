@@ -23,6 +23,7 @@ function createMockCanvas2d(): {
   const redXs: number[] = [];
   let rotates = 0;
   let lineDashes = 0;
+  let strokes = 0;
   const gradient = { addColorStop() {} };
   const ctx = {
     globalAlpha: 1,
@@ -59,6 +60,7 @@ function createMockCanvas2d(): {
     },
     fill() {},
     stroke() {
+      strokes++;
       if (String(this.strokeStyle).toUpperCase() === '#DC2626') {
         redXs.push(...currentPathXs);
       }
@@ -81,6 +83,7 @@ function createMockCanvas2d(): {
     rotateCount: () => rotates,
     redCircleXs: () => redXs,
     lineDashCount: () => lineDashes,
+    strokeCount: () => strokes,
   };
 }
 
@@ -114,7 +117,7 @@ function createMockCanvas2d(): {
     ],
   };
 
-  const { ctx, fillTextCalls, rotateCount } = createMockCanvas2d();
+  const { ctx, fillTextCalls, rotateCount, strokeCount } = createMockCanvas2d();
   renderTeachingBoardCanvas(ctx, 1120, 630, {
     steps: [step],
     activeStepIndex: 0,
@@ -127,12 +130,10 @@ function createMockCanvas2d(): {
     isNightMode: false,
   });
 
-  // Crisp slide typography rendered via canvas fillText while ink notes render via handwritten paths
-  assert.ok(fillTextCalls.some((t) => t.includes('Binary Search Midpoint')), 'expected typed slide heading');
-  assert.ok(fillTextCalls.some((t) => t.includes('Complexity')), 'expected typed table title');
-  assert.ok(fillTextCalls.some((t) => t.includes('Invariant')), 'expected typed box title');
-  assert.ok(!fillTextCalls.some((t) => t.includes('key idea!')), 'handwrite prose should draw as ink strokes, not fillText');
-  assert.ok(rotateCount() >= 1, 'expected angled stylus nib rotation on active stroke');
+  // Non-code whiteboard elements must draw entirely with marker strokes rather than typed fillText fades
+  assert.equal(fillTextCalls.length, 0, 'whiteboard scene without code should use 0 typed fillText calls');
+  assert.ok(strokeCount() >= 25, `expected progressive marker & hachure strokes, got ${strokeCount()}`);
+  assert.ok(rotateCount() >= 1, 'expected angled stylus/hand nib rotation on active stroke');
 
   const sync = computeActiveWordState(step, 0.5);
   assert.ok(sync.tokens.length >= 6);
@@ -205,7 +206,7 @@ function createMockCanvas2d(): {
   assert.ok(camMid.pan.x < camA.pan.x && camMid.pan.x > camB.pan.x);
 
   // 6. Continuous board + new gestures (strike_out, erase_rect, pointer_move) render cleanly across zones
-  const { ctx: cbCtx, fillTextCalls: cbText, rotateCount: cbRot, lineDashCount: cbDash } = createMockCanvas2d();
+  const { ctx: cbCtx, fillTextCalls: cbText, rotateCount: cbRot, lineDashCount: cbDash, strokeCount: cbStrokes } = createMockCanvas2d();
   const s1: TeachingBoardStepDto = {
     stepNumber: 1,
     heading: 'Zone One Setup',
@@ -237,10 +238,9 @@ function createMockCanvas2d(): {
     zoom: 0.5,
     isNightMode: false,
   });
-  assert.ok(!cbText.some((t) => t.includes('BEAT ') || t.includes('KEY IDEA:')), 'seamless whiteboard should omit BEAT/KEY IDEA dashboard UI chrome');
-  assert.ok(cbText.includes('nums'), 'expected persisted zone 0 content');
-  assert.ok(cbText.includes('R'), 'expected pointer_move badge');
-  assert.ok(cbDash() >= 1, 'expected subtle seamless gutter divider on continuous board');
+  assert.equal(cbText.length, 0, 'seamless continuous whiteboard must not stamp typed BEAT/KEY IDEA/badge fillText');
+  assert.ok(cbStrokes() >= 20, `expected worked_array + strike_out + pointer_move strokes, got ${cbStrokes()}`);
+  assert.ok(cbDash() >= 2, 'expected seamless gutter divider and pointer_move dashed trajectory');
   assert.ok(cbRot() >= 1, 'expected stylus nib drawn on active zone');
 
   // 7. Hand-holding-marker cursor style renders cleanly across mock Canvas 2D
@@ -270,7 +270,7 @@ function createMockCanvas2d(): {
       { id: 'c_dep', type: 'pen_circle', targetId: 'hw_dep', targetToken: '14', color: 'red', triggerWord: 'Why' },
     ],
   };
-  const { ctx: earlyCtx, redCircleXs: earlyRed, fillTextCalls: depTexts } = createMockCanvas2d();
+  const { ctx: earlyCtx, redCircleXs: earlyRed } = createMockCanvas2d();
   renderTeachingBoardCanvas(earlyCtx, 1120, 630, {
     steps: [depStep],
     activeStepIndex: 0,
@@ -284,7 +284,7 @@ function createMockCanvas2d(): {
   });
   assert.equal(earlyRed().length, 0, 'pen_circle must wait while target handwrite is still in progress');
 
-  const { ctx: lateCtx, redCircleXs: lateRed } = createMockCanvas2d();
+  const { ctx: lateCtx, redCircleXs: lateRed, strokeCount: lateStrokes } = createMockCanvas2d();
   renderTeachingBoardCanvas(lateCtx, 1120, 630, {
     steps: [depStep],
     activeStepIndex: 0,
@@ -297,5 +297,5 @@ function createMockCanvas2d(): {
     isNightMode: false,
   });
   assert.ok(lateRed().length > 0, 'pen_circle should draw cleanly once target handwrite finishes');
-  assert.ok(depTexts.includes('i=0') && depTexts.includes('14'), '=> separator must preserve i=0 header and 14 value');
+  assert.ok(lateStrokes() > 10, 'worked_array outlines + overlays should render cleanly');
 }

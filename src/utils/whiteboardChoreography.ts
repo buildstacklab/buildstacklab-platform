@@ -12,6 +12,7 @@ import {
   chooseAnnotationInkStyle,
   getBoardZoneRect,
 } from './teachingWhiteboard';
+import { computeStepElementSchedule } from './sequentialStrokeHelper';
 
 export type MicroActionKind =
   | 'pan_camera'
@@ -375,14 +376,15 @@ export function compileLessonChoreography(
       endRatio: 0.04,
     });
 
-    const count = Math.max(1, resolvedElements.length);
-    const scheduled = resolvedElements.map((el, idx) => {
-      const triggerRatio = resolveWordTriggerRatio(el.triggerWord, idx, count, tokens, timings);
-      const isOverlay = Boolean(el.targetId);
-      const span = isOverlay ? 0.14 : (el.type || '').toLowerCase() === 'heading' ? 0.1 : Math.max(0.14, Math.min(0.24, 0.82 / Math.max(2, count)));
-      return { el, idx, triggerRatio, span };
-    });
-    scheduled.sort((a, b) => a.triggerRatio - b.triggerRatio || a.idx - b.idx);
+    const windows = computeStepElementSchedule(resolvedElements, tokens, timings, resolveWordTriggerRatio);
+    const scheduled = resolvedElements
+      .map((el, idx) => {
+        const w = windows[idx] || { triggerRatio: 0, animSpan: 0.14 };
+        const triggerRatio = Math.min(0.95, 0.04 + w.triggerRatio * 0.94);
+        const span = Math.max(0.025, w.animSpan * 0.94);
+        return { el, idx, triggerRatio, span };
+      })
+      .sort((a, b) => a.triggerRatio - b.triggerRatio || a.idx - b.idx);
 
     let lastEndRatio = 0.04;
     for (const item of scheduled) {

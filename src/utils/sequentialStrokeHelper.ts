@@ -1,0 +1,184 @@
+import type { Drawable } from 'roughjs/bin/core';
+import type { TeachingBoardElementDto, VoiceWordTimingDto } from '../services/apiTypes';
+import {
+  drawRoughDrawableProgressively,
+  type InkTip,
+} from './handwritingInk';
+
+export interface ScheduledElementWindow {
+  triggerRatio: number;
+  animSpan: number;
+}
+
+/** Maps normalized progress `p` into a strictly non-overlapping sub-slot out of `count` equal stages. */
+export function allocSequentialSlot(p: number, idx: number, count: number): number {
+  const safeCount = Math.max(1, count);
+  const slotSpan = 1 / safeCount;
+  const start = idx * slotSpan;
+  return Math.max(0, Math.min(1, (p - start) / slotSpan));
+}
+
+/** Maps normalized progress `p` into a weighted strictly sequential sub-slot `idx`. */
+export function allocWeightedSlot(p: number, idx: number, weights: readonly number[]): number {
+  let total = 0;
+  for (let i = 0; i < weights.length; i++) total += Math.max(0.01, weights[i]);
+  let start = 0;
+  for (let i = 0; i < idx; i++) start += Math.max(0.01, weights[i]) / total;
+  const span = Math.max(0.01, weights[idx] ?? 0.1) / total;
+  return Math.max(0, Math.min(1, (p - start) / span));
+}
+
+function estimateStrokeWeight(el: TeachingBoardElementDto): number {
+  const type = (el.type || 'bullet').toLowerCase();
+  if (type === 'pen_circle' || type === 'pen_underline' || type === 'strike_out') return 0.55;
+  if (type === 'erase_rect' || type === 'pointer_move' || type === 'arrow' || type === 'brace') return 0.72;
+  if (type === 'heading') return 0.9;
+  if (type === 'handwrite' || type === 'callout' || type === 'highlight' || type === 'bullet' || type === 'pdf_excerpt') {
+    const words = (el.text || '').trim().split(/\s+/).filter(Boolean).length;
+    return Math.max(0.85, Math.min(2.6, 0.75 + words * 0.14));
+  }
+  if (type === 'worked_array') {
+    return Math.max(1.4, Math.min(3.4, 0.65 + (el.items?.length || 4) * 0.42));
+  }
+  if (type === 'table') {
+    return Math.max(1.5, Math.min(3.5, 0.7 + (el.items?.length || 3) * 0.48));
+  }
+  if (type === 'flow') {
+    return Math.max(1.3, Math.min(3.0, 0.65 + (el.items?.length || el.layers?.length || 3) * 0.52));
+  }
+  if (type === 'code_spotlight' || type === 'code') {
+    const lines = (el.text || '').split('\n').filter(Boolean).length;
+    return Math.max(1.2, Math.min(3.0, 0.7 + lines * 0.36));
+  }
+  return 1.3;
+}
+
+/**
+ * Builds a strict single-writer sequential timeline across step elements so two strokes
+ * never draw simultaneously while still honoring spoken word anchor ordering.
+ */
+export function computeStepElementSchedule(
+  elements: TeachingBoardElementDto[],
+  tokens: string[],
+  wordTimings: VoiceWordTimingDto[] | undefined,
+  resolveTrigger: (
+    triggerWord: string | undefined,
+    elIdx: number,
+    count: number,
+    tokens: string[],
+    wordTimings?: VoiceWordTimingDto[]
+  ) => number
+): ScheduledElementWindow[] {
+  const count = elements.length;
+  if (count === 0) return [];
+
+  const desiredStarts = elements.map((el, i) =>
+    resolveTrigger(el.triggerWord, i, count, tokens, wordTimings)
+  );
+  const idToIdx = new Map<string, number>();
+  elements.forEach((el, idx) => {
+    if (el.id && !el.targetId) idToIdx.set(el.id, idx);
+  });
+
+  // Order cleanly: base primitives ordered primarily by desired cue then original index,
+  // with targetId overlays queued cleanly after their target dependency.
+  const baseOrder = elements
+    .map((_, idx) => idx)
+    .filter((idx) => !elements[idx].targetId)
+    .sort((a, b) => desiredStarts[a] - desiredStarts[b] || a - b);
+  const overlayOrder = elements
+    .map((_, idx) => idx)
+    .filter((idx) => Boolean(elements[idx].targetId))
+    .sort((a, b) => desiredStarts[a] - desiredStarts[b] || a - b);
+
+  // Interleave each overlay right after its target (or append if independent)
+  const ordered: number[] = [];
+  const usedOverlays = new Set<number>();
+  for (const bIdx of baseOrder) {
+    ordered.push(bIdx);
+    for (const oIdx of overlayOrder) {
+      if (usedOverlays.has(oIdx)) continue;
+      if (idToIdx.get(elements[oIdx].targetId!) === bIdx) {
+        ordered.push(oIdx);
+        usedOverlays.add(oIdx);
+      }
+    }
+  }
+  for (const oIdx of overlayOrder) {
+    if (!usedOverlays.has(oIdx)) ordered.push(oIdx);
+  }
+
+  const liftGap = count > 1 ? Math.min(0.016, 0.14 / count) : 0;
+  const totalBudget = 0.92;
+  const usableDrawBudget = Math.max(0.45, totalBudget - liftGap * Math.max(0, count - 1));
+  const weights = ordered.map((idx) => estimateStrokeWeight(elements[idx]));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1;
+
+  const schedule = new Array<ScheduledElementWindow>(count);
+  let cursor = 0;
+  ordered.forEach((origIdx, seqPos) => {
+    const rawSpan = usableDrawBudget * (weights[seqPos] / totalWeight);
+    const animSpan = Math.max(0.032, rawSpan);
+    const triggerRatio = Math.min(0.95, cursor);
+    schedule[origIdx] = {
+      triggerRatio,
+      animSpan: Math.min(animSpan, Math.max(0.032, 0.96 - triggerRatio)),
+    };
+    cursor = triggerRatio + animSpan + liftGap;
+  });
+
+  return schedule;
+}
+
+/**
+ * Draws any rectangular shape strictly outline-first (`0..0.68`) followed by progressive
+ * diagonal marker-hachure fill (`0.68..1.0`) when highlighted, returning exact active nib Tip.
+ */
+export function drawSketchFilledRect(
+  ctx: CanvasRenderingContext2D,
+  cacheKey: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  p: number,
+  strokeColor: string,
+  fillColor: string,
+  highlighted: boolean,
+  strokeWidth: number,
+  roughness: number,
+  seed: number,
+  getDrawable: (k: string, build: () => Drawable) => Drawable,
+  gen: { rectangle: (rx: number, ry: number, rw: number, rh: number, opts?: Record<string, unknown>) => Drawable }
+): InkTip | null {
+  const outlineEnd = highlighted ? 0.68 : 1.0;
+  const outlineProg = Math.max(0, Math.min(1, p / outlineEnd));
+  const outline = getDrawable(`${cacheKey}_ol`, () =>
+    gen.rectangle(x, y, w, h, { roughness, seed })
+  );
+  const olTip = drawRoughDrawableProgressively(ctx, outline, outlineProg, strokeColor, strokeWidth);
+
+  if (!highlighted || p <= outlineEnd) {
+    return olTip;
+  }
+
+  const hatchProg = Math.max(0, Math.min(1, (p - outlineEnd) / (1 - outlineEnd)));
+  const hatch = getDrawable(`${cacheKey}_ht`, () =>
+    gen.rectangle(x + 3, y + 3, Math.max(6, w - 6), Math.max(6, h - 6), {
+      fill: fillColor,
+      fillStyle: 'hachure',
+      fillWeight: 2.1,
+      hachureAngle: -38,
+      hachureGap: 8.5,
+      roughness: 0.75,
+      stroke: 'none',
+      strokeWidth: 0,
+      seed: seed + 17,
+    })
+  );
+  ctx.save();
+  ctx.globalAlpha *= 0.24;
+  const hatchTip = drawRoughDrawableProgressively(ctx, hatch, hatchProg, fillColor, 2.2);
+  ctx.restore();
+  return hatchTip || olTip;
+}

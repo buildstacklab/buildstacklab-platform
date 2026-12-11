@@ -8,12 +8,19 @@ import type { HandwritingFontStyle, InkTip } from './handwritingInk';
 import {
   buildHandwrittenLayout,
   computePenTravelTip,
+  drawAlignedHandwrittenText,
   drawHandwrittenText,
   drawRoughDrawableProgressively,
   findTokenBoxInLayout,
   getSharedRoughGenerator,
   measureHandwrittenText,
 } from './handwritingInk';
+import {
+  allocSequentialSlot,
+  allocWeightedSlot,
+  computeStepElementSchedule,
+  drawSketchFilledRect,
+} from './sequentialStrokeHelper';
 import { drawSeamlessZoneMargin, renderPhysicalBoardBackdrop } from './whiteboardSurface';
 import { drawPhotoHandSpriteCursor, isPhotoHandSpriteReady } from './whiteboardHandSprites';
 
@@ -347,93 +354,6 @@ export function chooseAnnotationInkStyle(text: string): HandwritingFontStyle {
   return /[0-9()=<>[\]{}/\\*_+^±×÷·²³¹°]/.test(trimmed) ? 'print' : 'cursive';
 }
 
-function wrapSlideTextLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): { lines: string[]; maxLineW: number } {
-  const clean = (text || '').trim();
-  if (!clean) return { lines: [], maxLineW: 0 };
-
-  const lines: string[] = [];
-  let maxLineW = 0;
-  for (const para of clean.split('\n')) {
-    const words = para.split(/\s+/).filter(Boolean);
-    if (words.length === 0) {
-      lines.push('');
-      continue;
-    }
-    let current = words[0];
-    let currentW = ctx.measureText(current).width;
-    for (let i = 1; i < words.length; i++) {
-      const candidate = `${current} ${words[i]}`;
-      const candW = ctx.measureText(candidate).width;
-      if (candW <= maxWidth) {
-        current = candidate;
-        currentW = candW;
-      } else {
-        lines.push(current);
-        maxLineW = Math.max(maxLineW, currentW);
-        current = words[i];
-        currentW = ctx.measureText(current).width;
-      }
-    }
-    lines.push(current);
-    maxLineW = Math.max(maxLineW, currentW);
-  }
-  return { lines, maxLineW };
-}
-
-/**
- * Renders crisp slide typography (headings, tables, labels, cards, bullets) that contrasts
- * against live animated ink annotations, replicating tablet-lecture visual hierarchy.
- */
-function drawCrispSlideText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  progress: number,
-  opts: {
-    color: string;
-    font: string;
-    fontSize: number;
-    lineHeight?: number;
-    maxWidth?: number;
-    align?: CanvasTextAlign;
-  }
-): { width: number; height: number } {
-  const clamped = Math.max(0, Math.min(1, progress));
-  const lineHeight = opts.lineHeight ?? Math.round(opts.fontSize * 1.38);
-  const maxWidth = opts.maxWidth ?? 680;
-
-  ctx.save();
-  ctx.font = opts.font;
-  const { lines, maxLineW } = wrapSlideTextLines(ctx, text, maxWidth);
-  const height = Math.max(lineHeight, lines.length * lineHeight);
-  const width = Math.min(maxWidth, Math.ceil(maxLineW));
-
-  if (clamped <= 0.01 || lines.length === 0) {
-    ctx.restore();
-    return { width, height };
-  }
-
-  const alpha = easeOutCubic(Math.min(1, clamped * 1.8));
-  const slideOffset = (1 - alpha) * 3;
-  ctx.globalAlpha *= alpha;
-  ctx.fillStyle = opts.color;
-  ctx.textAlign = opts.align ?? 'left';
-  ctx.textBaseline = 'top';
-
-  const anchorX = opts.align === 'center' ? x + maxWidth / 2 : opts.align === 'right' ? x + maxWidth : x;
-  lines.forEach((line, idx) => {
-    ctx.fillText(line, anchorX, y + idx * lineHeight + slideOffset, maxWidth);
-  });
-
-  ctx.restore();
-  return { width, height };
-}
-
 function drawHeading(
   ctx: CanvasRenderingContext2D,
   el: TeachingBoardElementDto,
@@ -444,33 +364,28 @@ function drawHeading(
   palette: Palette
 ): { box: MeasuredBox; tip: InkTip | null } {
   const title = el.text || '';
-  const res = drawCrispSlideText(ctx, title, x, y, p * 1.35, {
+  const weights = [0.74, 0.26] as const;
+  const txtProg = allocWeightedSlot(p, 0, weights);
+  const ulProg = allocWeightedSlot(p, 1, weights);
+  const inkRes = drawHandwrittenText(ctx, title, x, y, txtProg, {
     color: palette.isPaper ? palette.textPrimary : accent.text,
-    font: '700 24px "Plus Jakarta Sans", Inter, system-ui, sans-serif',
-    fontSize: 24,
-    lineHeight: 30,
+    fontSize: 22,
     maxWidth: 740,
+    style: 'print',
+    penWidth: 3.1,
   });
-  const lineW = Math.min(620, Math.max(150, res.width + 14));
+  const lineW = Math.min(640, Math.max(150, inkRes.width + 14));
+  const ulY = y + Math.max(30, inkRes.height + 2);
 
-  if (palette.isPaper) {
+  let ulTip: InkTip | null = null;
+  if (ulProg > 0.005) {
     const gen = getSharedRoughGenerator();
     const underline = getCachedDrawable(`hd_${x}_${y}_${lineW}`, () =>
-      gen.line(x, y + 32, x + lineW, y + 33, { stroke: accent.stroke, roughness: 0.9, seed: stableHash(title) })
+      gen.line(x, ulY, x + lineW, ulY + 1, { stroke: accent.stroke, roughness: 0.9, seed: stableHash(title) })
     );
-    const ulTip = drawRoughDrawableProgressively(ctx, underline, Math.max(0, (p - 0.25) / 0.75), accent.stroke, 2.4);
-    return { box: { x, y, width: lineW, height: 38 }, tip: ulTip };
+    ulTip = drawRoughDrawableProgressively(ctx, underline, ulProg, accent.stroke, 2.6);
   }
-
-  const revealedW = lineW * easeOutCubic(p * 1.35);
-  ctx.strokeStyle = accent.stroke;
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x, y + 33);
-  ctx.lineTo(x + revealedW, y + 33);
-  ctx.stroke();
-  return { box: { x, y, width: lineW, height: 38 }, tip: null };
+  return { box: { x, y, width: lineW, height: Math.max(38, inkRes.height + 8) }, tip: ulTip || inkRes.tip };
 }
 
 function samplePlotCurvePoints(
@@ -517,8 +432,9 @@ function drawPlotPrimitive(
   const plotW = Math.max(120, w - 76);
   const plotH = Math.max(100, h - 72);
   const seed = stableHash(`plot_${el.xLabel}_${el.yLabel}_${el.curve}_${x}_${y}`);
+  const weights = [0.22, 0.14, 0.14, 0.22, 0.28] as const;
 
-  // Phase 1 (0..0.38): Hand-sketch X/Y axes
+  const axisProg = allocWeightedSlot(p, 0, weights);
   const axisDrawable = getCachedDrawable(`axes_${seed}_${w}_${h}`, () =>
     gen.linearPath(
       [
@@ -529,59 +445,68 @@ function drawPlotPrimitive(
       { roughness: 1.1, bowing: 1.0, seed }
     )
   );
-  const axisTip = drawRoughDrawableProgressively(ctx, axisDrawable, Math.min(1, p / 0.38), palette.textSecondary, 2.2);
+  const axisTip = drawRoughDrawableProgressively(ctx, axisDrawable, axisProg, palette.textSecondary, 2.2);
 
-  // Crisp typed axis labels so coordinates stay razor sharp beside hand-drawn curves
-  if (p > 0.14) {
-    drawCrispSlideText(ctx, el.yLabel || 'Output y', x + 4, y + 6, Math.min(1, (p - 0.14) * 3), {
+  const yLabProg = allocWeightedSlot(p, 1, weights);
+  const yLabRes = drawHandwrittenText(ctx, el.yLabel || 'Output y', x + 4, y + 6, yLabProg, {
+    color: palette.textSecondary,
+    fontSize: 13.5,
+    maxWidth: 160,
+    style: 'print',
+    penWidth: 1.9,
+  });
+
+  const xLabProg = allocWeightedSlot(p, 2, weights);
+  const xLabRes = drawAlignedHandwrittenText(
+    ctx,
+    el.xLabel || 'Input x',
+    Math.max(originX, originX + plotW - 180),
+    originY + 10,
+    xLabProg,
+    {
       color: palette.textSecondary,
-      font: '600 13px Inter, system-ui, sans-serif',
-      fontSize: 13,
-      maxWidth: 160,
-    });
-    drawCrispSlideText(ctx, el.xLabel || 'Input x', Math.max(originX, originX + plotW - 180), originY + 12, Math.min(1, (p - 0.2) * 3), {
-      color: palette.textSecondary,
-      font: '600 13px Inter, system-ui, sans-serif',
-      fontSize: 13,
+      fontSize: 13.5,
       maxWidth: Math.min(180, plotW),
+      style: 'print',
+      penWidth: 1.9,
       align: 'right',
-    });
-  }
+    }
+  );
 
-  // Phase 2 (0.3..0.6): Hand-sketched scatter crosses showing sample observations
   const curvePts = samplePlotCurvePoints((el.curve || 'relu').toLowerCase(), originX, originY, plotW, plotH);
-  if (p > 0.28) {
+  const dotsProg = allocWeightedSlot(p, 3, weights);
+  let dotTip: InkTip | null = null;
+  if (dotsProg > 0.005) {
     const dotSamples = [0.16, 0.32, 0.48, 0.64, 0.82];
     dotSamples.forEach((ratio, i) => {
+      const slot = allocSequentialSlot(dotsProg, i, dotSamples.length);
+      if (slot <= 0.005) return;
       const idx = Math.min(curvePts.length - 1, Math.floor(ratio * curvePts.length));
       const [px, py] = curvePts[idx];
-      const dy = ((i % 2 === 0 ? 1 : -1) * 14);
+      const dy = (i % 2 === 0 ? 1 : -1) * 14;
       const cx = px;
       const cy = Math.min(originY - 6, Math.max(y + 18, py + dy));
       const dotDrawable = getCachedDrawable(`dot_${seed}_${i}`, () =>
         gen.circle(cx, cy, 9, { roughness: 1.4, seed: seed + i })
       );
-      drawRoughDrawableProgressively(ctx, dotDrawable, clampRatio(p, 0.28 + i * 0.05, 0.14), palette.accents.red.stroke, 2.0);
+      const t = drawRoughDrawableProgressively(ctx, dotDrawable, slot, palette.accents.red.stroke, 2.0);
+      if (t) dotTip = t;
     });
   }
 
-  // Phase 3 (0.48..1.0): Sweeping hand-drawn fitted model curve
+  const curveProg = allocWeightedSlot(p, 4, weights);
   let curveTip: InkTip | null = null;
-  if (p > 0.48) {
+  if (curveProg > 0.005) {
     const curveDrawable = getCachedDrawable(`curve_${seed}_${w}_${h}`, () =>
       gen.curve(curvePts, { roughness: 0.9, curveFitting: 0.95, seed: seed + 99 })
     );
-    curveTip = drawRoughDrawableProgressively(ctx, curveDrawable, (p - 0.48) / 0.52, accent.stroke, 3.2);
+    curveTip = drawRoughDrawableProgressively(ctx, curveDrawable, curveProg, accent.stroke, 3.2);
   }
 
   return {
     box: { x, y, width: w, height: h },
-    tip: curveTip || axisTip,
+    tip: curveTip || dotTip || xLabRes.tip || yLabRes.tip || axisTip,
   };
-}
-
-function clampRatio(p: number, start: number, span: number): number {
-  return Math.max(0, Math.min(1, (p - start) / Math.max(0.01, span)));
 }
 
 function splitTopLevelCommas(raw: string): string[] {
@@ -623,81 +548,93 @@ function drawNetworkGraphPrimitive(
   const seed = stableHash(`net_${rawLayers.join('|')}_${x}_${y}`);
   const activeSet = new Set(el.activeIndices || []);
 
-  const nodeCoords: { cx: number; cy: number; label: string; layerIdx: number }[][] = [];
+  const nodeCoords: { cx: number; cy: number; label: string; layerIdx: number; nIdx: number }[][] = [];
   parsedLayers.forEach((nodes, lIdx) => {
     const cx = x + colSpacing * (lIdx + 0.5);
     const rowStep = (h - 24) / Math.max(1, nodes.length);
-    const col: { cx: number; cy: number; label: string; layerIdx: number }[] = [];
+    const col: { cx: number; cy: number; label: string; layerIdx: number; nIdx: number }[] = [];
     nodes.forEach((label, nIdx) => {
       const cy = y + 14 + rowStep * (nIdx + 0.5);
-      col.push({ cx, cy, label, layerIdx: lIdx });
+      col.push({ cx, cy, label, layerIdx: lIdx, nIdx });
     });
     nodeCoords.push(col);
   });
 
-  // Edges draw progressively from 0.35..0.95 after initial node circles appear
-  let edgeTip: InkTip | null = null;
-  let edgeIdx = 0;
-  const totalEdges = nodeCoords.slice(0, -1).reduce((sum, col, idx) => sum + col.length * nodeCoords[idx + 1].length, 0);
-
+  const flatNodes = nodeCoords.flat();
+  const edges: { a: (typeof flatNodes)[0]; b: (typeof flatNodes)[0]; idx: number }[] = [];
   for (let lIdx = 0; lIdx < nodeCoords.length - 1; lIdx++) {
     for (const a of nodeCoords[lIdx]) {
       for (const b of nodeCoords[lIdx + 1]) {
-        const start = 0.32 + (edgeIdx / Math.max(1, totalEdges)) * 0.52;
-        if (p > start) {
-          const lineDrawable = getCachedDrawable(`edge_${seed}_${edgeIdx}`, () =>
-            gen.line(a.cx + radius, a.cy, b.cx - radius, b.cy, { roughness: 1.0, seed: seed + edgeIdx })
-          );
-          const highlighted = activeSet.has(lIdx);
-          const tip = drawRoughDrawableProgressively(
-            ctx,
-            lineDrawable,
-            clampRatio(p, start, 0.18),
-            highlighted ? accent.stroke : palette.textSecondary,
-            highlighted ? 2.2 : 1.5
-          );
-          if (tip) edgeTip = tip;
-        }
-        edgeIdx++;
+        edges.push({ a, b, idx: edges.length });
       }
     }
   }
 
-  let nodeTip: InkTip | null = null;
-  nodeCoords.forEach((col, lIdx) => {
-    const lStart = (lIdx / Math.max(1, colCount)) * 0.34;
-    col.forEach((node, nIdx) => {
-      if (p < lStart) return;
-      const nodeProg = clampRatio(p, lStart, 0.25);
-      const circleDrawable = getCachedDrawable(`node_${seed}_${lIdx}_${nIdx}`, () =>
-        gen.circle(node.cx, node.cy, radius * 2, { roughness: 1.35, seed: seed + lIdx * 13 + nIdx })
-      );
-      const isHighlighted = activeSet.has(lIdx);
-      const tip = drawRoughDrawableProgressively(
-        ctx,
-        circleDrawable,
-        nodeProg,
-        isHighlighted ? accent.stroke : palette.textPrimary,
-        isHighlighted ? 2.6 : 2.0
-      );
-      if (tip) nodeTip = tip;
+  const phases = [0.56, 0.44] as const;
+  const nodesPhase = allocWeightedSlot(p, 0, phases);
+  const edgesPhase = allocWeightedSlot(p, 1, phases);
+  let activeTip: InkTip | null = null;
 
-      if (nodeProg > 0.35) {
-        drawCrispSlideText(ctx, node.label, node.cx - radius * 0.9, node.cy - 9, clampRatio(p, lStart + 0.08, 0.22), {
-          color: palette.textPrimary,
-          font: '600 12.5px Inter, system-ui, sans-serif',
-          fontSize: 12.5,
-          lineHeight: 18,
+  flatNodes.forEach((node, idx) => {
+    const slot = allocSequentialSlot(nodesPhase, idx, flatNodes.length);
+    if (slot <= 0.005) return;
+    const isHighlighted = activeSet.has(node.layerIdx);
+    const cProg = Math.min(1, slot / 0.58);
+    const circleDrawable = getCachedDrawable(`node_${seed}_${node.layerIdx}_${node.nIdx}`, () =>
+      gen.circle(node.cx, node.cy, radius * 2, { roughness: 1.3, seed: seed + node.layerIdx * 13 + node.nIdx })
+    );
+    const cTip = drawRoughDrawableProgressively(
+      ctx,
+      circleDrawable,
+      cProg,
+      isHighlighted ? accent.stroke : palette.textPrimary,
+      isHighlighted ? 2.6 : 2.0
+    );
+    if (cTip) activeTip = cTip;
+
+    if (slot > 0.58) {
+      const lblProg = (slot - 0.58) / 0.42;
+      const lRes = drawAlignedHandwrittenText(
+        ctx,
+        node.label,
+        node.cx - radius * 0.9,
+        node.cy - 9,
+        lblProg,
+        {
+          color: isHighlighted ? accent.text : palette.textPrimary,
+          fontSize: 13,
           maxWidth: radius * 1.8,
+          style: 'print',
+          penWidth: 1.8,
           align: 'center',
-        });
-      }
-    });
+        }
+      );
+      if (lRes.tip) activeTip = lRes.tip;
+    }
   });
+
+  if (edgesPhase > 0.005) {
+    edges.forEach((e, idx) => {
+      const slot = allocSequentialSlot(edgesPhase, idx, edges.length);
+      if (slot <= 0.005) return;
+      const lineDrawable = getCachedDrawable(`edge_${seed}_${e.idx}`, () =>
+        gen.line(e.a.cx + radius, e.a.cy, e.b.cx - radius, e.b.cy, { roughness: 1.0, seed: seed + e.idx })
+      );
+      const highlighted = activeSet.has(e.a.layerIdx);
+      const eTip = drawRoughDrawableProgressively(
+        ctx,
+        lineDrawable,
+        slot,
+        highlighted ? accent.stroke : palette.textSecondary,
+        highlighted ? 2.2 : 1.6
+      );
+      if (eTip) activeTip = eTip;
+    });
+  }
 
   return {
     box: { x, y, width: w, height: h },
-    tip: edgeTip || nodeTip,
+    tip: activeTip,
   };
 }
 
@@ -799,71 +736,128 @@ function drawTablePrimitive(
   const topOffset = el.text ? 34 : 8;
   let tip: InkTip | null = null;
 
-  if (el.text) {
-    drawCrispSlideText(ctx, el.text, x + 6, y + 4, Math.min(1, p * 2), {
-      color: accent.text,
-      font: '700 15px Inter, system-ui, sans-serif',
-      fontSize: 15,
-      maxWidth: w - 12,
-    });
-  }
-
   const gridY = y + topOffset;
   const rowH = Math.min(44, Math.max(30, Math.floor((h - topOffset - 8) / rows.length)));
   const colW = Math.floor(w / colCount);
   const totalH = rows.length * rowH;
   const seed = stableHash(`tbl_${rows.join('_')}_${x}_${y}`);
   const activeSet = new Set(el.activeIndices || []);
+  const weights = [el.text ? 0.14 : 0.01, 0.28, 0.58] as const;
 
-  // Horizontal & vertical hand-drawn grid lines
-  rows.forEach((_, rIdx) => {
-    const lineStart = 0.08 + (rIdx / Math.max(1, rows.length)) * 0.3;
-    const ly = gridY + rIdx * rowH;
-    if (rIdx === 0) {
+  const titleProg = allocWeightedSlot(p, 0, weights);
+  if (el.text && titleProg > 0.005) {
+    const tRes = drawHandwrittenText(ctx, el.text, x + 6, y + 4, titleProg, {
+      color: accent.stroke,
+      fontSize: 15,
+      maxWidth: w - 12,
+      style: 'print',
+      penWidth: 2.1,
+    });
+    if (tRes.tip) tip = tRes.tip;
+  }
+
+  const gridProg = allocWeightedSlot(p, 1, weights);
+  if (gridProg > 0.005) {
+    const hLineCount = Math.max(0, rows.length - 1);
+    const vLineCount = Math.max(0, colCount - 1);
+    const gridSteps = 1 + hLineCount + vLineCount;
+    const hdrProg = allocSequentialSlot(gridProg, 0, gridSteps);
+    if (hdrProg > 0.005) {
+      const hdrHatch = getCachedDrawable(`tbl_hdr_${seed}`, () =>
+        gen.rectangle(x + 2, gridY + 2, Math.max(8, colCount * colW - 4), Math.max(8, rowH - 4), {
+          fill: accent.stroke,
+          fillStyle: 'hachure',
+          fillWeight: 2.0,
+          hachureAngle: -36,
+          hachureGap: 10,
+          roughness: 0.7,
+          stroke: 'none',
+          strokeWidth: 0,
+          seed,
+        })
+      );
       ctx.save();
-      ctx.globalAlpha = Math.min(1, p * 2.5);
-      ctx.fillStyle = accent.fill;
-      ctx.fillRect(x, ly, colCount * colW, rowH);
+      ctx.globalAlpha *= 0.14;
+      const ht = drawRoughDrawableProgressively(ctx, hdrHatch, hdrProg, accent.stroke, 2.0);
       ctx.restore();
-    } else if (activeSet.has(rIdx) && p > 0.35) {
-      ctx.save();
-      ctx.fillStyle = palette.accents.amber.fill;
-      ctx.fillRect(x, ly, colCount * colW, rowH);
-      ctx.restore();
+      if (ht) tip = ht;
     }
-    if (p > lineStart && rIdx > 0) {
+
+    for (let rIdx = 1; rIdx < rows.length; rIdx++) {
+      const lp = allocSequentialSlot(gridProg, rIdx, gridSteps);
+      if (lp <= 0.005) continue;
+      const ly = gridY + rIdx * rowH;
       const hLine = getCachedDrawable(`tbl_h_${seed}_${rIdx}`, () =>
         gen.line(x, ly, x + colCount * colW, ly, { roughness: 0.9, seed: seed + rIdx })
       );
-      const t = drawRoughDrawableProgressively(ctx, hLine, clampRatio(p, lineStart, 0.25), palette.textSecondary, 1.4);
+      const t = drawRoughDrawableProgressively(ctx, hLine, lp, palette.textSecondary, 1.6);
       if (t) tip = t;
     }
-  });
 
-  for (let c = 1; c < colCount; c++) {
-    const cx = x + c * colW;
-    const vLine = getCachedDrawable(`tbl_v_${seed}_${c}`, () =>
-      gen.line(cx, gridY, cx, gridY + totalH, { roughness: 0.9, seed: seed + 40 + c })
-    );
-    const t = drawRoughDrawableProgressively(ctx, vLine, clampRatio(p, 0.14, 0.28), palette.textSecondary, 1.4);
-    if (t) tip = t;
+    for (let c = 1; c < colCount; c++) {
+      const lp = allocSequentialSlot(gridProg, 1 + hLineCount + (c - 1), gridSteps);
+      if (lp <= 0.005) continue;
+      const cx = x + c * colW;
+      const vLine = getCachedDrawable(`tbl_v_${seed}_${c}`, () =>
+        gen.line(cx, gridY, cx, gridY + totalH, { roughness: 0.9, seed: seed + 40 + c })
+      );
+      const t = drawRoughDrawableProgressively(ctx, vLine, lp, palette.textSecondary, 1.6);
+      if (t) tip = t;
+    }
   }
 
-  // Cell text in crisp typed sans/mono for scannability
-  rows.forEach((row, rIdx) => {
-    const cellStart = 0.2 + (rIdx / Math.max(1, rows.length)) * 0.45;
-    if (p < cellStart) return;
-    row.forEach((cell, cIdx) => {
-      if (!cell) return;
-      drawCrispSlideText(ctx, cell, x + cIdx * colW + 10, gridY + rIdx * rowH + Math.max(6, (rowH - 18) / 2), clampRatio(p, cellStart, 0.28), {
-        color: rIdx === 0 ? accent.text : palette.textPrimary,
-        font: rIdx === 0 ? '700 13.5px Inter, system-ui, sans-serif' : '500 13.5px "JetBrains Mono", Inter, monospace',
-        fontSize: 13.5,
-        lineHeight: 18,
-        maxWidth: Math.max(48, colW - 18),
+  const cellsProg = allocWeightedSlot(p, 2, weights);
+  if (cellsProg > 0.005) {
+    const flatCells: { cell: string; rIdx: number; cIdx: number }[] = [];
+    rows.forEach((row, rIdx) => {
+      row.forEach((cell, cIdx) => {
+        if (cell) flatCells.push({ cell, rIdx, cIdx });
       });
     });
-  });
+
+    const drawnActiveHatchRows = new Set<number>();
+    flatCells.forEach((item, flatIdx) => {
+      const cp = allocSequentialSlot(cellsProg, flatIdx, Math.max(1, flatCells.length));
+      if (cp <= 0.005) return;
+      const ly = gridY + item.rIdx * rowH;
+      if (item.rIdx > 0 && activeSet.has(item.rIdx) && !drawnActiveHatchRows.has(item.rIdx)) {
+        drawnActiveHatchRows.add(item.rIdx);
+        const rowHatch = getCachedDrawable(`tbl_act_${seed}_${item.rIdx}`, () =>
+          gen.rectangle(x + 2, ly + 2, Math.max(8, colCount * colW - 4), Math.max(8, rowH - 4), {
+            fill: palette.accents.amber.stroke,
+            fillStyle: 'hachure',
+            fillWeight: 2.0,
+            hachureAngle: -36,
+            hachureGap: 10,
+            roughness: 0.75,
+            stroke: 'none',
+            strokeWidth: 0,
+            seed: seed + 90 + item.rIdx,
+          })
+        );
+        ctx.save();
+        ctx.globalAlpha *= 0.16;
+        drawRoughDrawableProgressively(ctx, rowHatch, Math.min(1, cp * 2), palette.accents.amber.stroke, 2.0);
+        ctx.restore();
+      }
+      const res = drawAlignedHandwrittenText(
+        ctx,
+        item.cell,
+        x + item.cIdx * colW + 8,
+        ly + Math.max(5, (rowH - 18) / 2),
+        cp,
+        {
+          color: item.rIdx === 0 ? accent.stroke : palette.textPrimary,
+          fontSize: 13.5,
+          maxWidth: Math.max(48, colW - 14),
+          style: 'print',
+          penWidth: item.rIdx === 0 ? 2.15 : 1.9,
+          align: 'left',
+        }
+      );
+      if (res.tip) tip = res.tip;
+    });
+  }
 
   return { box: { x, y, width: colCount * colW, height: topOffset + totalH }, tip };
 }
@@ -883,14 +877,18 @@ function drawFlowPrimitive(
   const stages = (el.items && el.items.length > 0 ? el.items : el.layers && el.layers.length > 0 ? el.layers : ['Input', 'Transform', 'Output']).slice(0, 4);
   const topOffset = el.text ? 34 : 8;
   let tip: InkTip | null = null;
+  const weights = [el.text ? 0.14 : 0.01, 0.86] as const;
 
-  if (el.text) {
-    drawCrispSlideText(ctx, el.text, x + 6, y + 4, Math.min(1, p * 2), {
-      color: accent.text,
-      font: '700 15px Inter, system-ui, sans-serif',
+  const titleProg = allocWeightedSlot(p, 0, weights);
+  if (el.text && titleProg > 0.005) {
+    const tRes = drawHandwrittenText(ctx, el.text, x + 6, y + 4, titleProg, {
+      color: accent.stroke,
       fontSize: 15,
       maxWidth: w - 12,
+      style: 'print',
+      penWidth: 2.1,
     });
+    if (tRes.tip) tip = tRes.tip;
   }
 
   const n = stages.length;
@@ -900,61 +898,81 @@ function drawFlowPrimitive(
   const boxY = y + topOffset + Math.max(4, Math.floor((h - topOffset - boxH) / 2));
   const seed = stableHash(`flow_${stages.join('|')}_${x}_${y}`);
   const activeSet = new Set(el.activeIndices || []);
+  const stagesProg = allocWeightedSlot(p, 1, weights);
 
-  stages.forEach((label, idx) => {
-    const start = (idx / Math.max(1, n)) * 0.65;
-    if (p < start) return;
-    const local = clampRatio(p, start, 0.28);
-    const bx = x + idx * (boxW + gap);
-    const highlighted = activeSet.has(idx);
+  if (stagesProg > 0.005) {
+    stages.forEach((label, idx) => {
+      const stageP = allocSequentialSlot(stagesProg, idx, n);
+      if (stageP <= 0.005) return;
+      const bx = x + idx * (boxW + gap);
+      const highlighted = activeSet.has(idx);
+      const stageWeights = idx < n - 1 ? ([0.44, 0.36, 0.2] as const) : ([0.52, 0.48, 0.01] as const);
 
-    const rect = getCachedDrawable(`fl_b_${seed}_${idx}`, () =>
-      gen.rectangle(bx, boxY, boxW, boxH, { roughness: 1.15, seed: seed + idx })
-    );
-    if (highlighted) {
-      ctx.save();
-      ctx.fillStyle = accent.fill;
-      ctx.fillRect(bx + 2, boxY + 2, boxW - 4, boxH - 4);
-      ctx.restore();
-    }
-    const bTip = drawRoughDrawableProgressively(ctx, rect, local, highlighted ? accent.stroke : palette.textPrimary, highlighted ? 2.4 : 1.7);
-    if (bTip) tip = bTip;
-
-    if (local > 0.2) {
-      drawCrispSlideText(ctx, label, bx + 10, boxY + Math.max(10, boxH / 2 - 14), clampRatio(p, start + 0.06, 0.24), {
-        color: highlighted ? accent.text : palette.textPrimary,
-        font: '600 14px Inter, system-ui, sans-serif',
-        fontSize: 14,
-        lineHeight: 19,
-        maxWidth: boxW - 20,
-        align: 'center',
-      });
-    }
-
-    if (idx < n - 1 && p > start + 0.14) {
-      const ax1 = bx + boxW + 4;
-      const ax2 = bx + boxW + gap - 4;
-      const ay = boxY + boxH / 2;
-      const arr = getCachedDrawable(`fl_a_${seed}_${idx}`, () =>
-        gen.line(ax1, ay, ax2, ay, { roughness: 0.9, seed: seed + 20 + idx })
-      );
-      const aProg = clampRatio(p, start + 0.14, 0.18);
-      const aTip = drawRoughDrawableProgressively(ctx, arr, aProg, accent.stroke, 2.2);
-      if (aTip) tip = aTip;
-      if (aProg > 0.7) {
-        ctx.save();
-        ctx.strokeStyle = accent.stroke;
-        ctx.lineWidth = 2.0;
-        ctx.beginPath();
-        ctx.moveTo(ax2, ay);
-        ctx.lineTo(ax2 - 7, ay - 5);
-        ctx.moveTo(ax2, ay);
-        ctx.lineTo(ax2 - 7, ay + 5);
-        ctx.stroke();
-        ctx.restore();
+      const boxP = allocWeightedSlot(stageP, 0, stageWeights);
+      if (boxP > 0.005) {
+        const bTip = drawSketchFilledRect(
+          ctx,
+          `fl_b_${seed}_${idx}`,
+          bx,
+          boxY,
+          boxW,
+          boxH,
+          boxP,
+          highlighted ? accent.stroke : palette.textPrimary,
+          accent.stroke,
+          highlighted,
+          highlighted ? 2.4 : 1.8,
+          1.15,
+          seed + idx,
+          getCachedDrawable,
+          gen
+        );
+        if (bTip) tip = bTip;
       }
-    }
-  });
+
+      const txtP = allocWeightedSlot(stageP, 1, stageWeights);
+      if (txtP > 0.005) {
+        const labelMaxW = Math.max(48, boxW - 16);
+        const dims = measureHandwrittenText(label, 13, labelMaxW, 'print');
+        const labelY = boxY + Math.max(4, (boxH - dims.height) * 0.5);
+        const lRes = drawAlignedHandwrittenText(ctx, label, bx + 8, labelY, txtP, {
+          color: highlighted ? accent.stroke : palette.textPrimary,
+          fontSize: 13,
+          maxWidth: labelMaxW,
+          style: 'print',
+          penWidth: 1.9,
+          align: 'center',
+        });
+        if (lRes.tip) tip = lRes.tip;
+      }
+
+      if (idx < n - 1) {
+        const arrP = allocWeightedSlot(stageP, 2, stageWeights);
+        if (arrP > 0.005) {
+          const ax1 = bx + boxW + 4;
+          const ax2 = bx + boxW + gap - 4;
+          const ay = boxY + boxH / 2;
+          const arr = getCachedDrawable(`fl_a_${seed}_${idx}`, () =>
+            gen.line(ax1, ay, ax2, ay, { roughness: 0.9, seed: seed + 20 + idx })
+          );
+          const aTip = drawRoughDrawableProgressively(ctx, arr, Math.min(1, arrP / 0.78), accent.stroke, 2.2);
+          if (aTip) tip = aTip;
+          if (arrP > 0.78) {
+            ctx.save();
+            ctx.strokeStyle = accent.stroke;
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.moveTo(ax2, ay);
+            ctx.lineTo(ax2 - 7, ay - 5);
+            ctx.moveTo(ax2, ay);
+            ctx.lineTo(ax2 - 7, ay + 5);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+    });
+  }
 
   return { box: { x, y, width: w, height: h }, tip };
 }
@@ -970,107 +988,144 @@ function drawWorkedArray(
   accent: AccentStyle,
   palette: Palette
 ): { box: MeasuredBox; tip: InkTip | null } {
-  if (!palette.isPaper) {
-    drawRoundedRectPath(ctx, x, y, w, h, 12);
-    ctx.fillStyle = palette.footerBg;
-    ctx.fill();
-    ctx.strokeStyle = accent.stroke;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-  }
-
-  if (el.text) {
-    drawCrispSlideText(ctx, el.text, x + (palette.isPaper ? 8 : 16), y + 8, Math.min(1, p * 1.8), {
-      color: accent.text,
-      font: '700 15px Inter, system-ui, sans-serif',
-      fontSize: 15,
-      maxWidth: w - 24,
-    });
-  }
-
+  let activeTip: InkTip | null = null;
   const rawCells = el.items && el.items.length > 0 ? el.items : ['2', '7', '11', '15'];
   const cells = rawCells.length > 8 ? [...rawCells.slice(0, 4), '...', ...rawCells.slice(-3)] : rawCells;
   const activeSet = new Set(el.activeIndices || []);
   const cellCount = cells.length;
+  const hasArc = Boolean(el.activeIndices && el.activeIndices.length === 2);
+  const weights = [el.text ? 0.12 : 0.01, hasArc ? 0.74 : 0.88, hasArc ? 0.14 : 0.01] as const;
+
+  const titleProg = allocWeightedSlot(p, 0, weights);
+  if (el.text && titleProg > 0.005) {
+    const tRes = drawHandwrittenText(ctx, el.text, x + 8, y + 8, titleProg, {
+      color: accent.stroke,
+      fontSize: 15,
+      maxWidth: w - 24,
+      style: 'print',
+      penWidth: 2.1,
+    });
+    if (tRes.tip) activeTip = tRes.tip;
+  }
+
   const gap = 8;
   const innerW = w - 20;
   const cellW = Math.min(84, Math.max(30, (innerW - gap * (cellCount - 1)) / cellCount));
   const totalRowW = cellCount * cellW + (cellCount - 1) * gap;
   const startX = x + Math.max(10, (w - totalRowW) / 2);
-  const cellY = y + 48;
-  const cellH = Math.min(54, Math.max(40, h - 78));
+  const cellY = y + 52;
+  const cellH = Math.min(54, Math.max(40, h - 80));
   const gen = getSharedRoughGenerator();
-  let activeTip: InkTip | null = null;
 
-  cells.forEach((rawCell, idx) => {
-    const enterThreshold = (idx / Math.max(1, cellCount)) * 0.45;
-    if (p < enterThreshold) return;
-    const cellProg = Math.min(1, (p - enterThreshold) * 3.5);
-    const cx = startX + idx * (cellW + gap);
-    const isHighlighted = activeSet.has(idx) && p > 0.35;
+  const cellsProg = allocWeightedSlot(p, 1, weights);
+  if (cellsProg > 0.005) {
+    cells.forEach((rawCell, idx) => {
+      const slot = allocSequentialSlot(cellsProg, idx, cellCount);
+      if (slot <= 0.005) return;
+      const cx = startX + idx * (cellW + gap);
+      const isHighlighted = activeSet.has(idx);
 
-    const arrowSep = rawCell.indexOf('=>');
-    const eqIdx = arrowSep > 0 ? arrowSep : (rawCell.includes('=') ? rawCell.indexOf('=') : rawCell.indexOf(':'));
-    const sepLen = arrowSep > 0 ? 2 : 1;
-    const topHeader = eqIdx > 0 ? rawCell.slice(0, eqIdx).trim() : `[${idx}]`;
-    const val = eqIdx > 0 ? rawCell.slice(eqIdx + sepLen).trim() : rawCell;
+      const arrowSep = rawCell.indexOf('=>');
+      const eqIdx = arrowSep > 0 ? arrowSep : (rawCell.includes('=') ? rawCell.indexOf('=') : rawCell.indexOf(':'));
+      const sepLen = arrowSep > 0 ? 2 : 1;
+      const topHeader = eqIdx > 0 ? rawCell.slice(0, eqIdx).trim() : `[${idx}]`;
+      const val = eqIdx > 0 ? rawCell.slice(eqIdx + sepLen).trim() : rawCell;
+      const cellPhases = isHighlighted ? ([0.44, 0.22, 0.24, 0.1] as const) : ([0.48, 0.24, 0.28, 0.01] as const);
 
-    ctx.save();
-    ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillStyle = isHighlighted ? accent.text : palette.textSecondary;
-    ctx.textAlign = 'center';
-    ctx.fillText(topHeader, cx + cellW / 2, cellY - 6, cellW + 4);
+      const rectP = allocWeightedSlot(slot, 0, cellPhases);
+      if (rectP > 0.005) {
+        const bTip = drawSketchFilledRect(
+          ctx,
+          `arr_${Math.round(cx)}_${Math.round(cellY)}_${rawCell}`,
+          cx,
+          cellY,
+          cellW,
+          cellH,
+          rectP,
+          isHighlighted ? accent.stroke : palette.textPrimary,
+          accent.stroke,
+          isHighlighted,
+          isHighlighted ? 2.4 : 1.7,
+          1.1,
+          stableHash(`${cx}_${rawCell}`),
+          getCachedDrawable,
+          gen
+        );
+        if (bTip) activeTip = bTip;
+      }
 
-    if (palette.isPaper) {
-      const cellDrawable = getCachedDrawable(`arr_${Math.round(cx)}_${Math.round(cellY)}_${rawCell}`, () =>
-        gen.rectangle(cx, cellY, cellW, cellH, {
-          roughness: 1.1,
-          seed: stableHash(`${cx}_${rawCell}`),
-        })
-      );
+      const hdrP = allocWeightedSlot(slot, 1, cellPhases);
+      if (hdrP > 0.005) {
+        const hRes = drawAlignedHandwrittenText(
+          ctx,
+          topHeader,
+          cx,
+          cellY - 20,
+          hdrP,
+          {
+            color: isHighlighted ? accent.stroke : palette.textSecondary,
+            fontSize: 12,
+            maxWidth: cellW,
+            style: 'print',
+            penWidth: 1.75,
+            align: 'center',
+          }
+        );
+        if (hRes.tip) activeTip = hRes.tip;
+      }
+
+      const valP = allocWeightedSlot(slot, 2, cellPhases);
+      if (valP > 0.005) {
+        const vRes = drawAlignedHandwrittenText(
+          ctx,
+          String(val),
+          cx + 4,
+          cellY + Math.max(6, (cellH - 22) * 0.5),
+          valP,
+          {
+            color: isHighlighted ? accent.stroke : palette.textPrimary,
+            fontSize: isHighlighted ? 17 : 15.5,
+            maxWidth: Math.max(24, cellW - 8),
+            style: 'print',
+            penWidth: isHighlighted ? 2.35 : 2.1,
+            align: 'center',
+          }
+        );
+        if (vRes.tip) activeTip = vRes.tip;
+      }
+
       if (isHighlighted) {
-        ctx.fillStyle = accent.fill;
-        ctx.fillRect(cx + 2, cellY + 2, cellW - 4, cellH - 4);
+        const ptrP = allocWeightedSlot(slot, 3, cellPhases);
+        if (ptrP > 0.005) {
+          const midX = cx + cellW / 2;
+          const caretY = cellY + cellH + 5;
+          const caret = getCachedDrawable(`arr_ptr_${Math.round(midX)}_${Math.round(caretY)}`, () =>
+            gen.linearPath([[midX - 5, caretY + 8], [midX, caretY], [midX + 5, caretY + 8]], {
+              roughness: 0.7,
+              seed: stableHash(`ptr_${cx}`),
+            })
+          );
+          const pTip = drawRoughDrawableProgressively(ctx, caret, ptrP, accent.stroke, 2.3);
+          if (pTip) activeTip = pTip;
+        }
       }
-      const bTip = drawRoughDrawableProgressively(ctx, cellDrawable, cellProg, isHighlighted ? accent.stroke : palette.textPrimary, isHighlighted ? 2.4 : 1.6);
-      if (bTip) activeTip = bTip;
-    } else {
-      ctx.globalAlpha = cellProg;
-      drawRoundedRectPath(ctx, cx, cellY, cellW, cellH, 8);
-      ctx.fillStyle = isHighlighted ? accent.fill : palette.codeBg;
-      ctx.fill();
-      ctx.strokeStyle = isHighlighted ? accent.stroke : palette.sectionBorder;
-      ctx.lineWidth = isHighlighted ? 2.4 : 1.2;
-      ctx.stroke();
-      if (cellProg < 0.99) {
-        activeTip = { x: cx + cellW * cellProg, y: cellY + cellH, angle: 0 };
-      }
-    }
+    });
+  }
 
-    ctx.font = isHighlighted ? '700 17px "JetBrains Mono", monospace' : '600 15px "JetBrains Mono", monospace';
-    ctx.fillStyle = isHighlighted ? accent.text : palette.textPrimary;
-    ctx.fillText(String(val), cx + cellW / 2, cellY + cellH / 2 + 6, cellW - 8);
-    if (isHighlighted) {
-      ctx.font = '700 11px Inter, system-ui, sans-serif';
-      ctx.fillStyle = accent.stroke;
-      ctx.fillText('▲', cx + cellW / 2, cellY + cellH + 15);
-    }
-    ctx.restore();
-  });
-
-  if (el.activeIndices && el.activeIndices.length === 2 && p > 0.55) {
+  const arcProg = allocWeightedSlot(p, 2, weights);
+  if (hasArc && arcProg > 0.005 && el.activeIndices) {
     const [aIdx, bIdx] = [...el.activeIndices].sort((m, n) => m - n);
     if (aIdx >= 0 && bIdx < cellCount && aIdx < bIdx) {
       const ax = startX + aIdx * (cellW + gap) + cellW / 2;
       const bx = startX + bIdx * (cellW + gap) + cellW / 2;
-      const arcTop = cellY - 28;
+      const arcTop = cellY - 34;
       const arcDrawable = getCachedDrawable(`arr_arc_${Math.round(ax)}_${Math.round(bx)}_${Math.round(cellY)}`, () =>
-        gen.curve([[ax, cellY - 14], [(ax + bx) / 2, arcTop], [bx, cellY - 14]], {
+        gen.curve([[ax, cellY - 18], [(ax + bx) / 2, arcTop], [bx, cellY - 18]], {
           roughness: 0.9,
           seed: stableHash(`arc_${aIdx}_${bIdx}_${x}`),
         })
       );
-      const arcTip = drawRoughDrawableProgressively(ctx, arcDrawable, clampRatio(p, 0.55, 0.35), accent.stroke, 2.0);
+      const arcTip = drawRoughDrawableProgressively(ctx, arcDrawable, arcProg, accent.stroke, 2.2);
       if (arcTip) activeTip = arcTip;
     }
   }
@@ -1089,55 +1144,69 @@ function drawCodeSpotlight(
   accent: AccentStyle,
   palette: Palette
 ): { box: MeasuredBox; tip: InkTip | null } {
-  drawRoundedRectPath(ctx, x, y, w, h, 10);
-  ctx.fillStyle = palette.codeBg;
-  ctx.fill();
-  ctx.strokeStyle = accent.stroke;
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
+  const gen = getSharedRoughGenerator();
+  const seed = stableHash(`code_${x}_${y}_${w}_${h}`);
+  const phases = [0.12, 0.88] as const;
+  const frameProg = allocWeightedSlot(p, 0, phases);
+  const codeProg = allocWeightedSlot(p, 1, phases);
+  let activeTip: InkTip | null = null;
 
-  const dotColors = ['#EF4444', '#FBBF24', '#22C55E'];
-  dotColors.forEach((dc, idx) => {
-    ctx.fillStyle = dc;
-    ctx.beginPath();
-    ctx.arc(x + 16 + idx * 14, y + 15, 4, 0, Math.PI * 2);
+  ctx.save();
+  if (frameProg > 0.35) {
+    ctx.globalAlpha = easeOutCubic(Math.min(1, (frameProg - 0.35) / 0.65));
+    drawRoundedRectPath(ctx, x, y, w, h, 10);
+    ctx.fillStyle = palette.codeBg;
     ctx.fill();
-  });
+    const dotColors = ['#EF4444', '#FBBF24', '#22C55E'];
+    dotColors.forEach((dc, idx) => {
+      ctx.fillStyle = dc;
+      ctx.beginPath();
+      ctx.arc(x + 16 + idx * 14, y + 15, 4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+  ctx.restore();
+
+  const frameDrawable = getCachedDrawable(`code_frm_${seed}`, () =>
+    gen.rectangle(x, y, w, h, { roughness: 0.85, seed })
+  );
+  const frmTip = drawRoughDrawableProgressively(ctx, frameDrawable, Math.min(1, frameProg * 1.4), accent.stroke, 2.0);
+  if (frmTip) activeTip = frmTip;
 
   const allLines = (el.text || '').split('\n');
   const activeLines = new Set(el.activeIndices || []);
-  const hasSpotlight = activeLines.size > 0 && p > 0.3;
+  const hasSpotlight = activeLines.size > 0 && codeProg > 0.15;
   const lineH = 22;
-  let activeTip: InkTip | null = null;
 
-  allLines.forEach((rawLine, idx) => {
-    const lineStart = 0.05 + idx * 0.12;
-    if (p < lineStart) return;
-    const ly = y + 40 + idx * lineH;
-    if (ly > y + h - 10) return;
+  if (codeProg > 0.005) {
+    allLines.forEach((rawLine, idx) => {
+      const lineProg = allocSequentialSlot(codeProg, idx, Math.max(1, allLines.length));
+      if (lineProg <= 0.005) return;
+      const ly = y + 40 + idx * lineH;
+      if (ly > y + h - 10) return;
 
-    const isSpotlight = !hasSpotlight || activeLines.has(idx);
-    if (hasSpotlight && activeLines.has(idx)) {
-      drawRoundedRectPath(ctx, x + 8, ly - 15, w - 16, lineH, 5);
-      ctx.fillStyle = 'rgba(59, 130, 246, 0.24)';
-      ctx.fill();
-      ctx.fillStyle = '#60A5FA';
-      ctx.fillRect(x + 8, ly - 15, 3, lineH);
-    }
+      const isSpotlight = !hasSpotlight || activeLines.has(idx);
+      if (hasSpotlight && activeLines.has(idx)) {
+        drawRoundedRectPath(ctx, x + 8, ly - 15, w - 16, lineH, 5);
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.24)';
+        ctx.fill();
+        ctx.fillStyle = '#60A5FA';
+        ctx.fillRect(x + 8, ly - 15, 3, lineH);
+      }
 
-    ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillStyle = '#94A3B8';
-    ctx.fillText(`${idx + 1}`, x + 18, ly);
+      ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillText(`${idx + 1}`, x + 18, ly);
 
-    const lineProg = Math.min(1, (p - lineStart) * 3);
-    const typedLine = sliceTypedText(rawLine, lineProg);
-    ctx.font = '500 13px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillStyle = isSpotlight ? palette.codeText : palette.codeDim;
-    ctx.fillText(typedLine, x + 42, ly, w - 58);
-    if (lineProg < 0.99) {
-      activeTip = { x: Math.min(x + w - 18, x + 42 + typedLine.length * 7.8), y: ly - 4, angle: 0 };
-    }
-  });
+      const typedLine = sliceTypedText(rawLine, lineProg);
+      ctx.font = '500 13px "JetBrains Mono", ui-monospace, monospace';
+      ctx.fillStyle = isSpotlight ? palette.codeText : palette.codeDim;
+      ctx.fillText(typedLine, x + 42, ly, w - 58);
+      if (lineProg < 0.99) {
+        activeTip = { x: Math.min(x + w - 18, x + 42 + typedLine.length * 7.8), y: ly - 4, angle: 0 };
+      }
+    });
+  }
   return { box: { x, y, width: w, height: h }, tip: activeTip };
 }
 
@@ -1234,25 +1303,22 @@ function drawPointerMove(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.globalAlpha = 1;
-  ctx.font = '700 12px "JetBrains Mono", monospace';
-  const badgeW = Math.max(28, ctx.measureText(label).width + 14);
-  drawRoundedRectPath(ctx, cx - badgeW / 2, cy - 12, badgeW, 24, 6);
-  ctx.fillStyle = accent.fill;
-  ctx.fill();
-  ctx.strokeStyle = accent.stroke;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = palette.isPaper ? accent.text : '#F8FAFC';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, cx, cy);
+  const angle = Math.atan2(y2 - y, x2 - x);
+  const labelBox = measureHandwrittenText(label, 13, 84, 'print');
+  const badgeW = Math.max(28, labelBox.width + 14);
+  const badgeRes = drawAlignedHandwrittenText(ctx, label, cx - badgeW / 2, cy - 9, Math.min(1, p * 2.5), {
+    color: palette.isPaper ? accent.stroke : '#F8FAFC',
+    fontSize: 13,
+    maxWidth: badgeW,
+    style: 'print',
+    penWidth: 1.9,
+    align: 'center',
+  });
   ctx.restore();
 
-  const angle = Math.atan2(y2 - y, x2 - x);
   return {
     box: { x: cx - badgeW / 2, y: cy - 12, width: badgeW, height: 24 },
-    tip: p >= 0.99 ? null : { x: cx, y: cy, angle },
+    tip: badgeRes.tip || (p >= 0.99 ? null : { x: cx, y: cy, angle }),
   };
 }
 
@@ -1345,18 +1411,22 @@ function drawStepElement(
     resultBox = res.box;
     activeTip = res.tip;
   } else if (type === 'pdf_excerpt') {
-    ctx.globalAlpha = easeOutCubic(p * 2);
-    ctx.fillStyle = accent.stroke;
-    ctx.fillRect(x, y + 6, 4, h - 12);
+    const gen = getSharedRoughGenerator();
+    const bar = getCachedDrawable(`ex_${x}_${y}_${h}`, () =>
+      gen.line(x + 2, y + 6, x + 2, y + h - 10, { roughness: 0.85, seed: stableHash(`${x}_${y}`) })
+    );
+    const barTip = drawRoughDrawableProgressively(ctx, bar, Math.min(1, p / 0.14), accent.stroke, 3.2);
     const quoteText = (el.items && el.items.length > 0 ? el.items.join(' ') : el.text) || '';
-    const typed = drawCrispSlideText(ctx, `"${quoteText}"`, x + 16, y + 10, p, {
+    const quoteProg = Math.max(0, Math.min(1, (p - 0.14) / 0.86));
+    const qRes = drawHandwrittenText(ctx, `"${quoteText}"`, x + 16, y + 10, quoteProg, {
       color: palette.textPrimary,
-      font: 'italic 500 16px "Source Serif 4", Georgia, "Times New Roman", serif',
-      fontSize: 16,
-      lineHeight: 24,
+      fontSize: 16.5,
       maxWidth: w - 24,
+      style: 'print',
+      penWidth: 2.1,
     });
-    resultBox = { x, y, width: Math.max(w, typed.width + 20), height: Math.max(56, typed.height + 20) };
+    activeTip = qRes.tip || barTip;
+    resultBox = { x, y, width: Math.max(w, qRes.width + 20), height: Math.max(56, qRes.height + 20) };
   } else if (type === 'arrow') {
     const x2 = el.x2 ?? x + 120;
     const y2 = bandTop + (el.y2 ?? el.y ?? 120);
@@ -1364,8 +1434,10 @@ function drawStepElement(
     const arrowDrawable = getCachedDrawable(`arrow_${x}_${y}_${x2}_${y2}`, () =>
       gen.line(x, y, x2, y2, { roughness: 1.0, seed: stableHash(`${x}_${y}_${x2}`) })
     );
-    activeTip = drawRoughDrawableProgressively(ctx, arrowDrawable, easeOutCubic(p), accent.stroke, 2.5);
-    if (p > 0.78) {
+    const hasLabel = Boolean(el.text);
+    const lineProg = hasLabel ? Math.min(1, p / 0.62) : easeOutCubic(p);
+    activeTip = drawRoughDrawableProgressively(ctx, arrowDrawable, easeOutCubic(lineProg), accent.stroke, 2.5);
+    if (lineProg > 0.78) {
       const angle = Math.atan2(y2 - y, x2 - x);
       const headLen = 10;
       ctx.strokeStyle = accent.stroke;
@@ -1377,56 +1449,102 @@ function drawStepElement(
       ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
       ctx.stroke();
     }
-    if (el.text && p > 0.45) {
-      drawHandwrittenText(ctx, el.text, (x + x2) / 2 - 42, (y + y2) / 2 - 26, (p - 0.45) / 0.55, {
+    if (el.text && p > 0.62) {
+      const lRes = drawHandwrittenText(ctx, el.text, (x + x2) / 2 - 42, (y + y2) / 2 - 26, (p - 0.62) / 0.38, {
         color: accent.stroke,
         fontSize: 16,
         maxWidth: 180,
         style: chooseAnnotationInkStyle(el.text),
       });
+      if (lRes.tip) activeTip = lRes.tip;
     }
   } else if (type === 'box') {
     const gen = getSharedRoughGenerator();
-    const boxDrawable = getCachedDrawable(`box_${x}_${y}_${w}_${h}`, () =>
-      gen.rectangle(x, y, w, h, { roughness: 1.0, seed: stableHash(`${x}_${y}_${el.text || ''}`) })
+    const items = el.items || [];
+    const phases = [0.32, el.text ? 0.24 : 0.01, items.length > 0 ? 0.44 : 0.01] as const;
+    const frameP = allocWeightedSlot(p, 0, phases);
+    activeTip = drawSketchFilledRect(
+      ctx,
+      `box_${x}_${y}_${w}_${h}`,
+      x,
+      y,
+      w,
+      h,
+      frameP,
+      accent.stroke,
+      accent.stroke,
+      false,
+      2.1,
+      1.0,
+      stableHash(`${x}_${y}_${el.text || ''}`),
+      getCachedDrawable,
+      gen
     );
-    activeTip = drawRoughDrawableProgressively(ctx, boxDrawable, Math.min(1, p * 1.4), accent.stroke, 2.0);
-    if (p > 0.15 && el.text) {
-      drawCrispSlideText(ctx, el.text, x + 14, y + 12, Math.min(1, (p - 0.15) * 2), {
-        color: accent.text,
-        font: '700 16px Inter, system-ui, sans-serif',
-        fontSize: 16,
+    const titleP = allocWeightedSlot(p, 1, phases);
+    if (titleP > 0.005 && el.text) {
+      const hRes = drawHandwrittenText(ctx, el.text, x + 14, y + 10, titleP, {
+        color: accent.stroke,
+        fontSize: 16.5,
         maxWidth: w - 28,
+        style: 'print',
+        penWidth: 2.3,
+      });
+      if (hRes.tip) activeTip = hRes.tip;
+    }
+    const listP = allocWeightedSlot(p, 2, phases);
+    if (listP > 0.005 && items.length > 0) {
+      items.forEach((item, idx) => {
+        const ip = allocSequentialSlot(listP, idx, items.length);
+        if (ip <= 0.005) return;
+        const iRes = drawHandwrittenText(ctx, `- ${item}`, x + 16, y + 40 + idx * 28, ip, {
+          color: palette.textPrimary,
+          fontSize: 15,
+          maxWidth: w - 32,
+          style: 'print',
+          penWidth: 2.0,
+        });
+        if (iRes.tip) activeTip = iRes.tip;
       });
     }
-    (el.items || []).forEach((item, idx) => {
-      const thr = 0.25 + idx * 0.18;
-      if (p > thr) {
-        drawCrispSlideText(ctx, `- ${item}`, x + 16, y + 42 + idx * 28, (p - thr) * 2.5, {
-          color: palette.textPrimary,
-          font: '500 14.5px Inter, system-ui, sans-serif',
-          fontSize: 14.5,
-          lineHeight: 20,
-          maxWidth: w - 32,
-        });
-      }
-    });
   } else if (type === 'callout' || type === 'highlight') {
     const text = el.text || '';
     const inkStyle = chooseAnnotationInkStyle(text);
     const dims = measureHandwrittenText(text, 19, Math.max(120, w - 24), inkStyle);
     const cardW = Math.max(w, dims.width + 26);
     const cardH = Math.max(38, dims.height + 18);
-    ctx.save();
-    ctx.globalAlpha = easeOutCubic(Math.min(1, p * 2.2));
-    drawRoundedRectPath(ctx, x, y, cardW, cardH, 8);
-    ctx.fillStyle = accent.fill;
-    ctx.fill();
-    ctx.fillStyle = accent.stroke;
-    ctx.fillRect(x, y + 4, 3.5, cardH - 8);
-    ctx.restore();
+    const gen = getSharedRoughGenerator();
+    const weights = [0.14, 0.16, 0.7] as const;
 
-    const hw = drawHandwrittenText(ctx, text, x + 12, y + 9, p, {
+    const barP = allocWeightedSlot(p, 0, weights);
+    const barDrawable = getCachedDrawable(`call_bar_${x}_${y}_${cardH}`, () =>
+      gen.line(x + 2, y + 4, x + 2, y + cardH - 6, { roughness: 0.9, seed: stableHash(text) })
+    );
+    const barTip = drawRoughDrawableProgressively(ctx, barDrawable, barP, accent.stroke, 3.2);
+
+    const hatchP = allocWeightedSlot(p, 1, weights);
+    let hatchTip: InkTip | null = null;
+    if (hatchP > 0.005) {
+      const hatch = getCachedDrawable(`call_ht_${x}_${y}_${cardW}_${cardH}`, () =>
+        gen.rectangle(x + 6, y + 3, Math.max(16, cardW - 10), Math.max(14, cardH - 6), {
+          fill: accent.stroke,
+          fillStyle: 'hachure',
+          fillWeight: 2.2,
+          hachureAngle: -35,
+          hachureGap: 11,
+          roughness: 0.8,
+          stroke: 'none',
+          strokeWidth: 0,
+          seed: stableHash(`ht_${text}`),
+        })
+      );
+      ctx.save();
+      ctx.globalAlpha *= 0.13;
+      hatchTip = drawRoughDrawableProgressively(ctx, hatch, hatchP, accent.stroke, 2.2);
+      ctx.restore();
+    }
+
+    const txtP = allocWeightedSlot(p, 2, weights);
+    const hw = drawHandwrittenText(ctx, text, x + 12, y + 9, txtP, {
       color: accent.stroke,
       fontSize: 19,
       maxWidth: Math.max(120, w - 24),
@@ -1439,16 +1557,17 @@ function drawStepElement(
       height: Math.max(cardH, hw.height + 18),
       resolveTokenBox: createInkTokenResolver(text, x + 12, y + 9, 19, Math.max(120, w - 24)),
     };
-    activeTip = hw.tip;
+    activeTip = hw.tip || hatchTip || barTip;
   } else {
-    const typed = drawCrispSlideText(ctx, `• ${el.text || ''}`, x, y, p, {
+    const bw = drawHandwrittenText(ctx, `- ${el.text || ''}`, x, y, p, {
       color: palette.textPrimary,
-      font: '500 17px Inter, system-ui, sans-serif',
-      fontSize: 17,
-      lineHeight: 24,
+      fontSize: 17.5,
       maxWidth: Math.max(320, BOARD_CONTENT_WIDTH - x - 64),
+      style: 'print',
+      penWidth: 2.35,
     });
-    resultBox = { x, y, width: typed.width, height: typed.height };
+    resultBox = { x, y, width: bw.width, height: bw.height };
+    activeTip = bw.tip;
   }
 
   ctx.restore();
@@ -1471,11 +1590,13 @@ export function resolveWordLockedInkProgress(
   triggerRatio: number,
   animSpan: number,
   tokens: string[],
-  wordTimings?: VoiceWordTimingDto[]
+  wordTimings?: VoiceWordTimingDto[],
+  strictWindow = false
 ): number {
   const linearProg = Math.max(0, Math.min(1, (stepProg - triggerRatio) / Math.max(0.01, animSpan)));
   if (stepProg <= triggerRatio) return 0;
   if (stepProg >= 0.995) return 1;
+  if (strictWindow && stepProg >= triggerRatio + animSpan) return 1;
 
   const layout = buildHandwrittenLayout(text, fontSize, maxWidth, style);
   if (layout.words.length === 0 || layout.totalTime <= 0 || tokens.length === 0) {
@@ -1536,9 +1657,12 @@ export function resolveWordLockedInkProgress(
   }
 
   const last = anchors[anchors.length - 1];
-  const completionSpoken = Math.min(0.985, Math.max(triggerRatio + animSpan, last.spoken + 0.05));
+  const rawCompletion = Math.min(0.985, Math.max(triggerRatio + animSpan, last.spoken + 0.05));
+  if (strictWindow && rawCompletion > triggerRatio + animSpan + 0.01) {
+    return linearProg;
+  }
   if (last.ink < 0.999) {
-    anchors.push({ spoken: Math.max(last.spoken + 0.01, completionSpoken), ink: 1 });
+    anchors.push({ spoken: Math.max(last.spoken + 0.01, rawCompletion), ink: 1 });
   }
 
   for (let i = 1; i < anchors.length; i++) {
@@ -1780,7 +1904,6 @@ function renderSingleStepSlide(
   }
 
   const elements = step.elements || [];
-  const count = Math.max(1, elements.length);
   const measuredMap = new Map<string, MeasuredBox>();
   elements.forEach((el) => {
     const t = (el.type || '').toLowerCase();
@@ -1801,6 +1924,7 @@ function renderSingleStepSlide(
       });
     }
   });
+  const schedule = computeStepElementSchedule(elements, tokens, wordTimings, resolveTriggerRatio);
   let activeDrawingTip: InkTip | null = null;
   let latestRevealedTip: InkTip | null = null;
   let lastFinishedTip: InkTip | null = null;
@@ -1811,23 +1935,18 @@ function renderSingleStepSlide(
   const renderPass = (isOverlayPass: boolean) => {
     elements.forEach((el, elIdx) => {
       if (Boolean(el.targetId) !== isOverlayPass) return;
-      let triggerRatio = resolveTriggerRatio(el.triggerWord, elIdx, count, tokens, wordTimings);
+      const win = schedule[elIdx] || { triggerRatio: 0, animSpan: 0.2 };
+      let triggerRatio = win.triggerRatio;
+      const animSpan = win.animSpan;
       const elType = (el.type || '').toLowerCase();
-      // Keep multi-element beats continuously animating across narration rather than finishing all ink upfront
-      const animSpan = isOverlayPass
-        ? 0.16
-        : elType === 'heading'
-          ? 0.12
-          : Math.max(0.15, Math.min(0.28, 0.85 / Math.max(2, count)));
       let localProg: number;
       if (!isActive || stepProg >= 0.995) {
         localProg = 1;
       } else {
-        // Dependent overlays (circle, underline, strike_out) must wait until their target element finishes drawing
         if (isOverlayPass && el.targetId) {
           const dep = targetFinishMap.get(el.targetId);
           if (dep && dep.prog < 0.92) {
-            triggerRatio = Math.max(triggerRatio, Math.min(0.9, Math.max(stepProg + 0.01, dep.readyAt)));
+            triggerRatio = Math.max(triggerRatio, Math.min(0.92, Math.max(stepProg + 0.01, dep.readyAt)));
           } else if (dep) {
             triggerRatio = Math.max(triggerRatio, dep.readyAt);
           }
@@ -1845,7 +1964,8 @@ function renderSingleStepSlide(
             triggerRatio,
             animSpan,
             tokens,
-            wordTimings
+            wordTimings,
+            true
           );
         } else {
           localProg = Math.max(0, Math.min(1, (stepProg - triggerRatio) / animSpan));
@@ -1887,13 +2007,13 @@ function renderSingleStepSlide(
   // Pass B: dependent targetId overlays snap onto exact registered base bounds
   renderPass(true);
 
-  // Handwritten margin takeaway note (free of UI footer card chrome)
-  if (step.takeaway && stepProg > 0.48) {
+  // Handwritten margin takeaway note (starts only after primary strokes finish so only 1 writer works at a time)
+  if (step.takeaway && stepProg > 0.92) {
     const barY = bandTop + slideHeight - 40;
-    const marginProg = !isActive || stepProg >= 0.995 ? 1 : Math.min(1, (stepProg - 0.48) / 0.42);
+    const marginProg = !isActive || stepProg >= 0.995 ? 1 : Math.min(1, (stepProg - 0.92) / 0.07);
     ctx.save();
     ctx.globalAlpha = palette.isPaper ? 0.88 : 0.92;
-    drawHandwrittenText(ctx, `Key: ${step.takeaway}`, 52, barY, marginProg, {
+    const tkRes = drawHandwrittenText(ctx, `Key: ${step.takeaway}`, 52, barY, marginProg, {
       color: palette.accents.blue.stroke,
       fontSize: 15,
       maxWidth: BOARD_CONTENT_WIDTH - 130,
@@ -1901,6 +2021,9 @@ function renderSingleStepSlide(
       penWidth: 2.0,
     });
     ctx.restore();
+    if (isActive && stepProg < 0.995 && marginProg < 1 && tkRes.tip) {
+      activeDrawingTip = tkRes.tip;
+    }
   }
 
   let activeFocusTip: InkTip | null = activeDrawingTip;

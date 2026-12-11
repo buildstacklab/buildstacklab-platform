@@ -102,7 +102,7 @@ const FONT_MAP: Record<HandwritingFontStyle, Record<string, EmsGlyphData>> = {
 const FALLBACK_HERSHEY = futural as HersheyFontJson;
 
 const LAYOUT_CACHE = new Map<string, HandwrittenLayout>();
-const MAX_LAYOUT_CACHE = 320;
+const MAX_LAYOUT_CACHE = 960;
 const ROUGH_GEN = rough.generator({ options: { roughness: 1.25, bowing: 1.15, disableMultiStroke: false } });
 
 function clamp(v: number, min: number, max: number): number {
@@ -401,7 +401,7 @@ export function buildHandwrittenLayout(
   fontSize = 20,
   maxWidth = 680,
   style: HandwritingFontStyle = 'print',
-  penWidth = Math.max(1.85, fontSize * 0.112)
+  penWidth = Math.max(2.55, fontSize * 0.145)
 ): HandwrittenLayout {
   const clean = normalizeInkText(rawText || '').trim();
   const key = `${style}|${fontSize}|${Math.round(maxWidth)}|${penWidth.toFixed(1)}|${clean}`;
@@ -744,6 +744,46 @@ export function drawHandwrittenText(
     height: layout.height,
     tip: clamped >= 0.99 ? null : activeTip,
   };
+}
+
+/**
+ * Renders handwritten ink aligned horizontally inside `maxWidth` (left, center, or right)
+ * using the cached glyph layout dimensions.
+ */
+export function drawAlignedHandwrittenText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  progress: number,
+  opts: {
+    color: string;
+    fontSize?: number;
+    maxWidth?: number;
+    style?: HandwritingFontStyle;
+    penWidth?: number;
+    align?: 'left' | 'center' | 'right';
+    normalizedTimeOverride?: number;
+  }
+): DrawHandwritingResult {
+  const fontSize = opts.fontSize ?? 20;
+  const maxWidth = opts.maxWidth ?? 680;
+  const style = opts.style ?? 'print';
+  const penWidth = opts.penWidth ?? Math.max(2.55, fontSize * 0.145);
+  const layout = buildHandwrittenLayout(text, fontSize, maxWidth, style, penWidth);
+  const offsetX =
+    opts.align === 'center'
+      ? Math.max(0, (maxWidth - layout.width) * 0.5)
+      : opts.align === 'right'
+        ? Math.max(0, maxWidth - layout.width)
+        : 0;
+  return drawHandwrittenText(ctx, text, x + offsetX, y, progress, {
+    ...opts,
+    fontSize,
+    maxWidth,
+    style,
+    penWidth,
+  });
 }
 
 interface FlattenedRoughOp {
