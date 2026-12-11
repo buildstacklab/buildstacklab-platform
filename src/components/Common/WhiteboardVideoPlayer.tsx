@@ -60,6 +60,9 @@ interface WhiteboardVideoPlayerProps {
   onError?: (msg: string | null) => void;
 }
 
+const NIGHT_PEN_COLORS = ['#F8FAFC', '#60A5FA', '#4ADE80', '#FBBF24', '#F87171'];
+const LIGHT_PEN_COLORS = ['#0F172A', '#2563EB', '#16A34A', '#D97706', '#DC2626'];
+
 function formatDurationClock(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(totalSec / 60);
