@@ -29,6 +29,10 @@ import {
   FileText,
   Bookmark,
   BookmarkCheck,
+  MessageSquare,
+  Send,
+  CornerUpLeft,
+  X,
 } from 'lucide-react';
 import api, {
   type SavedWhiteboardSourceType,
@@ -40,6 +44,8 @@ import { captureLessonThumbnail, renderLessonSceneSnapshots } from '../../utils/
 import { notifySavedWhiteboardsUpdated } from '../../hooks/useSavedWhiteboards';
 import { WhiteboardPdfPreviewModal } from './WhiteboardPdfPreviewModal';
 import { useTeachingVoicePlayback } from '../../hooks/useTeachingVoicePlayback';
+import { useWhiteboardLiveQa } from '../../hooks/useWhiteboardLiveQa';
+import { finalizeQaStepForSave } from '../../utils/whiteboardStreamingQa';
 import {
   BoardCamera,
   BoardCursorStyle,
@@ -171,6 +177,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [savedLessonRef, setSavedLessonRef] = useState<{ lesson: TeachingBoardLessonDto; id: string } | null>(null);
   const [isFullview, setIsFullview] = useState(false);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
+  const [askBarOpen, setAskBarOpen] = useState(false);
+  const [askInput, setAskInput] = useState('');
 
   const playerRootRef = useRef<HTMLDivElement | null>(null);
   const wasNativeFullscreenRef = useRef(false);
@@ -191,7 +199,31 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     foleyRef.current = new MarkerAudioFoley();
   }
 
-  const rawSteps: TeachingBoardStepDto[] = useMemo(() => lesson?.steps ?? [], [lesson]);
+  const baseSteps: TeachingBoardStepDto[] = useMemo(() => lesson?.steps ?? [], [lesson]);
+
+  const {
+    qaSteps,
+    isQaStreaming,
+    qaStreamComplete,
+    qaError,
+    qaBookmark,
+    askQuestion,
+    cancelStream,
+    clearBookmark,
+    getSegmentsForStep,
+    getWordTimingsForStep,
+  } = useWhiteboardLiveQa(lesson);
+
+  const rawSteps: TeachingBoardStepDto[] = useMemo(
+    () => (qaSteps.length > 0 ? [...baseSteps, ...qaSteps] : baseSteps),
+    [baseSteps, qaSteps]
+  );
+
+  const effectiveLesson: TeachingBoardLessonDto | null = useMemo(() => {
+    if (!lesson) return null;
+    if (qaSteps.length === 0) return lesson;
+    return { ...lesson, steps: rawSteps };
+  }, [lesson, qaSteps.length, rawSteps]);
 
   const animateCameraTo = useCallback((targetRect: BoardRect, durationMs = 460) => {
     const wrap = containerRef.current;
@@ -279,6 +311,15 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     []
   );
 
+  const activeLiveSegments = useMemo(
+    () => getSegmentsForStep(activeStepIdx),
+    [getSegmentsForStep, activeStepIdx]
+  );
+  const activeLiveWordTimings = useMemo(
+    () => getWordTimingsForStep(baseSteps.length, activeStepIdx),
+    [getWordTimingsForStep, baseSteps.length, activeStepIdx]
+  );
+
   const {
     studioVoiceEnabled,
     toggleStudioVoice,
@@ -302,14 +343,17 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     isPlaying,
     speed,
     voiceEnabled,
+    liveQaSegments: activeLiveSegments,
+    liveQaStreamComplete: qaStreamComplete,
+    liveQaWordTimings: activeLiveWordTimings,
     onAudioTick: handleAudioTick,
     onStepComplete: handleStepComplete,
     getRecordingGraph,
   });
 
   const compiled = useMemo(
-    () => compileLessonChoreography(lesson, stepWordTimingsMap),
-    [lesson, stepWordTimingsMap]
+    () => compileLessonChoreography(effectiveLesson, stepWordTimingsMap),
+    [effectiveLesson, stepWordTimingsMap]
   );
   const steps: TeachingBoardStepDto[] = useMemo(
     () => (compiled.steps.length > 0 ? compiled.steps.map((cs) => cs.step) : rawSteps),
@@ -330,7 +374,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   );
   const activePalette = isNightMode ? NIGHT_PEN_COLORS : LIGHT_PEN_COLORS;
   const activePenColor = activePalette[penColorIdx % activePalette.length];
-  const errorMsg = externalError ?? localError;
+  const errorMsg = externalError ?? qaError ?? localError;
 
   const closeRecordAudioContext = useCallback(() => {
     foleyRef.current?.detachExternalContext();
@@ -505,7 +549,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     manualCamLockRef.current = false;
     const timer = window.setTimeout(() => focusStepCamera(activeStepIdx, true), 40);
     return () => window.clearTimeout(timer);
-  }, [outlineOpen, subtitlesVisible, isFullview, activeStepIdx, focusStepCamera]);
+  }, [outlineOpen, subtitlesVisible, askBarOpen, isFullview, activeStepIdx, focusStepCamera]);
 
   useEffect(() => {
     if (!isPlaying || !autoCamera || manualCamLockRef.current) return;
@@ -639,16 +683,28 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     setIsRecording(true);
   };
 
+  const buildSerializableLesson = (): TeachingBoardLessonDto | null => {
+    if (!effectiveLesson || !effectiveLesson.steps?.length) return null;
+    if (qaSteps.length === 0) return effectiveLesson;
+    return {
+      ...effectiveLesson,
+      steps: effectiveLesson.steps.map((st, idx) =>
+        idx >= baseSteps.length ? finalizeQaStepForSave(st) : st
+      ),
+    };
+  };
+
   const handleExportPdf = async () => {
-    if (!lesson || !lesson.steps?.length || isExportingPdf) return;
+    const cleanLesson = buildSerializableLesson();
+    if (!cleanLesson || !cleanLesson.steps?.length || isExportingPdf) return;
     setLocalError(null);
     onError?.(null);
     setIsExportingPdf(true);
     try {
-      const sceneImages = renderLessonSceneSnapshots(lesson);
+      const sceneImages = renderLessonSceneSnapshots(cleanLesson);
       const blob = await api.exportWhiteboardPdf({
-        title: lesson.title || title,
-        lesson,
+        title: cleanLesson.title || title,
+        lesson: cleanLesson,
         sceneImages,
       });
       if (!blob) {
@@ -672,22 +728,23 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   );
 
   const handleSaveLesson = async () => {
-    if (!lesson || !lesson.steps?.length || isSavingLesson) return;
+    const cleanLesson = buildSerializableLesson();
+    if (!lesson || !cleanLesson || !cleanLesson.steps?.length || isSavingLesson) return;
     setLocalError(null);
     onError?.(null);
     setIsSavingLesson(true);
     try {
-      const thumbnailDataUrl = captureLessonThumbnail(lesson);
+      const thumbnailDataUrl = captureLessonThumbnail(cleanLesson);
       const summary = await api.saveWhiteboardLesson({
         id: activeSavedId,
         courseId: saveContext?.courseId,
         documentId: saveContext?.documentId,
         problemId: saveContext?.problemId,
         sourceType: saveContext?.sourceType || 'CUSTOM',
-        title: (lesson.title || title || 'Saved Whiteboard').trim(),
-        topic: saveContext?.topic || lesson.topic,
+        title: (cleanLesson.title || title || 'Saved Whiteboard').trim(),
+        topic: saveContext?.topic || cleanLesson.topic,
         thumbnailDataUrl,
-        lesson,
+        lesson: cleanLesson,
       });
       setSavedLessonRef({ lesson, id: summary.id });
       notifySavedWhiteboardsUpdated();
@@ -699,6 +756,58 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     } finally {
       setIsSavingLesson(false);
     }
+  };
+
+  const handleAskLiveSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = askInput.trim();
+    if (!q || !lesson || !baseSteps.length) return;
+
+    stopAudioPlayback();
+    if (markerSfxEnabled) foleyRef.current?.unlock();
+    const pausedBookmark = {
+      stepIdx: Math.min(activeStepIdx, Math.max(0, baseSteps.length - 1)),
+      audioMs: activeStepIdx < baseSteps.length ? currentAudioMs : undefined,
+      stepProgress: activeStepIdx < baseSteps.length ? stepProgress : 0.02,
+    };
+    const pausedStep = baseSteps[pausedBookmark.stepIdx] || activeStep;
+    setAskInput('');
+
+    const qaStepIdx = await askQuestion({
+      question: q,
+      baseStepCount: baseSteps.length,
+      title: lesson.title || title,
+      topic: saveContext?.topic || lesson.topic,
+      pausedStep,
+      bookmark: pausedBookmark,
+      voiceId: studioVoiceEnabled ? selectedVoiceId : undefined,
+      speed,
+    });
+    if (qaStepIdx !== null) {
+      manualCamLockRef.current = false;
+      lastCamKeyRef.current = '';
+      setActiveStepIdx(qaStepIdx);
+      setCurrentAudioMs(0);
+      setStepProgress(0.02);
+      setIsPlaying(true);
+      focusStepCamera(qaStepIdx, true, qaStepIdx + 1);
+    }
+  };
+
+  const handleResumeFromBookmark = () => {
+    if (!qaBookmark) return;
+    cancelStream();
+    stopAudioPlayback();
+    const targetIdx = Math.max(0, Math.min(baseSteps.length - 1, qaBookmark.stepIdx));
+    setActiveStepIdx(targetIdx);
+    setCurrentAudioMs(qaBookmark.audioMs);
+    setStepProgress(qaBookmark.stepProgress);
+    clearBookmark();
+    manualCamLockRef.current = false;
+    lastCamKeyRef.current = '';
+    focusStepCamera(targetIdx, true, rawSteps.length);
+    if (markerSfxEnabled) foleyRef.current?.unlock();
+    setIsPlaying(true);
   };
 
   const selectStep = (idx: number) => {
@@ -883,6 +992,30 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             {isExportingPdf ? <Loader2 size={12} className="animate-spin" /> : <FileText size={13} />}
             <span>{isExportingPdf ? 'Building PDF...' : 'PDF'}</span>
           </button>
+          {qaBookmark && activeStepIdx >= baseSteps.length && (
+            <button
+              type="button"
+              onClick={handleResumeFromBookmark}
+              title="Return right to the paused timestamp in your lesson"
+              style={{ ...chromeBtnStyle('active-soft'), padding: '5px 9px' }}
+            >
+              <CornerUpLeft size={12} />
+              <span>Back to Slide {qaBookmark.stepIdx + 1}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!lesson || !lesson.steps?.length}
+            onClick={() => setAskBarOpen((o) => !o)}
+            title="Ask teacher a live question right on the whiteboard"
+            style={{
+              ...chromeBtnStyle(askBarOpen ? 'active-primary' : isQaStreaming ? 'active-soft' : 'idle', !lesson || !lesson.steps?.length),
+              padding: '5px 9px',
+            }}
+          >
+            <MessageSquare size={13} />
+            <span>{isQaStreaming ? 'Streaming Q&A...' : 'Ask Teacher'}</span>
+          </button>
           <button
             type="button"
             onClick={handleToggleRecording}
@@ -905,6 +1038,67 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
         <div style={{ padding: '6px 14px', backgroundColor: '#7F1D1D', color: '#FECACA', fontSize: '12px' }}>
           {errorMsg}
         </div>
+      )}
+
+      {lesson && askBarOpen && (
+        <form
+          onSubmit={(e) => void handleAskLiveSubmit(e)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            flexWrap: 'wrap',
+            padding: '7px 14px',
+            backgroundColor: CHROME_BAR_BG,
+            borderBottom: `1px solid ${CHROME_DIVIDER}`,
+          }}
+        >
+          <input
+            type="text"
+            value={askInput}
+            onChange={(e) => setAskInput(e.target.value)}
+            placeholder="Ask teacher anything about this slide — streamed live with ink & voice..."
+            aria-label="Ask live whiteboard question"
+            style={{
+              flex: 1,
+              minWidth: '220px',
+              backgroundColor: CHROME_BTN_BG,
+              border: `1px solid ${CHROME_BTN_BORDER}`,
+              borderRadius: '6px',
+              padding: '6px 10px',
+              fontSize: '12px',
+              color: '#F4F4F5',
+              outline: 'none',
+            }}
+          />
+          <button
+            type="submit"
+            disabled={!askInput.trim() || isQaStreaming}
+            style={{
+              ...chromeBtnStyle('active-primary', !askInput.trim() || isQaStreaming),
+              padding: '6px 12px',
+            }}
+          >
+            {isQaStreaming ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
+            <span>{isQaStreaming ? 'Explaining Live...' : 'Ask Live'}</span>
+          </button>
+          {isQaStreaming && (
+            <button
+              type="button"
+              onClick={cancelStream}
+              style={{
+                ...chromeBtnStyle('idle'),
+                backgroundColor: '#DC2626',
+                borderColor: '#EF4444',
+                color: '#FFFFFF',
+                padding: '6px 10px',
+              }}
+            >
+              <X size={12} />
+              <span>Stop</span>
+            </button>
+          )}
+        </form>
       )}
 
       <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
