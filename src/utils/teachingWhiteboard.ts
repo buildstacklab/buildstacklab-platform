@@ -242,8 +242,8 @@ export function interpolateCamera(from: BoardCamera, to: BoardCamera, t: number)
 }
 
 /**
- * Resolves exact active spoken word and normalized timeline progress using ElevenLabs timestamps
- * when available, or proportional estimation on browser speech / scrubbed timeline.
+ * Resolves exact active spoken word and normalized timeline progress using neural TTS timestamps
+ * (Kokoro / ElevenLabs) when available, or proportional estimation on browser speech / scrubbed timeline.
  */
 export function computeActiveWordState(
   step: TeachingBoardStepDto | undefined,

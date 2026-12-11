@@ -20,15 +20,13 @@ import {
   RotateCcw,
   Captions,
   Database,
+  Loader2,
   Radio,
   PanelRight,
   Maximize2,
 } from 'lucide-react';
-import api, {
-  TeachingBoardLessonDto,
-  TeachingBoardStepDto,
-  VoiceWordTimingDto,
-} from '../../services/api';
+import type { TeachingBoardLessonDto, TeachingBoardStepDto } from '../../services/api';
+import { useTeachingVoicePlayback } from '../../hooks/useTeachingVoicePlayback';
 import {
   BoardCamera,
   BoardCursorStyle,
@@ -62,30 +60,11 @@ interface WhiteboardVideoPlayerProps {
   onError?: (msg: string | null) => void;
 }
 
-interface CachedAlignedClip {
-  url: string;
-  words: VoiceWordTimingDto[];
-  durationMs: number;
-  cached: boolean;
-}
-
-const NIGHT_PEN_COLORS = ['#F8FAFC', '#60A5FA', '#4ADE80', '#FBBF24', '#F87171'];
-const LIGHT_PEN_COLORS = ['#0F172A', '#2563EB', '#16A34A', '#D97706', '#DC2626'];
-
 function formatDurationClock(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-function decodeBase64ToObjectUrl(base64: string, mimeType: string): string {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return URL.createObjectURL(new Blob([bytes], { type: mimeType || 'audio/mpeg' }));
 }
 
 /**
@@ -108,16 +87,12 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [stepProgress, setStepProgress] = useState(1);
   const [currentAudioMs, setCurrentAudioMs] = useState<number | undefined>(undefined);
-  const [activeWordTimings, setActiveWordTimings] = useState<VoiceWordTimingDto[]>([]);
-  const [clipCached, setClipCached] = useState(false);
 
   const [speed, setSpeed] = useState(1);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [markerSfxEnabled, setMarkerSfxEnabled] = useState(true);
-  const [hdVoiceEnabled, setHdVoiceEnabled] = useState(false);
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
   const [outlineOpen, setOutlineOpen] = useState(defaultOutlineOpen);
-  const [voiceEngineLabel, setVoiceEngineLabel] = useState<'Browser Speech' | 'ElevenLabs HD' | 'Silent'>('Browser Speech');
   const [isNightMode, setIsNightMode] = useState(false);
   const [cursorStyle, setCursorStyle] = useState<BoardCursorStyle>('hand_marker');
   const [autoCamera, setAutoCamera] = useState(true);
@@ -139,11 +114,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const manualCamLockRef = useRef(false);
   const lastCamKeyRef = useRef('');
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
-  const routedAudioElsRef = useRef<WeakSet<HTMLAudioElement>>(new WeakSet());
-  const alignedClipCacheRef = useRef<Map<number, CachedAlignedClip>>(new Map());
-  const rafRef = useRef<number | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordAudioCtxRef = useRef<AudioContext | null>(null);
@@ -173,33 +143,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const activePenColor = activePalette[penColorIdx % activePalette.length];
   const errorMsg = externalError ?? localError;
 
-  const stopAudioPlayback = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.onended = null;
-      audioRef.current.onerror = null;
-      audioRef.current = null;
-    }
-    if (utteranceRef.current) {
-      utteranceRef.current.onend = null;
-      utteranceRef.current.onerror = null;
-      utteranceRef.current = null;
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    foleyRef.current?.silence();
-  }, []);
-
-  const clearCachedAudio = useCallback(() => {
-    alignedClipCacheRef.current.forEach((clip) => URL.revokeObjectURL(clip.url));
-    alignedClipCacheRef.current.clear();
-  }, []);
-
   const closeRecordAudioContext = useCallback(() => {
     foleyRef.current?.detachExternalContext();
     recordAudioDestRef.current = null;
@@ -223,22 +166,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   }, [pan, zoom]);
 
   useEffect(() => ensureWhiteboardHandSprites(() => setHandSpriteRev((v) => v + 1)), []);
-
-  useEffect(() => {
-    const foley = foleyRef.current;
-    return () => {
-      stopAudioPlayback();
-      clearCachedAudio();
-      closeRecordAudioContext();
-      foley?.dispose();
-      if (cameraRafRef.current !== null) {
-        cancelAnimationFrame(cameraRafRef.current);
-      }
-      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-        recorderRef.current.stop();
-      }
-    };
-  }, [stopAudioPlayback, clearCachedAudio, closeRecordAudioContext]);
 
   const animateCameraTo = useCallback((targetRect: BoardRect, durationMs = 460) => {
     const wrap = containerRef.current;
@@ -281,14 +208,76 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     animateCameraTo(getBoardOverviewRect(Math.max(1, steps.length)), durationMs);
   }, [steps.length, animateCameraTo]);
 
+  const handleAudioTick = useCallback((ms: number, progress: number) => {
+    setCurrentAudioMs(ms);
+    setStepProgress(progress);
+  }, []);
+
+  const handleStepComplete = useCallback(() => {
+    if (activeStepIdx + 1 < steps.length) {
+      setActiveStepIdx((i) => i + 1);
+    } else {
+      setStepProgress(1);
+      setIsPlaying(false);
+      if (steps.length > 1) {
+        focusBoardOverview(850);
+      }
+    }
+  }, [activeStepIdx, steps.length, focusBoardOverview]);
+
+  const getRecordingGraph = useCallback(
+    () => ({ ctx: recordAudioCtxRef.current, dest: recordAudioDestRef.current }),
+    []
+  );
+
+  const {
+    studioVoiceEnabled,
+    toggleStudioVoice,
+    voiceCatalogAvailable,
+    activeProvider,
+    voiceOptions,
+    selectedVoiceId,
+    selectVoicePreset,
+    voiceEngineLabel,
+    activeWordTimings,
+    clipCached,
+    isSynthesizingVoice,
+    stopAudioPlayback,
+    attachCurrentAudioToRecorder,
+  } = useTeachingVoicePlayback({
+    lessonKey: lesson,
+    steps,
+    activeStepIdx,
+    isPlaying,
+    speed,
+    voiceEnabled,
+    onAudioTick: handleAudioTick,
+    onStepComplete: handleStepComplete,
+    getRecordingGraph,
+  });
+
+  useEffect(() => {
+    const foley = foleyRef.current;
+    return () => {
+      stopAudioPlayback();
+      closeRecordAudioContext();
+      foley?.dispose();
+      if (cameraRafRef.current !== null) {
+        cancelAnimationFrame(cameraRafRef.current);
+      }
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.stop();
+      }
+    };
+  }, [stopAudioPlayback, closeRecordAudioContext]);
+
   // Reset cleanly whenever a new lesson object loads
   useEffect(() => {
     stopAudioPlayback();
-    clearCachedAudio();
+    foleyRef.current?.silence();
     setActiveStepIdx(0);
     setStepProgress(lesson ? 0.02 : 1);
     setCurrentAudioMs(undefined);
-    setActiveWordTimings([]);
     setUserStrokes([]);
     if (lesson?.steps?.length) {
       focusStepCamera(0, false, lesson.steps.length);
@@ -369,158 +358,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     animateCameraTo(focusRect, 720);
   }, [isPlaying, autoCamera, activeStepIdx, stepProgress, compiled, animateCameraTo]);
 
-  const fetchStepAlignedClip = useCallback(async (idx: number, narration: string): Promise<CachedAlignedClip | null> => {
-    const memHit = alignedClipCacheRef.current.get(idx);
-    if (memHit) return { ...memHit, cached: true };
-
-    const aligned = await api.synthesizeAlignedTeachingVoice({ text: narration });
-    if (aligned && aligned.audioBase64) {
-      const clip: CachedAlignedClip = {
-        url: decodeBase64ToObjectUrl(aligned.audioBase64, aligned.mimeType || 'audio/mpeg'),
-        words: aligned.words || [],
-        durationMs: aligned.durationMs || 35000,
-        cached: Boolean(aligned.cached),
-      };
-      alignedClipCacheRef.current.set(idx, clip);
-      return clip;
-    }
-
-    const blob = await api.synthesizeTeachingVoice({ text: narration });
-    if (blob && blob.size >= 128) {
-      const clip: CachedAlignedClip = {
-        url: URL.createObjectURL(blob),
-        words: [],
-        durationMs: 35000,
-        cached: false,
-      };
-      alignedClipCacheRef.current.set(idx, clip);
-      return clip;
-    }
-    return null;
-  }, []);
-
-  useEffect(() => {
-    if (!isPlaying || steps.length === 0) {
-      stopAudioPlayback();
-      return;
-    }
-
-    let cancelled = false;
-    const current = steps[activeStepIdx];
-    if (!current) return;
-
-    const advanceToNext = () => {
-      if (cancelled) return;
-      if (activeStepIdx + 1 < steps.length) {
-        setActiveStepIdx((i) => i + 1);
-      } else {
-        setStepProgress(1);
-        setIsPlaying(false);
-        if (steps.length > 1) {
-          focusBoardOverview(850);
-        }
-      }
-    };
-
-    const runTimedAnimation = (durationMs: number, usingSpeech: boolean) => {
-      const startTs = performance.now();
-      const tick = (now: number) => {
-        if (cancelled) return;
-        const elapsed = now - startTs;
-        const p = Math.max(0.02, Math.min(1, elapsed / durationMs));
-        setCurrentAudioMs(elapsed);
-        setStepProgress(p);
-        if (p < 1) {
-          rafRef.current = requestAnimationFrame(tick);
-        } else if (!usingSpeech) {
-          advanceToNext();
-        }
-      };
-      rafRef.current = requestAnimationFrame(tick);
-    };
-
-    const startStepPlayback = async () => {
-      setStepProgress(0.02);
-      setCurrentAudioMs(0);
-      setActiveWordTimings([]);
-      setClipCached(false);
-      const baseMs = Math.max(7500, (current.durationSec || 35) * 1000) / speed;
-
-      if (!voiceEnabled || !current.narration) {
-        setVoiceEngineLabel('Silent');
-        runTimedAnimation(baseMs, false);
-        return;
-      }
-
-      if (hdVoiceEnabled) {
-        const clip = await fetchStepAlignedClip(activeStepIdx, current.narration);
-        if (cancelled) return;
-
-        if (clip) {
-          setVoiceEngineLabel('ElevenLabs HD');
-          setClipCached(clip.cached);
-          setActiveWordTimings(clip.words);
-
-          const audio = new Audio(clip.url);
-          audio.playbackRate = speed;
-          audioRef.current = audio;
-
-          if (recordAudioCtxRef.current && recordAudioDestRef.current && !routedAudioElsRef.current.has(audio)) {
-            try {
-              if (recordAudioCtxRef.current.state === 'suspended') {
-                await recordAudioCtxRef.current.resume();
-              }
-              routedAudioElsRef.current.add(audio);
-              const src = recordAudioCtxRef.current.createMediaElementSource(audio);
-              src.connect(recordAudioDestRef.current);
-              src.connect(recordAudioCtxRef.current.destination);
-            } catch {}
-          }
-
-          const tickAudio = () => {
-            if (cancelled) return;
-            const ms = audio.currentTime * 1000;
-            const totalMs = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration * 1000 : clip.durationMs;
-            setCurrentAudioMs(ms);
-            setStepProgress(Math.max(0.02, Math.min(1, ms / Math.max(1000, totalMs * 0.94))));
-            if (!audio.paused && !audio.ended) {
-              rafRef.current = requestAnimationFrame(tickAudio);
-            }
-          };
-
-          audio.onended = advanceToNext;
-          audio.onerror = () => advanceToNext();
-          try {
-            await audio.play();
-            rafRef.current = requestAnimationFrame(tickAudio);
-            return;
-          } catch {}
-        }
-      }
-
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        setVoiceEngineLabel('Browser Speech');
-        const utt = new SpeechSynthesisUtterance(current.narration);
-        utt.rate = speed;
-        utt.onend = advanceToNext;
-        utt.onerror = advanceToNext;
-        utteranceRef.current = utt;
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(utt);
-        runTimedAnimation(baseMs, true);
-      } else {
-        setVoiceEngineLabel('Silent');
-        runTimedAnimation(baseMs, false);
-      }
-    };
-
-    void startStepPlayback();
-
-    return () => {
-      cancelled = true;
-      stopAudioPlayback();
-    };
-  }, [isPlaying, activeStepIdx, steps, speed, voiceEnabled, hdVoiceEnabled, fetchStepAlignedClip, focusBoardOverview, stopAudioPlayback]);
+  // Audio synthesis & playback delegated to useTeachingVoicePlayback hook above.
 
   const toWorldPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -596,12 +434,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
         const dest = audioCtx.createMediaStreamDestination();
         recordAudioCtxRef.current = audioCtx;
         recordAudioDestRef.current = dest;
-        if (audioRef.current && !routedAudioElsRef.current.has(audioRef.current)) {
-          routedAudioElsRef.current.add(audioRef.current);
-          const src = audioCtx.createMediaElementSource(audioRef.current);
-          src.connect(dest);
-          src.connect(audioCtx.destination);
-        }
+        attachCurrentAudioToRecorder(audioCtx, dest);
         if (markerSfxEnabled) {
           foleyRef.current?.attachExternalContext(audioCtx, dest);
         }
@@ -814,7 +647,12 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             <div style={{ padding: '10px 12px', borderBottom: '1px solid #1E293B', fontSize: '11px', fontWeight: 700, color: '#E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
               <span>{lesson.estimatedMinutes || 5} min • {lesson.sourceMode || 'AI'}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                {clipCached && (
+                {isSynthesizingVoice && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '99px', backgroundColor: 'rgba(37, 99, 235, 0.2)', color: '#93C5FD', fontSize: '10px' }}>
+                    <Loader2 size={10} className="animate-spin" /> Synthesizing
+                  </span>
+                )}
+                {!isSynthesizingVoice && clipCached && (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '99px', backgroundColor: 'rgba(22, 163, 74, 0.2)', color: '#4ADE80', fontSize: '10px' }}>
                     <Database size={10} /> Cached
                   </span>
@@ -960,18 +798,20 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={() => setHdVoiceEnabled((h) => !h)}
-              title="Opt-in ElevenLabs HD studio narration + word timestamps (cached on disk). Browser voice stays free."
+              onClick={toggleStudioVoice}
+              title={voiceCatalogAvailable
+                ? 'Toggle neural studio narration with word-level alignment and WebM audio export (local Kokoro / ElevenLabs). Off uses browser speech.'
+                : 'Try backend Studio Voice (Kokoro / ElevenLabs) with browser speech fallback.'}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '4px',
-                backgroundColor: hdVoiceEnabled ? 'rgba(37, 99, 235, 0.25)' : '#1E293B',
-                color: hdVoiceEnabled ? '#93C5FD' : '#94A3B8',
-                border: hdVoiceEnabled ? '1px solid #3B82F6' : '1px solid #334155',
+                backgroundColor: studioVoiceEnabled ? 'rgba(37, 99, 235, 0.25)' : '#1E293B',
+                color: studioVoiceEnabled ? '#93C5FD' : '#94A3B8',
+                border: studioVoiceEnabled ? '1px solid #3B82F6' : '1px solid #334155',
                 borderRadius: '5px',
                 padding: '5px 10px',
                 fontSize: '11px',
@@ -980,8 +820,29 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               }}
             >
               <Radio size={12} />
-              <span>{hdVoiceEnabled ? 'HD Voice On' : 'HD Voice Off (Free)'}</span>
+              <span>
+                {studioVoiceEnabled
+                  ? activeProvider === 'kokoro'
+                    ? 'Kokoro Studio On'
+                    : 'Studio Voice On'
+                  : 'Browser Speech'}
+              </span>
             </button>
+            {studioVoiceEnabled && voiceOptions.length > 0 && (
+              <select
+                value={selectedVoiceId}
+                onChange={(e) => selectVoicePreset(e.target.value)}
+                aria-label="Studio voice preset"
+                title="Select local Kokoro neural narrator voice"
+                style={{ backgroundColor: '#1E293B', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '11px', color: '#E2E8F0', maxWidth: '175px' }}
+              >
+                {voiceOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               onClick={() => {

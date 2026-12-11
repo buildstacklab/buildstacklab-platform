@@ -1,0 +1,392 @@
+import { useState, useRef, useEffect, useCallback } from 'react';
+import api, {
+  type TeachingBoardStepDto,
+  type TeachingVoiceCatalogDto,
+  type TeachingVoiceOptionDto,
+  type VoiceWordTimingDto,
+} from '../services/api';
+import {
+  VoiceClipCache,
+  buildVoiceClipCacheKey,
+  decodeBase64ToBlobUrl,
+  formatVoiceEngineLabel,
+  type CachedAlignedClip,
+} from '../utils/teachingVoiceClient';
+
+const STORAGE_VOICE_KEY = 'learning_studio_voice_id';
+
+function readStoredVoiceId(): string {
+  try {
+    return localStorage.getItem(STORAGE_VOICE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+interface UseTeachingVoicePlaybackOptions {
+  lessonKey: unknown;
+  steps: TeachingBoardStepDto[];
+  activeStepIdx: number;
+  isPlaying: boolean;
+  speed: number;
+  voiceEnabled: boolean;
+  onAudioTick: (currentMs: number, progress: number) => void;
+  onStepComplete: () => void;
+  getRecordingGraph: () => { ctx: AudioContext | null; dest: MediaStreamAudioDestinationNode | null };
+}
+
+/**
+ * Manages local Kokoro / ElevenLabs neural TTS playback, look-ahead next-step prefetching,
+ * word-level alignment timings, WebM audio graph routing, and browser speech fallback.
+ */
+export function useTeachingVoicePlayback({
+  lessonKey,
+  steps,
+  activeStepIdx,
+  isPlaying,
+  speed,
+  voiceEnabled,
+  onAudioTick,
+  onStepComplete,
+  getRecordingGraph,
+}: UseTeachingVoicePlaybackOptions) {
+  const [voiceCatalog, setVoiceCatalog] = useState<TeachingVoiceCatalogDto | null>(null);
+  const [studioVoiceEnabled, setStudioVoiceEnabled] = useState(false);
+  const [selectedVoiceId, setSelectedVoiceId] = useState<string>(() => readStoredVoiceId());
+  const [voiceEngineLabel, setVoiceEngineLabel] = useState('Browser Speech');
+  const [clipMeta, setClipMeta] = useState<{
+    lessonKey: unknown;
+    stepIdx: number;
+    words: VoiceWordTimingDto[];
+    cached: boolean;
+  }>({ lessonKey: null, stepIdx: -1, words: [], cached: false });
+  const [synthesizingKey, setSynthesizingKey] = useState<string | null>(null);
+
+  const userToggledStudioRef = useRef(false);
+  const clipCacheRef = useRef<VoiceClipCache | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const routedAudioElsRef = useRef<WeakSet<HTMLAudioElement>>(new WeakSet());
+  const rafRef = useRef<number | null>(null);
+
+  const onAudioTickRef = useRef(onAudioTick);
+  const onStepCompleteRef = useRef(onStepComplete);
+  const getRecordingGraphRef = useRef(getRecordingGraph);
+
+  useEffect(() => {
+    onAudioTickRef.current = onAudioTick;
+    onStepCompleteRef.current = onStepComplete;
+    getRecordingGraphRef.current = getRecordingGraph;
+  }, [onAudioTick, onStepComplete, getRecordingGraph]);
+
+  const getClipCache = useCallback((): VoiceClipCache => {
+    if (!clipCacheRef.current) {
+      clipCacheRef.current = new VoiceClipCache(24);
+    }
+    return clipCacheRef.current;
+  }, []);
+
+  const stopAudioPlayback = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current = null;
+    }
+    if (utteranceRef.current) {
+      utteranceRef.current.onend = null;
+      utteranceRef.current.onerror = null;
+      utteranceRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const routeAudioElementToGraph = useCallback(
+    async (audio: HTMLAudioElement, ctx: AudioContext | null, dest: MediaStreamAudioDestinationNode | null) => {
+      if (!ctx || !dest || routedAudioElsRef.current.has(audio)) return;
+      try {
+        if (ctx.state === 'suspended') {
+          await ctx.resume();
+        }
+        routedAudioElsRef.current.add(audio);
+        const src = ctx.createMediaElementSource(audio);
+        src.connect(dest);
+        src.connect(ctx.destination);
+      } catch {}
+    },
+    []
+  );
+
+  const attachCurrentAudioToRecorder = useCallback(
+    (ctx: AudioContext, dest: MediaStreamAudioDestinationNode) => {
+      if (audioRef.current) {
+        void routeAudioElementToGraph(audioRef.current, ctx, dest);
+      }
+    },
+    [routeAudioElementToGraph]
+  );
+
+  // Discover available backend TTS provider (local Kokoro / ElevenLabs) once on mount
+  useEffect(() => {
+    let active = true;
+    void api.getTeachingVoiceCatalog().then((catalog) => {
+      if (!active || !catalog) return;
+      setVoiceCatalog(catalog);
+      if (catalog.available) {
+        if (!userToggledStudioRef.current) {
+          setStudioVoiceEnabled(true);
+        }
+        setVoiceEngineLabel(formatVoiceEngineLabel(catalog.activeProvider));
+        const presets = catalog.voices || [];
+        setSelectedVoiceId((prev) => {
+          if (prev && presets.some((v) => v.id === prev)) return prev;
+          return catalog.defaultVoiceId || presets[0]?.id || '';
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Reset cached blob URLs cleanly when switching lessons
+  useEffect(() => {
+    stopAudioPlayback();
+    getClipCache().clear();
+  }, [lessonKey, stopAudioPlayback, getClipCache]);
+
+  useEffect(() => {
+    return () => {
+      stopAudioPlayback();
+      getClipCache().clear();
+    };
+  }, [stopAudioPlayback, getClipCache]);
+
+  const fetchStepClip = useCallback(
+    async (idx: number, narration: string, voiceOverride?: string): Promise<CachedAlignedClip | null> => {
+      const voiceId = voiceOverride ?? (selectedVoiceId || voiceCatalog?.defaultVoiceId || '');
+      const cacheKey = buildVoiceClipCacheKey(idx, voiceId, narration);
+      const cache = getClipCache();
+
+      return cache.getOrFetch(cacheKey, async () => {
+        const clippedText = narration.trim().slice(0, 2500);
+        if (!clippedText) return null;
+        const req = {
+          text: clippedText,
+          voiceId: voiceId || undefined,
+          provider: 'auto',
+          speed: 1.0,
+        };
+        const aligned = await api.synthesizeAlignedTeachingVoice(req);
+        if (aligned && aligned.audioBase64) {
+          return {
+            url: decodeBase64ToBlobUrl(aligned.audioBase64, aligned.mimeType || 'audio/mpeg'),
+            words: aligned.words || [],
+            durationMs: aligned.durationMs || 35000,
+            cached: Boolean(aligned.cached),
+            provider: aligned.provider,
+            voiceId: aligned.voiceId || voiceId,
+          };
+        }
+        const blob = await api.synthesizeTeachingVoice(req);
+        if (blob && blob.size >= 128) {
+          return {
+            url: URL.createObjectURL(blob),
+            words: [],
+            durationMs: 35000,
+            cached: false,
+            provider: voiceCatalog?.activeProvider || 'kokoro',
+            voiceId,
+          };
+        }
+        return null;
+      });
+    },
+    [selectedVoiceId, voiceCatalog, getClipCache]
+  );
+
+  // Look-ahead prefetch for next scene so transitions & WebM recording have zero audio gap
+  useEffect(() => {
+    if (!isPlaying || !voiceEnabled || !studioVoiceEnabled) return;
+    const nextIdx = activeStepIdx + 1;
+    const nextStep = steps[nextIdx];
+    if (!nextStep?.narration) return;
+    void fetchStepClip(nextIdx, nextStep.narration);
+  }, [isPlaying, voiceEnabled, studioVoiceEnabled, activeStepIdx, steps, fetchStepClip]);
+
+  const activeStep = steps[activeStepIdx];
+  const currentStepKey = activeStep?.narration
+    ? buildVoiceClipCacheKey(activeStepIdx, selectedVoiceId || voiceCatalog?.defaultVoiceId || '', activeStep.narration)
+    : '';
+
+  // Drive active step playback (Studio Kokoro/ElevenLabs audio -> Browser Speech fallback -> timed)
+  useEffect(() => {
+    if (!isPlaying || steps.length === 0) {
+      stopAudioPlayback();
+      return;
+    }
+
+    let cancelled = false;
+    const current = steps[activeStepIdx];
+    if (!current) return;
+
+    const runTimedAnimation = (durationMs: number, usingSpeech: boolean) => {
+      const startTs = performance.now();
+      const tick = (now: number) => {
+        if (cancelled) return;
+        const elapsed = now - startTs;
+        const p = Math.max(0.02, Math.min(1, elapsed / durationMs));
+        onAudioTickRef.current(elapsed, p);
+        if (p < 1) {
+          rafRef.current = requestAnimationFrame(tick);
+        } else if (!usingSpeech) {
+          onStepCompleteRef.current();
+        }
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    const startPlayback = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      onAudioTickRef.current(0, 0.02);
+      setClipMeta({ lessonKey, stepIdx: activeStepIdx, words: [], cached: false });
+      const baseMs = Math.max(7500, (current.durationSec || 35) * 1000) / speed;
+
+      if (!voiceEnabled || !current.narration) {
+        setVoiceEngineLabel(formatVoiceEngineLabel('silent'));
+        runTimedAnimation(baseMs, false);
+        return;
+      }
+
+      if (studioVoiceEnabled) {
+        setSynthesizingKey(currentStepKey);
+        const clip = await fetchStepClip(activeStepIdx, current.narration);
+        if (cancelled) return;
+        setSynthesizingKey(null);
+
+        if (clip) {
+          setVoiceEngineLabel(formatVoiceEngineLabel(clip.provider || voiceCatalog?.activeProvider || 'kokoro'));
+          setClipMeta({
+            lessonKey,
+            stepIdx: activeStepIdx,
+            words: clip.words,
+            cached: clip.cached,
+          });
+
+          const audio = new Audio(clip.url);
+          audio.playbackRate = speed;
+          audioRef.current = audio;
+
+          const { ctx, dest } = getRecordingGraphRef.current();
+          await routeAudioElementToGraph(audio, ctx, dest);
+
+          const tickAudio = () => {
+            if (cancelled) return;
+            const ms = audio.currentTime * 1000;
+            const totalMs =
+              Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration * 1000 : clip.durationMs;
+            onAudioTickRef.current(ms, Math.max(0.02, Math.min(1, ms / Math.max(1000, totalMs * 0.94))));
+            if (!audio.paused && !audio.ended) {
+              rafRef.current = requestAnimationFrame(tickAudio);
+            }
+          };
+
+          audio.onended = () => {
+            if (!cancelled) onStepCompleteRef.current();
+          };
+          audio.onerror = () => {
+            if (!cancelled) onStepCompleteRef.current();
+          };
+          try {
+            await audio.play();
+            rafRef.current = requestAnimationFrame(tickAudio);
+            return;
+          } catch {}
+        }
+      }
+
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
+        const utt = new SpeechSynthesisUtterance(current.narration);
+        utt.rate = speed;
+        utt.onend = () => {
+          if (!cancelled) onStepCompleteRef.current();
+        };
+        utt.onerror = () => {
+          if (!cancelled) onStepCompleteRef.current();
+        };
+        utteranceRef.current = utt;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(utt);
+        runTimedAnimation(baseMs, true);
+      } else {
+        setVoiceEngineLabel(formatVoiceEngineLabel('silent'));
+        runTimedAnimation(baseMs, false);
+      }
+    };
+
+    void startPlayback();
+
+    return () => {
+      cancelled = true;
+      stopAudioPlayback();
+    };
+  }, [
+    lessonKey,
+    isPlaying,
+    activeStepIdx,
+    steps,
+    speed,
+    voiceEnabled,
+    studioVoiceEnabled,
+    selectedVoiceId,
+    currentStepKey,
+    voiceCatalog,
+    fetchStepClip,
+    routeAudioElementToGraph,
+    stopAudioPlayback,
+  ]);
+
+  const toggleStudioVoice = useCallback(() => {
+    userToggledStudioRef.current = true;
+    setStudioVoiceEnabled((prev) => !prev);
+  }, []);
+
+  const selectVoicePreset = useCallback((voiceId: string) => {
+    setSelectedVoiceId(voiceId);
+    try {
+      localStorage.setItem(STORAGE_VOICE_KEY, voiceId);
+    } catch {}
+  }, []);
+
+  const activeWordTimings =
+    clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx ? clipMeta.words : [];
+  const clipCached =
+    clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx ? clipMeta.cached : false;
+  const isSynthesizingVoice =
+    Boolean(isPlaying && studioVoiceEnabled && voiceEnabled && currentStepKey && synthesizingKey === currentStepKey);
+  const voiceOptions: TeachingVoiceOptionDto[] = voiceCatalog?.voices || [];
+
+  return {
+    studioVoiceEnabled,
+    toggleStudioVoice,
+    voiceCatalogAvailable: Boolean(voiceCatalog?.available),
+    activeProvider: voiceCatalog?.activeProvider || 'browser',
+    voiceOptions,
+    selectedVoiceId,
+    selectVoicePreset,
+    voiceEngineLabel,
+    activeWordTimings,
+    clipCached,
+    isSynthesizingVoice,
+    stopAudioPlayback,
+    attachCurrentAudioToRecorder,
+  };
+}

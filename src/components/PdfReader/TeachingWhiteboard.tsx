@@ -81,7 +81,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
       <Sparkles size={38} color="#2563EB" />
       <div style={{ fontSize: '19px', fontWeight: 700, color: '#0F172A' }}>Intuition-First Tablet Whiteboard</div>
       <div style={{ fontSize: '13px', color: '#475569', maxWidth: '520px', lineHeight: 1.55 }}>
-        Turns <strong>{documentTitle}</strong> into a continuous human-drawn whiteboard lesson: single-stroke writing, live plots, node networks, and word-synced ink gestures on open paper. Free browser speech by default; opt into ElevenLabs HD anytime.
+        Turns <strong>{documentTitle}</strong> into a continuous human-drawn whiteboard lesson: single-stroke writing, live plots, node networks, and word-synced ink gestures on open paper. Powered by local Kokoro Studio voice with WebM audio capture and browser speech fallback.
       </div>
       <button
         type="button"
