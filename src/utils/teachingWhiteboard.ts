@@ -218,7 +218,7 @@ export function computeCameraForTarget(
   const ch = Math.max(240, viewportH);
   const fitW = (cw - padding * 2) / Math.max(1, target.width);
   const fitH = (ch - padding * 2) / Math.max(1, target.height);
-  const zoom = Math.min(1.18, Math.max(0.22, Math.min(fitW, fitH)));
+  const zoom = Math.min(1.38, Math.max(0.22, Math.min(fitW, fitH)));
   return {
     zoom,
     pan: {

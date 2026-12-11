@@ -46,6 +46,7 @@ import {
   compileLessonChoreography,
   sampleChoreographyAtTime,
 } from '../../utils/whiteboardChoreography';
+import { computeElementFocusRect, getCameraFocusKey } from '../../utils/whiteboardCameraDirector';
 import { ensureWhiteboardHandSprites } from '../../utils/whiteboardHandSprites';
 
 interface WhiteboardVideoPlayerProps {
@@ -117,6 +118,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [voiceEngineLabel, setVoiceEngineLabel] = useState<'Browser Speech' | 'ElevenLabs HD' | 'Silent'>('Browser Speech');
   const [isNightMode, setIsNightMode] = useState(false);
   const [cursorStyle, setCursorStyle] = useState<BoardCursorStyle>('hand_marker');
+  const [autoCamera, setAutoCamera] = useState(true);
   const [handSpriteRev, setHandSpriteRev] = useState(0);
 
   const [tool, setTool] = useState<TeachingTool>('pan');
@@ -132,6 +134,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<BoardCamera>({ pan: { x: 24, y: 12 }, zoom: 0.84 });
   const cameraRafRef = useRef<number | null>(null);
+  const manualCamLockRef = useRef(false);
+  const lastCamKeyRef = useRef('');
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
@@ -326,9 +330,29 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   }, [focusStepCamera, activeStepIdx]);
 
   useEffect(() => {
+    lastCamKeyRef.current = '';
+    manualCamLockRef.current = false;
     const timer = window.setTimeout(() => focusStepCamera(activeStepIdx, true), 30);
     return () => window.clearTimeout(timer);
   }, [outlineOpen, activeStepIdx, focusStepCamera]);
+
+  useEffect(() => {
+    if (!isPlaying || !autoCamera || manualCamLockRef.current) return;
+    const cStep = compiled.steps[activeStepIdx];
+    if (!cStep) return;
+    const localMs = stepProgress * cStep.durationMs;
+    const sample = sampleChoreographyAtTime(compiled, cStep.startMs + localMs);
+    const focusRect = computeElementFocusRect(
+      cStep.zoneRect,
+      cStep.step,
+      stepProgress,
+      sample.activeAction?.elementId
+    );
+    const key = getCameraFocusKey(activeStepIdx, focusRect);
+    if (key === lastCamKeyRef.current) return;
+    lastCamKeyRef.current = key;
+    animateCameraTo(focusRect, 720);
+  }, [isPlaying, autoCamera, activeStepIdx, stepProgress, compiled, animateCameraTo]);
 
   const fetchStepAlignedClip = useCallback(async (idx: number, narration: string): Promise<CachedAlignedClip | null> => {
     const memHit = alignedClipCacheRef.current.get(idx);
@@ -494,6 +518,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     if (tool === 'pan' || e.button === 1) {
+      manualCamLockRef.current = true;
       dragStartRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
       return;
     }
@@ -686,20 +711,35 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           <button type="button" onClick={() => setUserStrokes([])} title="Clear annotations" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer', marginLeft: '4px' }}>
             <Trash2 size={13} />
           </button>
-          <button type="button" onClick={() => setZoom((z) => Math.min(2, z + 0.1))} title="Zoom In" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.min(2, z + 0.1)); }} title="Zoom In" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             <ZoomIn size={13} />
           </button>
-          <button type="button" onClick={() => setZoom((z) => Math.max(0.2, z - 0.1))} title="Zoom Out" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.max(0.2, z - 0.1)); }} title="Zoom Out" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             <ZoomOut size={13} />
           </button>
-          <button type="button" onClick={() => focusStepCamera(activeStepIdx, true)} title="Recenter Active Zone" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+          <button type="button" onClick={() => { manualCamLockRef.current = false; lastCamKeyRef.current = ''; focusStepCamera(activeStepIdx, true); }} title="Recenter Active Zone" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             <RotateCcw size={13} />
           </button>
           {steps.length > 1 && (
-            <button type="button" onClick={() => focusBoardOverview(560)} title="Zoom Out to Full Whiteboard Overview" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+            <button type="button" onClick={() => { manualCamLockRef.current = true; focusBoardOverview(560); }} title="Zoom Out to Full Whiteboard Overview" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
               <Maximize2 size={13} />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              manualCamLockRef.current = false;
+              lastCamKeyRef.current = '';
+              setAutoCamera((prev) => {
+                if (prev) focusStepCamera(activeStepIdx, true);
+                return !prev;
+              });
+            }}
+            title={autoCamera ? 'Auto Camera Tracking: glides smoothly onto active diagram parts' : 'Fixed Camera: stays wide on active zone'}
+            style={{ backgroundColor: autoCamera ? '#1E3A8A' : '#1E293B', color: autoCamera ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '10.5px', fontWeight: 600, cursor: 'pointer' }}
+          >
+            {autoCamera ? 'Cam: Auto' : 'Cam: Fixed'}
+          </button>
           <button
             type="button"
             onClick={() => setCursorStyle((c) => (c === 'hand_marker' ? 'stylus' : 'hand_marker'))}

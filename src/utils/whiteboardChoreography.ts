@@ -242,7 +242,7 @@ function expandElementToMicroActions(
   const pushSlice = (kind: MicroActionKind, label: string, relStart: number, relEnd: number, subIdx: number) => {
     const sr = Math.min(0.99, startRatio + spanRatio * relStart);
     const er = Math.min(0.995, Math.max(sr + 0.005, startRatio + spanRatio * relEnd));
-    out.push({ id: `${idBase}_${subIdx}`, stepIndex, kind, label, elementId: el.id, startRatio: sr, endRatio: er });
+    out.push({ id: `${idBase}_${subIdx}`, stepIndex, kind, label, elementId: el.id || `__idx_${elIdx}`, startRatio: sr, endRatio: er });
   };
 
   if (type === 'heading') {
