@@ -24,6 +24,8 @@ import {
   Radio,
   PanelRight,
   Maximize2,
+  Minimize2,
+  Scan,
 } from 'lucide-react';
 import type { TeachingBoardLessonDto, TeachingBoardStepDto } from '../../services/api';
 import { useTeachingVoicePlayback } from '../../hooks/useTeachingVoicePlayback';
@@ -107,7 +109,12 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [zoom, setZoom] = useState(0.84);
   const [isRecording, setIsRecording] = useState(false);
   const [recElapsedSec, setRecElapsedSec] = useState(0);
+  const [isFullview, setIsFullview] = useState(false);
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
 
+  const playerRootRef = useRef<HTMLDivElement | null>(null);
+  const wasNativeFullscreenRef = useRef(false);
+  const prevContainerSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<BoardCamera>({ pan: { x: 24, y: 12 }, zoom: 0.84 });
@@ -166,6 +173,27 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const focusBoardOverview = useCallback((durationMs = 560) => {
     animateCameraTo(getBoardOverviewRect(Math.max(1, rawSteps.length)), durationMs);
   }, [rawSteps.length, animateCameraTo]);
+
+  const enterFullview = useCallback(() => {
+    setIsFullview(true);
+    const rootEl = playerRootRef.current;
+    if (rootEl && typeof rootEl.requestFullscreen === 'function' && document.fullscreenElement !== rootEl) {
+      void rootEl.requestFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const exitFullview = useCallback(() => {
+    setIsFullview(false);
+    wasNativeFullscreenRef.current = false;
+    if (typeof document !== 'undefined' && document.fullscreenElement === playerRootRef.current) {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  const toggleFullview = useCallback(() => {
+    if (isFullview) exitFullview();
+    else enterFullview();
+  }, [isFullview, enterFullview, exitFullview]);
 
   const handleAudioTick = useCallback((ms: number, progress: number) => {
     setCurrentAudioMs(ms);
@@ -265,6 +293,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
   useEffect(() => {
     const foley = foleyRef.current;
+    const rootEl = playerRootRef.current;
     return () => {
       stopAudioPlayback();
       closeRecordAudioContext();
@@ -274,6 +303,9 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       }
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         recorderRef.current.stop();
+      }
+      if (typeof document !== 'undefined' && rootEl && document.fullscreenElement === rootEl) {
+        void document.exitFullscreen?.().catch(() => {});
       }
     };
   }, [stopAudioPlayback, closeRecordAudioContext]);
@@ -300,8 +332,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const width = Math.max(320, container.clientWidth);
-    const height = Math.max(320, container.clientHeight);
+    const width = Math.max(320, containerSize.width || container.clientWidth);
+    const height = Math.max(320, containerSize.height || container.clientHeight);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
 
     if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
@@ -332,20 +364,81 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     } else {
       foleyRef.current?.silence();
     }
-  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, isPlaying, markerSfxEnabled, userStrokes, activeStroke, pan, zoom, isNightMode]);
+  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, isPlaying, markerSfxEnabled, userStrokes, activeStroke, pan, zoom, isNightMode, containerSize]);
 
   useEffect(() => {
-    const onResize = () => focusStepCamera(activeStepIdx, false);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [focusStepCamera, activeStepIdx]);
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const w = Math.round(entry.contentRect.width);
+      const h = Math.round(entry.contentRect.height);
+      setContainerSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const rootEl = playerRootRef.current;
+      if (!rootEl) return;
+      if (document.fullscreenElement === rootEl) {
+        wasNativeFullscreenRef.current = true;
+        setIsFullview(true);
+      } else if (wasNativeFullscreenRef.current) {
+        wasNativeFullscreenRef.current = false;
+        setIsFullview(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
+      );
+      if (isFullview && e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        exitFullview();
+        return;
+      }
+      if (isEditable || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'f' || e.key === 'F') {
+        const rootEl = playerRootRef.current;
+        if (isFullview || (lesson && rootEl && rootEl.contains(document.activeElement))) {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleFullview();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isFullview, lesson, exitFullview, toggleFullview]);
+
+  useEffect(() => {
+    const prev = prevContainerSizeRef.current;
+    prevContainerSizeRef.current = containerSize;
+    if (containerSize.width <= 0 || containerSize.height <= 0) return;
+    const widthChanged = prev.width !== containerSize.width;
+    const largeHeightJump = Math.abs(prev.height - containerSize.height) > 48;
+    if (!manualCamLockRef.current && (!isPlaying || !autoCamera || widthChanged || largeHeightJump)) {
+      focusStepCamera(activeStepIdx, false);
+    }
+  }, [containerSize, isPlaying, autoCamera, activeStepIdx, focusStepCamera]);
 
   useEffect(() => {
     lastCamKeyRef.current = '';
     manualCamLockRef.current = false;
-    const timer = window.setTimeout(() => focusStepCamera(activeStepIdx, true), 30);
+    const timer = window.setTimeout(() => focusStepCamera(activeStepIdx, true), 40);
     return () => window.clearTimeout(timer);
-  }, [outlineOpen, subtitlesVisible, activeStepIdx, focusStepCamera]);
+  }, [outlineOpen, subtitlesVisible, isFullview, activeStepIdx, focusStepCamera]);
 
   useEffect(() => {
     if (!isPlaying || !autoCamera || manualCamLockRef.current) return;
@@ -513,7 +606,23 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   }, [activeStep, stepProgress, currentAudioMs, activeWordTimings]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: '#060B16', color: '#F8FAFC' }} data-document-id={dataId}>
+    <div
+      ref={playerRootRef}
+      tabIndex={-1}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: isFullview ? '100vh' : '100%',
+        width: isFullview ? '100vw' : '100%',
+        position: isFullview ? 'fixed' : 'relative',
+        inset: isFullview ? 0 : undefined,
+        zIndex: isFullview ? 100000 : undefined,
+        backgroundColor: '#060B16',
+        color: '#F8FAFC',
+        outline: 'none',
+      }}
+      data-document-id={dataId}
+    >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 14px', backgroundColor: '#0F172A', borderBottom: '1px solid #1E293B' }}>
         {headerLeft || (
           <div style={{ fontSize: '12px', fontWeight: 700, color: '#E2E8F0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '340px' }}>
@@ -578,11 +687,32 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           <button type="button" onClick={() => { manualCamLockRef.current = false; lastCamKeyRef.current = ''; focusStepCamera(activeStepIdx, true); }} title="Recenter Active Zone" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             <RotateCcw size={13} />
           </button>
-          {steps.length > 1 && (
-            <button type="button" onClick={() => { manualCamLockRef.current = true; focusBoardOverview(560); }} title="Zoom Out to Full Whiteboard Overview" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
-              <Maximize2 size={13} />
+          {steps.length >= 1 && (
+            <button type="button" onClick={() => { manualCamLockRef.current = true; focusBoardOverview(560); }} title="Fit Full Whiteboard Overview" style={{ backgroundColor: '#1E293B', color: '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
+              <Scan size={13} />
             </button>
           )}
+          <button
+            type="button"
+            onClick={toggleFullview}
+            title={isFullview ? 'Exit Fullview (Esc / F)' : 'Expand Whiteboard to Fullview (F)'}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              backgroundColor: isFullview ? '#2563EB' : '#1E293B',
+              color: isFullview ? '#FFFFFF' : '#E2E8F0',
+              border: isFullview ? '1px solid #3B82F6' : '1px solid #334155',
+              borderRadius: '5px',
+              padding: '5px 8px',
+              fontSize: '10.5px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {isFullview ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            <span>{isFullview ? 'Exit Fullview' : 'Fullview'}</span>
+          </button>
           <button
             type="button"
             onClick={() => {

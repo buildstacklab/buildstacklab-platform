@@ -70,7 +70,7 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', padding: '6px 0 24px 0', width: '100%', maxWidth: '820px', margin: '0 auto', gap: '14px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', padding: '6px 0 24px 0', width: '100%', maxWidth: whiteboardMovieMode ? '100%' : '820px', margin: '0 auto', gap: '14px' }}>
       <div style={{ width: '100%', backgroundColor: '#F7F6F5', border: '1px solid #E3E1DE', borderRadius: '10px', padding: '15px 18px', boxShadow: '0 1px 2px rgba(0,0,0,0.03)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -161,7 +161,7 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
       </div>
 
       {whiteboardMovieMode && whiteboardLesson ? (
-        <div style={{ width: '100%', height: 'clamp(400px, 58vh, 560px)', borderRadius: '10px', overflow: 'hidden', border: '1px solid #334155', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)' }}>
+        <div style={{ width: '100%', height: 'clamp(440px, 66vh, 720px)', borderRadius: '10px', overflow: 'hidden', border: '1px solid #334155', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)' }}>
           <WhiteboardVideoPlayer
             lesson={whiteboardLesson}
             title={model.topic || 'Minds Eye'}
