@@ -13,6 +13,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  Sparkles,
   Video,
 } from 'lucide-react';
 import api, { CourseDto, CoursePageDto, UserStatsDto } from '../../services/api';
@@ -26,6 +27,7 @@ import { getPlatformLogoComponent, getPlatformBannerGradient } from '../../utils
 
 interface CourseraHomePageProps {
   onSelectCourse: (courseId: string) => void;
+  onOpenWhiteboardStudio?: () => void;
   userStats?: UserStatsDto | null;
   onRefreshStats?: () => void;
   onCoursesChanged?: () => void;
@@ -36,6 +38,7 @@ const SEARCH_DEBOUNCE_MS = 250;
 
 export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
   onSelectCourse,
+  onOpenWhiteboardStudio,
   onRefreshStats,
   onCoursesChanged,
 }) => {
@@ -337,6 +340,29 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
             >
               + Add Course
             </button>
+            {onOpenWhiteboardStudio && (
+              <button
+                type="button"
+                onClick={onOpenWhiteboardStudio}
+                style={{
+                  backgroundColor: '#FFFBEB',
+                  color: '#92400E',
+                  border: '1px solid #FDE68A',
+                  borderRadius: '99px',
+                  padding: '6px 13px',
+                  marginLeft: '6px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <Sparkles size={13} color="#D97706" />
+                <span>AI Whiteboard</span>
+              </button>
+            )}
           </nav>
         </div>
 

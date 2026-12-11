@@ -6,6 +6,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Brain,
+  Sparkles,
   Video,
 } from 'lucide-react';
 import { UserStatsDto } from '../../services/api';
@@ -26,6 +27,7 @@ interface LeetCodeNavbarProps {
   isSidebarCollapsed?: boolean;
   onToggleSidebar?: (collapsed: boolean) => void;
   onOpenWhiteboardLibrary?: () => void;
+  onOpenWhiteboardStudio?: () => void;
   onOpenProblemCatalog?: () => void;
   onPrevProblem?: () => void;
   onNextProblem?: () => void;
@@ -43,6 +45,7 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
   isSidebarCollapsed = false,
   onToggleSidebar,
   onOpenWhiteboardLibrary,
+  onOpenWhiteboardStudio,
 }) => (
   <nav
     style={{
@@ -102,6 +105,18 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
         >
           <Video size={13} color="#191919" />
           <span>Whiteboards</span>
+        </button>
+      )}
+      {onOpenWhiteboardStudio && (
+        <button
+          type="button"
+          onClick={onOpenWhiteboardStudio}
+          title="Open Clean AI Whiteboard Chat Screen (PDF or Text -> Whiteboard)"
+          className="bsl-btn"
+          style={{ background: '#FFFBEB', color: '#92400E', borderColor: '#FDE68A', padding: '5px 11px', fontSize: 12, fontWeight: 700 }}
+        >
+          <Sparkles size={13} color="#D97706" />
+          <span>AI Whiteboard</span>
         </button>
       )}
     </div>
