@@ -11,13 +11,14 @@ import DatabaseEnginesWorkspace from './Tracks/DatabaseEnginesWorkspace';
 import SystemDesignWorkspace from './Tracks/SystemDesignWorkspace';
 import SdkEngineeringWorkspace from './Tracks/SdkEngineeringWorkspace';
 import { LeetCodeLayoutModals } from './LeetCodeLayoutModals';
+import { SavedWhiteboardLibrary } from './WhiteboardLibrary/SavedWhiteboardLibrary';
 import {
   LAB_TRACK_OPTIONS,
   LabTrackId,
   HostedTrackWorkspaceProps,
   getLabTrackMeta,
 } from '../utils/labTracks';
-import { Code2, GraduationCap, Sparkles, Loader2, Pencil, FilePlus2 } from 'lucide-react';
+import { Code2, GraduationCap, Sparkles, Loader2, Pencil, FilePlus2, X } from 'lucide-react';
 import api, { ProblemDto, CourseDto, UserDto } from '../services/api';
 import { useAuth } from '../context/useAuth';
 import { safeStorageSet } from '../utils/safeStorage';
@@ -52,6 +53,7 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
   });
   const [isCatalogOpen, setIsCatalogOpen] = useState<boolean>(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
+  const [isWhiteboardsOpen, setIsWhiteboardsOpen] = useState<boolean>(false);
   const [editingCourse, setEditingCourse] = useState<CourseDto | null>(null);
 
   const catalog = useWorkspaceCatalog(userPrefix);
@@ -198,6 +200,7 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
         hasActiveEditor={Boolean(session.problem && selectedCatalogItem && selectedTrack === 'ALGORITHMS')}
         isSidebarCollapsed={isSidebarCollapsed}
         onToggleSidebar={handleToggleSidebar}
+        onOpenWhiteboardLibrary={() => setIsWhiteboardsOpen(true)}
       />
 
       <div style={{ flex: 1, minHeight: 0, height: 'calc(100vh - 52px)', display: 'flex', backgroundColor: '#F7F6F5', overflow: 'hidden' }}>
@@ -490,6 +493,64 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
         researchPaper={researchPaper}
         defaultAuthor={user?.fullName || 'BuildStackLab Researcher'}
       />
+
+      {isWhiteboardsOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 99980,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+          }}
+          onClick={() => setIsWhiteboardsOpen(false)}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '1160px',
+              maxHeight: '90vh',
+              backgroundColor: '#F7F6F5',
+              borderRadius: '12px',
+              border: '1px solid #E3E1DE',
+              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                padding: '12px 18px',
+                backgroundColor: '#FFFFFF',
+                borderBottom: '1px solid #E3E1DE',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                Saved Whiteboards Library
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsWhiteboardsOpen(false)}
+                aria-label="Close Saved Whiteboards Library"
+                style={{ background: 'none', border: 'none', color: '#64748B', cursor: 'pointer', padding: '4px', display: 'flex' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
+              <SavedWhiteboardLibrary />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

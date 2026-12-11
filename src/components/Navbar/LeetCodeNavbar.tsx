@@ -6,6 +6,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Brain,
+  Video,
 } from 'lucide-react';
 import { UserStatsDto } from '../../services/api';
 import { BuildStackLabLogo } from '../Brand/BuildStackLabLogo';
@@ -24,6 +25,7 @@ interface LeetCodeNavbarProps {
   hasActiveEditor?: boolean;
   isSidebarCollapsed?: boolean;
   onToggleSidebar?: (collapsed: boolean) => void;
+  onOpenWhiteboardLibrary?: () => void;
   onOpenProblemCatalog?: () => void;
   onPrevProblem?: () => void;
   onNextProblem?: () => void;
@@ -40,6 +42,7 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
   hasActiveEditor = false,
   isSidebarCollapsed = false,
   onToggleSidebar,
+  onOpenWhiteboardLibrary,
 }) => (
   <nav
     style={{
@@ -86,6 +89,19 @@ export const LeetCodeNavbar: React.FC<LeetCodeNavbarProps> = ({
         >
           <ChevronLeft size={14} color="#6B6966" />
           <span>Courses</span>
+        </button>
+      )}
+
+      {onOpenWhiteboardLibrary && (
+        <button
+          type="button"
+          onClick={onOpenWhiteboardLibrary}
+          title="Open Saved Whiteboards Studio"
+          className="bsl-btn bsl-btn-secondary"
+          style={{ padding: '5px 11px', fontSize: 12, fontWeight: 500, borderColor: '#E3E1DE', color: '#191919' }}
+        >
+          <Video size={13} color="#2563EB" />
+          <span>Whiteboards</span>
         </button>
       )}
     </div>
