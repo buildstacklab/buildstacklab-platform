@@ -54,6 +54,7 @@ export interface InkTip {
   y: number;
   angle?: number;
   lifted?: boolean;
+  tool?: 'marker' | 'eraser';
 }
 
 /**

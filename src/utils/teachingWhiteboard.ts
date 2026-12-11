@@ -15,6 +15,7 @@ import {
   measureHandwrittenText,
 } from './handwritingInk';
 import { drawSeamlessZoneMargin, renderPhysicalBoardBackdrop } from './whiteboardSurface';
+import { drawPhotoHandSpriteCursor, isPhotoHandSpriteReady } from './whiteboardHandSprites';
 
 export interface TeachingPoint {
   x: number;
@@ -1197,7 +1198,7 @@ function drawEraseSweep(
     if (i === 0) ctx.moveTo(startX, rowY);
     else ctx.lineTo(startX, rowY);
     ctx.lineTo(endX, rowY);
-    tip = { x: endX, y: rowY, angle: leftToRight ? 0 : Math.PI };
+    tip = { x: endX, y: rowY, angle: leftToRight ? 0 : Math.PI, tool: 'eraser' };
     remaining -= segLen;
   }
   ctx.stroke();
@@ -1630,6 +1631,18 @@ function drawStylusNibCursor(ctx: CanvasRenderingContext2D, pt: InkTip, isPaper:
 
 /** Draws an illustrated human hand holding a whiteboard dry-erase marker aligned cleanly at the active tip. */
 function drawHandMarkerCursor(ctx: CanvasRenderingContext2D, pt: InkTip, isPaper: boolean, isActivelyWriting = true) {
+  const spriteMode = pt.tool === 'eraser' ? 'eraser' : 'marker';
+  if (isPhotoHandSpriteReady(spriteMode)) {
+    if (spriteMode === 'marker' && isActivelyWriting && !pt.lifted) {
+      ctx.save();
+      drawCursorShadowAndBead(ctx, pt, isPaper, 0.96);
+      ctx.restore();
+    }
+    if (drawPhotoHandSpriteCursor(ctx, pt, spriteMode, isPaper, isActivelyWriting)) {
+      return;
+    }
+  }
+
   ctx.save();
   const baseAlpha = isActivelyWriting ? 0.96 : 0.52;
   drawCursorShadowAndBead(ctx, pt, isPaper, baseAlpha);

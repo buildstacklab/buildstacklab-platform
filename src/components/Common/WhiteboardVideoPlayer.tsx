@@ -46,6 +46,7 @@ import {
   compileLessonChoreography,
   sampleChoreographyAtTime,
 } from '../../utils/whiteboardChoreography';
+import { ensureWhiteboardHandSprites } from '../../utils/whiteboardHandSprites';
 
 interface WhiteboardVideoPlayerProps {
   lesson: TeachingBoardLessonDto | null;
@@ -116,6 +117,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [voiceEngineLabel, setVoiceEngineLabel] = useState<'Browser Speech' | 'ElevenLabs HD' | 'Silent'>('Browser Speech');
   const [isNightMode, setIsNightMode] = useState(false);
   const [cursorStyle, setCursorStyle] = useState<BoardCursorStyle>('hand_marker');
+  const [handSpriteRev, setHandSpriteRev] = useState(0);
 
   const [tool, setTool] = useState<TeachingTool>('pan');
   const [penColorIdx, setPenColorIdx] = useState(1);
@@ -207,6 +209,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   useEffect(() => {
     cameraRef.current = { pan, zoom };
   }, [pan, zoom]);
+
+  useEffect(() => ensureWhiteboardHandSprites(() => setHandSpriteRev((v) => v + 1)), []);
 
   useEffect(() => {
     return () => {
@@ -313,7 +317,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       zoom,
       isNightMode,
     });
-  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, userStrokes, activeStroke, pan, zoom, isNightMode]);
+  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, handSpriteRev, userStrokes, activeStroke, pan, zoom, isNightMode]);
 
   useEffect(() => {
     const onResize = () => focusStepCamera(activeStepIdx, false);
