@@ -101,8 +101,9 @@ export function useWhiteboardLiveQa(lessonKey: unknown) {
       baseStepCount: number;
       title?: string;
       topic?: string;
+      contentContext?: string;
       pausedStep?: TeachingBoardStepDto | null;
-      bookmark: QaResumeBookmark;
+      bookmark?: QaResumeBookmark;
       voiceId?: string;
       speed?: number;
     }): Promise<number | null> => {
@@ -128,7 +129,7 @@ export function useWhiteboardLiveQa(lessonKey: unknown) {
           isStreaming: true,
           streamComplete: false,
           error: null,
-          bookmark: base.bookmark || params.bookmark,
+          bookmark: base.bookmark || params.bookmark || null,
         };
       });
 
@@ -195,6 +196,7 @@ export function useWhiteboardLiveQa(lessonKey: unknown) {
             topic: params.topic,
             currentStepHeading: params.pausedStep?.heading,
             currentStepNarration: params.pausedStep?.narration,
+            contentContext: params.contentContext,
             voiceId: params.voiceId,
             speed: params.speed ?? 1.0,
           },
