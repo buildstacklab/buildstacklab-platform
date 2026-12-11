@@ -1,138 +1,113 @@
 import type { InkTip } from './handwritingInk';
 
-export type HandSpriteMode = 'marker' | 'eraser';
+export type VectorCursorTool = 'pencil' | 'eraser';
 
-export interface HandSpriteSpec {
-  src: string;
-  renderWidth: number;
-  renderHeight: number;
-  /** Normalized [0..1] X coordinate of nib/felt contact inside the sprite image. */
-  anchorX: number;
-  /** Normalized [0..1] Y coordinate of nib/felt contact inside the sprite image. */
-  anchorY: number;
-}
-
-export const HAND_SPRITE_SPECS: Record<HandSpriteMode, HandSpriteSpec> = {
-  marker: {
-    src: '/assets/whiteboard/hand-marker.png',
-    renderWidth: 450,
-    renderHeight: 424,
-    anchorX: 0.0143,
-    anchorY: 0.0795,
-  },
-  eraser: {
-    src: '/assets/whiteboard/hand-eraser.png',
-    renderWidth: 405,
-    renderHeight: 410,
-    anchorX: 0.112,
-    anchorY: 0.318,
-  },
-};
-
-const loadedImages: Partial<Record<HandSpriteMode, HTMLImageElement>> = {};
-const readyCallbacks = new Set<() => void>();
-let loadStarted = false;
-
-function allSpritesReady(): boolean {
-  return (['marker', 'eraser'] as HandSpriteMode[]).every((mode) => isPhotoHandSpriteReady(mode));
-}
-
-/** Returns true when the requested decoded hand+forearm sprite image is ready for synchronous drawImage. */
-export function isPhotoHandSpriteReady(mode: HandSpriteMode): boolean {
-  const img = loadedImages[mode];
-  return Boolean(img && img.complete && img.naturalWidth > 0);
+export interface VectorPencilPlacement {
+  tool: VectorCursorTool;
+  tilt: number;
+  isLifted: boolean;
+  offsetX: number;
+  offsetY: number;
+  alpha: number;
 }
 
 /**
- * Lazily preloads photographic transparent hand+forearm sprites and notifies callers
- * once decoding completes so paused initial frames redraw automatically.
+ * Computes pure vector geometry for a lightweight mechanical pencil / studio eraser cursor
+ * anchored strictly at `(pt.x, pt.y)` with no external bitmap images.
  */
-export function ensureWhiteboardHandSprites(onReady?: () => void): () => void {
-  if (onReady) {
-    if (allSpritesReady()) {
-      onReady();
-      return () => {};
-    }
-    readyCallbacks.add(onReady);
-  }
-
-  if (!loadStarted && typeof Image !== 'undefined') {
-    loadStarted = true;
-    (['marker', 'eraser'] as HandSpriteMode[]).forEach((mode) => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => {
-        readyCallbacks.forEach((cb) => cb());
-      };
-      img.src = HAND_SPRITE_SPECS[mode].src;
-      loadedImages[mode] = img;
-    });
-  }
-
-  return () => {
-    if (onReady) readyCallbacks.delete(onReady);
-  };
-}
-
-/**
- * Computes pure transform geometry for anchoring a hand+forearm sprite so the marker nib
- * or felt eraser pad tracks `pt` with subtle natural wrist tilt and lift elevation.
- */
-export function computePhotoHandPlacement(pt: InkTip, mode: HandSpriteMode, isActivelyWriting: boolean) {
-  const spec = HAND_SPRITE_SPECS[mode];
+export function computeVectorPencilPlacement(
+  pt: InkTip,
+  isActivelyWriting: boolean
+): VectorPencilPlacement {
+  const tool: VectorCursorTool = pt.tool === 'eraser' ? 'eraser' : 'pencil';
   const isLifted = Boolean(pt.lifted) || !isActivelyWriting;
-  const liftScale = isLifted ? 1.035 : 1.0;
-  const drawW = spec.renderWidth * liftScale;
-  const drawH = spec.renderHeight * liftScale;
   const rawAngle = pt.angle ?? 0;
-  // Gentle clamped wrist micro-articulation keeps the forearm naturally grounded off-frame
-  const wristTilt = mode === 'eraser' ? Math.sin(rawAngle) * 0.03 : Math.cos(rawAngle) * 0.042;
+  const tilt =
+    tool === 'eraser'
+      ? -Math.PI * 0.2 + Math.sin(rawAngle) * 0.08
+      : -Math.PI * 0.29 + Math.cos(rawAngle) * 0.11;
   return {
-    drawX: -drawW * spec.anchorX,
-    drawY: -drawH * spec.anchorY,
-    drawW,
-    drawH,
-    wristTilt,
+    tool,
+    tilt,
     isLifted,
+    offsetX: isLifted ? 3 : 0,
+    offsetY: isLifted ? -4 : 0,
+    alpha: isLifted ? 0.56 : 0.96,
   };
 }
 
 /**
- * Composites the photographic transparent hand+forearm sprite over `pt` when decoded.
- * Returns false in headless tests or before image decode completes so callers can fall back cleanly.
+ * Draws a crisp vector pencil (or studio eraser block when `pt.tool === 'eraser'`)
+ * directly onto a 2D canvas without importing any external images.
  */
-export function drawPhotoHandSpriteCursor(
+export function drawVectorPencilCursor(
   ctx: CanvasRenderingContext2D,
   pt: InkTip,
-  mode: HandSpriteMode,
   isPaper: boolean,
-  isActivelyWriting: boolean
-): boolean {
-  const img = loadedImages[mode];
-  if (!img || !img.complete || img.naturalWidth === 0) {
-    ensureWhiteboardHandSprites();
-    return false;
-  }
-
-  const place = computePhotoHandPlacement(pt, mode, isActivelyWriting);
+  isActivelyWriting = true
+): void {
+  const place = computeVectorPencilPlacement(pt, isActivelyWriting);
   ctx.save();
-  ctx.translate(pt.x, pt.y);
-  if (place.isLifted) {
-    ctx.translate(4, -5);
+  ctx.translate(pt.x + place.offsetX, pt.y + place.offsetY);
+  ctx.rotate(place.tilt);
+  ctx.globalAlpha *= place.alpha;
+
+  if (place.tool === 'eraser') {
+    ctx.fillStyle = isPaper ? '#F8FAFC' : '#E2E8F0';
+    ctx.strokeStyle = isPaper ? '#475569' : '#94A3B8';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(0, -8, 28, 16);
+
+    ctx.fillStyle = isPaper ? '#FDA4AF' : '#F472B6';
+    ctx.fillRect(0, -8, 8, 16);
+
+    ctx.fillStyle = isPaper ? '#1D4ED8' : '#3B82F6';
+    ctx.fillRect(10, -8, 12, 16);
+
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(28, -8);
+    ctx.lineTo(28, 8);
+    ctx.lineTo(0, 8);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+    return;
   }
-  ctx.rotate(place.wristTilt);
 
-  ctx.globalAlpha = place.isLifted ? 0.91 : 0.99;
-  ctx.shadowColor = isPaper
-    ? place.isLifted
-      ? 'rgba(15, 23, 42, 0.22)'
-      : 'rgba(15, 23, 42, 0.16)'
-    : 'rgba(0, 0, 0, 0.42)';
-  ctx.shadowBlur = place.isLifted ? 24 : 11;
-  ctx.shadowOffsetX = place.isLifted ? 14 : 6;
-  ctx.shadowOffsetY = place.isLifted ? 18 : 7;
+  // Fine sharpened wood cone (3 -> 12px) and graphite lead tip (0 -> 4px)
+  ctx.fillStyle = isPaper ? '#E7C99B' : '#CBD5E1';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(12, -3.4);
+  ctx.lineTo(12, 3.4);
+  ctx.closePath();
+  ctx.fill();
 
-  ctx.drawImage(img, place.drawX, place.drawY, place.drawW, place.drawH);
+  ctx.fillStyle = isPaper ? '#18181B' : '#93C5FD';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(4.2, -1.2);
+  ctx.lineTo(4.2, 1.2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Hexagonal matte pencil body (12 -> 56px)
+  ctx.fillStyle = isPaper ? '#F59E0B' : '#3B82F6';
+  ctx.fillRect(12, -3.4, 44, 6.8);
+
+  ctx.fillStyle = isPaper ? '#FBBF24' : '#60A5FA';
+  ctx.fillRect(12, -3.4, 44, 2.2);
+
+  ctx.fillStyle = isPaper ? '#D97706' : '#1D4ED8';
+  ctx.fillRect(12, 1.4, 44, 2.0);
+
+  // Subtle brass ferrule & pink cap eraser (56 -> 68px)
+  ctx.fillStyle = isPaper ? '#94A3B8' : '#CBD5E1';
+  ctx.fillRect(56, -3.5, 5, 7.0);
+
+  ctx.fillStyle = isPaper ? '#FB7185' : '#F472B6';
+  ctx.fillRect(61, -3.2, 6, 6.4);
+
   ctx.restore();
-  return true;
 }

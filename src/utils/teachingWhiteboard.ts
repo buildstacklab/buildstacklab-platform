@@ -22,7 +22,7 @@ import {
   drawSketchFilledRect,
 } from './sequentialStrokeHelper';
 import { drawSeamlessZoneMargin, renderPhysicalBoardBackdrop } from './whiteboardSurface';
-import { drawPhotoHandSpriteCursor, isPhotoHandSpriteReady } from './whiteboardHandSprites';
+import { drawVectorPencilCursor } from './whiteboardHandSprites';
 import { drawSketchPrimitive } from './whiteboardSketches';
 import {
   FONT_UI,
@@ -1861,90 +1861,12 @@ function drawStylusNibCursor(ctx: CanvasRenderingContext2D, pt: InkTip, isPaper:
   ctx.restore();
 }
 
-/** Draws an illustrated human hand holding a whiteboard dry-erase marker aligned cleanly at the active tip. */
+/** Draws a clean pure-vector pencil/eraser cursor anchored cleanly at the active ink point. */
 function drawHandMarkerCursor(ctx: CanvasRenderingContext2D, pt: InkTip, isPaper: boolean, isActivelyWriting = true) {
-  const spriteMode = pt.tool === 'eraser' ? 'eraser' : 'marker';
-  if (isPhotoHandSpriteReady(spriteMode)) {
-    if (spriteMode === 'marker' && isActivelyWriting && !pt.lifted) {
-      ctx.save();
-      drawCursorShadowAndBead(ctx, pt, isPaper, 0.96);
-      ctx.restore();
-    }
-    if (drawPhotoHandSpriteCursor(ctx, pt, spriteMode, isPaper, isActivelyWriting)) {
-      return;
-    }
-  }
-
   ctx.save();
-  const baseAlpha = isActivelyWriting ? 0.96 : 0.52;
-  drawCursorShadowAndBead(ctx, pt, isPaper, baseAlpha);
-
-  const tilt = -Math.PI * 0.27 + Math.cos(pt.angle ?? 0) * 0.12;
-  ctx.translate(pt.x, pt.y);
-  ctx.rotate(tilt);
-
-  // Felt chisel nib + marker collar
-  ctx.globalAlpha = baseAlpha;
-  ctx.fillStyle = isPaper ? '#1D4ED8' : '#60A5FA';
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(9, -2.8);
-  ctx.lineTo(9, 2.8);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(9, -4.2, 6, 8.4);
-
-  // White dry-erase marker barrel + blue end stripe
-  ctx.fillStyle = isPaper ? '#F8FAFC' : '#E2E8F0';
-  ctx.strokeStyle = isPaper ? '#94A3B8' : '#475569';
-  ctx.lineWidth = 1.2;
-  drawRoundedRectPath(ctx, 15, -5.2, 54, 10.4, 3);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#2563EB';
-  ctx.fillRect(57, -5.0, 10, 10.0);
-
-  // Stylized warm hand & fingers gripping marker barrel from upper-right (keeps left ink unobstructed)
-  const skinFill = '#F4C7A1';
-  const skinStroke = '#B47B56';
-  ctx.fillStyle = skinFill;
-  ctx.strokeStyle = skinStroke;
-  ctx.lineWidth = 1.3;
-
-  // Palm/knuckle bridge behind barrel
-  ctx.beginPath();
-  ctx.moveTo(28, 3);
-  ctx.quadraticCurveTo(54, 18, 72, 10);
-  ctx.quadraticCurveTo(79, -2, 66, -12);
-  ctx.quadraticCurveTo(44, -14, 28, -5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Index finger resting along top of marker
-  ctx.beginPath();
-  ctx.moveTo(22, -4.5);
-  ctx.quadraticCurveTo(34, -11, 52, -7.5);
-  ctx.quadraticCurveTo(55, -3.5, 49, -1.5);
-  ctx.quadraticCurveTo(33, -2, 22, -2.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Thumb wrapping gently underneath barrel
-  ctx.beginPath();
-  ctx.moveTo(25, 4.5);
-  ctx.quadraticCurveTo(37, 13, 50, 7.5);
-  ctx.quadraticCurveTo(52, 3, 45, 2.5);
-  ctx.quadraticCurveTo(34, 3, 25, 3);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
+  drawCursorShadowAndBead(ctx, pt, isPaper, isActivelyWriting ? 0.96 : 0.52);
   ctx.restore();
+  drawVectorPencilCursor(ctx, pt, isPaper, isActivelyWriting);
 }
 
 function getElementAnchorTip(

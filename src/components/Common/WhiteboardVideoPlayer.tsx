@@ -45,7 +45,6 @@ import {
   sampleChoreographyAtTime,
 } from '../../utils/whiteboardChoreography';
 import { computeElementFocusRect, getCameraFocusKey } from '../../utils/whiteboardCameraDirector';
-import { ensureWhiteboardHandSprites } from '../../utils/whiteboardHandSprites';
 import { MarkerAudioFoley } from '../../utils/markerAudioFoley';
 
 interface WhiteboardVideoPlayerProps {
@@ -99,7 +98,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [isNightMode, setIsNightMode] = useState(false);
   const [cursorStyle, setCursorStyle] = useState<BoardCursorStyle>('hand_marker');
   const [autoCamera, setAutoCamera] = useState(true);
-  const [handSpriteRev, setHandSpriteRev] = useState(0);
 
   const [tool, setTool] = useState<TeachingTool>('pan');
   const [penColorIdx, setPenColorIdx] = useState(1);
@@ -263,8 +261,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     cameraRef.current = { pan, zoom };
   }, [pan, zoom]);
 
-  useEffect(() => ensureWhiteboardHandSprites(() => setHandSpriteRev((v) => v + 1)), []);
-
   // Camera, playback, and voice hooks declared cleanly above.
 
   useEffect(() => {
@@ -336,7 +332,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     } else {
       foleyRef.current?.silence();
     }
-  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, handSpriteRev, isPlaying, markerSfxEnabled, userStrokes, activeStroke, pan, zoom, isNightMode]);
+  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, isPlaying, markerSfxEnabled, userStrokes, activeStroke, pan, zoom, isNightMode]);
 
   useEffect(() => {
     const onResize = () => focusStepCamera(activeStepIdx, false);
@@ -605,10 +601,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           <button
             type="button"
             onClick={() => setCursorStyle((c) => (c === 'hand_marker' ? 'stylus' : 'hand_marker'))}
-            title={cursorStyle === 'hand_marker' ? 'Cursor: Human Hand + Marker (click for Stylus)' : 'Cursor: Tablet Stylus (click for Hand + Marker)'}
+            title={cursorStyle === 'hand_marker' ? 'Cursor: Vector Pencil (click for Pen Nib)' : 'Cursor: Fine Pen Nib (click for Vector Pencil)'}
             style={{ backgroundColor: cursorStyle === 'hand_marker' ? '#1E3A8A' : '#1E293B', color: cursorStyle === 'hand_marker' ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 8px', fontSize: '10.5px', fontWeight: 600, cursor: 'pointer' }}
           >
-            {cursorStyle === 'hand_marker' ? 'Hand' : 'Stylus'}
+            {cursorStyle === 'hand_marker' ? 'Pencil' : 'Pen'}
           </button>
           <button type="button" onClick={() => setSubtitlesVisible((s) => !s)} title="Toggle Word-Synced Subtitles" style={{ backgroundColor: subtitlesVisible ? '#1E3A8A' : '#1E293B', color: subtitlesVisible ? '#93C5FD' : '#94A3B8', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             <Captions size={13} />

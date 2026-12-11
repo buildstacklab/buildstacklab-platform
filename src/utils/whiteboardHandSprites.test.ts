@@ -1,35 +1,60 @@
 import assert from 'node:assert/strict';
 import {
-  HAND_SPRITE_SPECS,
-  computePhotoHandPlacement,
-  drawPhotoHandSpriteCursor,
+  computeVectorPencilPlacement,
+  drawVectorPencilCursor,
 } from './whiteboardHandSprites';
 
 {
-  // 1. Both marker and eraser sprites define crisp positive dimensions & valid tip anchors
-  for (const mode of ['marker', 'eraser'] as const) {
-    const spec = HAND_SPRITE_SPECS[mode];
-    assert.ok(spec.renderWidth >= 300 && spec.renderHeight >= 300);
-    assert.ok(spec.anchorX > 0 && spec.anchorX < 0.25);
-    assert.ok(spec.anchorY > 0.04 && spec.anchorY < 0.45);
-  }
+  // 1. Active pencil cursor anchors cleanly without lift offset or image dependencies
+  const active = computeVectorPencilPlacement({ x: 200, y: 150, angle: 0.25 }, true);
+  assert.equal(active.tool, 'pencil');
+  assert.equal(active.isLifted, false);
+  assert.equal(active.offsetX, 0);
+  assert.equal(active.offsetY, 0);
+  assert.ok(active.tilt < -0.5 && active.tilt > -1.3);
 
-  // 2. Active marker anchors exact tip near origin with subtle bounded wrist articulation
-  const activeMarker = computePhotoHandPlacement({ x: 200, y: 150, angle: 0.25 }, 'marker', true);
-  assert.equal(activeMarker.isLifted, false);
-  assert.ok(Math.abs(activeMarker.drawX + activeMarker.drawW * HAND_SPRITE_SPECS.marker.anchorX) < 0.01);
-  assert.ok(Math.abs(activeMarker.wristTilt) <= 0.05, 'forearm must stay steady without wild spinning');
+  // 2. Lifted travel & eraser mode switch geometry cleanly
+  const lifted = computeVectorPencilPlacement({ x: 200, y: 150, lifted: true, angle: 1.4 }, true);
+  assert.equal(lifted.isLifted, true);
+  assert.ok(lifted.alpha < active.alpha);
 
-  // 3. Lifted travel & eraser mode scale gently and cap wrist tilt
-  const liftedMarker = computePhotoHandPlacement({ x: 200, y: 150, lifted: true, angle: 1.4 }, 'marker', true);
-  assert.equal(liftedMarker.isLifted, true);
-  assert.ok(liftedMarker.drawW > activeMarker.drawW, 'lifted hand should scale slightly closer to camera');
+  const eraser = computeVectorPencilPlacement({ x: 300, y: 200, tool: 'eraser' }, true);
+  assert.equal(eraser.tool, 'eraser');
 
-  const activeEraser = computePhotoHandPlacement({ x: 300, y: 200, angle: Math.PI, tool: 'eraser' }, 'eraser', true);
-  assert.equal(activeEraser.isLifted, false);
-  assert.ok(Math.abs(activeEraser.wristTilt) <= 0.04);
+  // 3. Draws vector pencil and eraser natively onto headless Canvas 2D mock with zero Image imports
+  let rotates = 0;
+  let fills = 0;
+  let rects = 0;
+  const mockCtx = {
+    globalAlpha: 1,
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {
+      rotates++;
+    },
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    closePath() {},
+    fill() {
+      fills++;
+    },
+    fillRect() {
+      rects++;
+    },
+    stroke() {
+      rects++;
+    },
+  } as unknown as CanvasRenderingContext2D;
 
-  // 4. Headless canvas safely reports false before browser image decode without throwing
-  const didDraw = drawPhotoHandSpriteCursor({} as CanvasRenderingContext2D, { x: 10, y: 10 }, 'marker', true, true);
-  assert.equal(didDraw, false);
+  drawVectorPencilCursor(mockCtx, { x: 10, y: 10, angle: 0.1 }, true, true);
+  assert.equal(rotates, 1);
+  assert.ok(fills >= 2 && rects >= 4, 'expected vector pencil cone, tip, barrel, ferrule, and eraser cap');
+
+  drawVectorPencilCursor(mockCtx, { x: 25, y: 25, tool: 'eraser' }, true, true);
+  assert.equal(rotates, 2);
 }
