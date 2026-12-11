@@ -3,6 +3,9 @@ package com.leetcode.problem.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leetcode.problem.security.JwtTokenProvider;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -12,7 +15,13 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.util.Base64;
+
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -182,5 +191,68 @@ class TeachingBoardControllerTest {
         mockMvc.perform(get("/api/teaching-board/saved/" + savedId)
                         .header("Authorization", "Bearer " + user1Token))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void exportPdfGeneratesMultiPageStudyGuideWithImagesAndSelectableNotes() throws Exception {
+        String token = jwtTokenProvider.generateToken("usr_pdf_wb", "pdf@test.local", "LEARNER");
+
+        BufferedImage img = new BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream imgOut = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", imgOut);
+        String dataUrl = "data:image/png;base64," + Base64.getEncoder().encodeToString(imgOut.toByteArray());
+
+        String reqBody = """
+                {
+                  "title": "Binary Tree Level Order Study Guide",
+                  "sceneImages": [%s],
+                  "lesson": {
+                    "title": "Binary Tree Level Order Study Guide",
+                    "topic": "BFS Queue Trace",
+                    "summary": "A FIFO queue processes nodes level by level.",
+                    "concreteExample": "root=[3,9,20] -> [[3],[9,20]]",
+                    "estimatedMinutes": 4,
+                    "steps": [
+                      {
+                        "heading": "1. Seed Queue with Root",
+                        "narration": "Push the root node before starting the level loop.",
+                        "takeaway": "Capture queue size at the start of each level.",
+                        "cueWords": ["queue", "level"],
+                        "elements": [
+                          { "type": "bullet", "text": "FIFO guarantees depth order" },
+                          { "type": "code", "text": "int size = q.size();\\n    process(size);" }
+                        ]
+                      },
+                      {
+                        "heading": "2. Expand Children Left to Right",
+                        "narration": "Pop each node in the current level and enqueue its children.",
+                        "elements": [
+                          { "type": "bullet", "text": "O(N) time and O(W) width space" }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """.formatted(objectMapper.writeValueAsString(dataUrl));
+
+        MvcResult pdfRes = mockMvc.perform(post("/api/teaching-board/export-pdf")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reqBody))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", containsString("application/pdf")))
+                .andReturn();
+
+        byte[] pdfBytes = pdfRes.getResponse().getContentAsByteArray();
+        assertTrue(pdfBytes.length > 400);
+        try (PDDocument doc = Loader.loadPDF(pdfBytes)) {
+            assertEquals(2, doc.getNumberOfPages());
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Binary Tree Level Order Study Guide"));
+            assertTrue(text.contains("Scene 1 of 2: 1. Seed Queue with Root"));
+            assertTrue(text.contains("Capture queue size at the start of each level."));
+            assertTrue(text.contains("int size = q.size();"));
+            assertTrue(text.contains("Scene 2 of 2: 2. Expand Children Left to Right"));
+        }
     }
 }

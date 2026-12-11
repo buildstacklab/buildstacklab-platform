@@ -30,6 +30,7 @@ models/Course.ts
 models/CourseDocument.ts
 models/CoursePageDto.ts
 models/Edge.ts
+models/ExportWhiteboardPdfRequest.ts
 models/GameIntuitionDto.ts
 models/GenerateMoreProblemsRequest.ts
 models/LoginRequest.ts

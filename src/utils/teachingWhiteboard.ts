@@ -53,7 +53,7 @@ export interface TeachingStroke {
 }
 
 export type TeachingTool = 'pan' | 'pen' | 'highlighter' | 'eraser';
-export type BoardCursorStyle = 'stylus' | 'hand_marker';
+export type BoardCursorStyle = 'stylus' | 'hand_marker' | 'none';
 
 export const STUDIO_SLIDE_WIDTH = 1120;
 export const STUDIO_SLIDE_HEIGHT = 620;
@@ -1956,7 +1956,7 @@ function renderSingleStepSlide(
     }
   }
   activeFocusTip = activeFocusTip || latestRevealedTip;
-  if (activeFocusTip) {
+  if (activeFocusTip && cursorStyle !== 'none') {
     if (cursorStyle === 'hand_marker') {
       drawHandMarkerCursor(ctx, activeFocusTip, palette.isPaper, Boolean(activeDrawingTip));
     } else {

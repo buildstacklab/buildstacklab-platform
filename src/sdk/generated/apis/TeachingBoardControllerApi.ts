@@ -15,6 +15,7 @@
 
 import * as runtime from '../runtime';
 import type {
+  ExportWhiteboardPdfRequest,
   SaveWhiteboardRequest,
   SavedWhiteboardDetailDto,
   SavedWhiteboardSummaryDto,
@@ -25,6 +26,8 @@ import type {
   TeachingVoiceRequest,
 } from '../models/index';
 import {
+    ExportWhiteboardPdfRequestFromJSON,
+    ExportWhiteboardPdfRequestToJSON,
     SaveWhiteboardRequestFromJSON,
     SaveWhiteboardRequestToJSON,
     SavedWhiteboardDetailDtoFromJSON,
@@ -47,11 +50,19 @@ export interface DeleteSavedWhiteboardRequest {
     id: string;
 }
 
+export interface ExportWhiteboardPdfOperationRequest {
+    exportWhiteboardPdfRequest: ExportWhiteboardPdfRequest;
+}
+
 export interface GenerateTeachingBoardLessonRequest {
     teachingBoardRequest: TeachingBoardRequest;
 }
 
 export interface GetSavedWhiteboardRequest {
+    id: string;
+}
+
+export interface GetSavedWhiteboardPdfRequest {
     id: string;
 }
 
@@ -95,6 +106,19 @@ export interface TeachingBoardControllerApiInterface {
 
     /**
      * 
+     * @param {ExportWhiteboardPdfRequest} exportWhiteboardPdfRequest 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof TeachingBoardControllerApiInterface
+     */
+    exportWhiteboardPdfRaw(requestParameters: ExportWhiteboardPdfOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Blob>>;
+
+    /**
+     */
+    exportWhiteboardPdf(requestParameters: ExportWhiteboardPdfOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Blob>;
+
+    /**
+     * 
      * @param {TeachingBoardRequest} teachingBoardRequest 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
@@ -118,6 +142,19 @@ export interface TeachingBoardControllerApiInterface {
     /**
      */
     getSavedWhiteboard(requestParameters: GetSavedWhiteboardRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SavedWhiteboardDetailDto>;
+
+    /**
+     * 
+     * @param {string} id 
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     * @memberof TeachingBoardControllerApiInterface
+     */
+    getSavedWhiteboardPdfRaw(requestParameters: GetSavedWhiteboardPdfRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Blob>>;
+
+    /**
+     */
+    getSavedWhiteboardPdf(requestParameters: GetSavedWhiteboardPdfRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Blob>;
 
     /**
      * 
@@ -232,6 +269,48 @@ export class TeachingBoardControllerApi extends runtime.BaseAPI implements Teach
 
     /**
      */
+    async exportWhiteboardPdfRaw(requestParameters: ExportWhiteboardPdfOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Blob>> {
+        if (requestParameters['exportWhiteboardPdfRequest'] == null) {
+            throw new runtime.RequiredError(
+                'exportWhiteboardPdfRequest',
+                'Required parameter "exportWhiteboardPdfRequest" was null or undefined when calling exportWhiteboardPdf().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearerAuth", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/api/teaching-board/export-pdf`,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: ExportWhiteboardPdfRequestToJSON(requestParameters['exportWhiteboardPdfRequest']),
+        }, initOverrides);
+
+        return new runtime.BlobApiResponse(response);
+    }
+
+    /**
+     */
+    async exportWhiteboardPdf(requestParameters: ExportWhiteboardPdfOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Blob> {
+        const response = await this.exportWhiteboardPdfRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     */
     async generateTeachingBoardLessonRaw(requestParameters: GenerateTeachingBoardLessonRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeachingBoardLessonDto>> {
         if (requestParameters['teachingBoardRequest'] == null) {
             throw new runtime.RequiredError(
@@ -308,6 +387,45 @@ export class TeachingBoardControllerApi extends runtime.BaseAPI implements Teach
      */
     async getSavedWhiteboard(requestParameters: GetSavedWhiteboardRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SavedWhiteboardDetailDto> {
         const response = await this.getSavedWhiteboardRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     */
+    async getSavedWhiteboardPdfRaw(requestParameters: GetSavedWhiteboardPdfRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Blob>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling getSavedWhiteboardPdf().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearerAuth", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+        const response = await this.request({
+            path: `/api/teaching-board/saved/{id}/pdf`.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id']))),
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.BlobApiResponse(response);
+    }
+
+    /**
+     */
+    async getSavedWhiteboardPdf(requestParameters: GetSavedWhiteboardPdfRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Blob> {
+        const response = await this.getSavedWhiteboardPdfRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -469,10 +587,10 @@ export class TeachingBoardControllerApi extends runtime.BaseAPI implements Teach
     async synthesizeAlignedTeachingVoice(requestParameters: SynthesizeAlignedTeachingVoiceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeachingVoiceAlignedDto | null | undefined > {
         const response = await this.synthesizeAlignedTeachingVoiceRaw(requestParameters, initOverrides);
         switch (response.raw.status) {
-            case 204:
-                return null;
             case 200:
                 return await response.value();
+            case 204:
+                return null;
             default:
                 return await response.value();
         }

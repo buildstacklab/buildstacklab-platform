@@ -432,6 +432,25 @@ export const api = {
       return true;
     }, false),
 
+  exportWhiteboardPdf: (req: {
+    title?: string;
+    lesson: TeachingBoardLessonDto;
+    sceneImages?: string[];
+  }): Promise<Blob | null> =>
+    sdkClient.tryCall(
+      async () =>
+        (await sdkClient.teachingBoard.exportWhiteboardPdf({
+          exportWhiteboardPdfRequest: req,
+        })) ?? null,
+      null
+    ),
+
+  getSavedWhiteboardPdf: (id: string): Promise<Blob | null> =>
+    sdkClient.tryCall(
+      async () => (await sdkClient.teachingBoard.getSavedWhiteboardPdf({ id })) ?? null,
+      null
+    ),
+
   // OpenAPI Contract Spec
   getOpenApiSpec: (): Promise<Record<string, unknown> | null> => sdkClient.getOpenApiSpec(),
 

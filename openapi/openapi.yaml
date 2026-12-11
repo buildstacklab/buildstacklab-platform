@@ -435,9 +435,6 @@ paths:
               $ref: "#/components/schemas/TeachingVoiceRequest"
         required: true
       responses:
-        "204":
-          description: Voice provider unconfigured or unavailable; client should use
-            browser speech synthesis
         "200":
           description: Synthesized MP3 audio clip (base64) with word-level alignment
             timestamps
@@ -445,6 +442,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeachingVoiceAlignedDto"
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
   /api/teaching-board/saved:
     get:
       tags:
@@ -510,6 +510,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeachingBoardLessonDto"
+  /api/teaching-board/export-pdf:
+    post:
+      tags:
+      - teaching-board-controller
+      operationId: exportWhiteboardPdf
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportWhiteboardPdfRequest"
+        required: true
+      responses:
+        "200":
+          description: Generated whiteboard study guide PDF
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
   /api/submissions:
     get:
       tags:
@@ -1389,6 +1408,25 @@ paths:
       responses:
         "200":
           description: OK
+  /api/teaching-board/saved/{id}/pdf:
+    get:
+      tags:
+      - teaching-board-controller
+      operationId: getSavedWhiteboardPdf
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Study guide PDF for a saved whiteboard lesson
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
   /api/submissions/{id}:
     get:
       tags:
@@ -2232,6 +2270,25 @@ components:
           default: 6
       description: Request to generate a narrated interactive whiteboard teaching
         lesson from PDF content or a topic
+    ExportWhiteboardPdfRequest:
+      required:
+      - lesson
+      type: object
+      properties:
+        title:
+          maxLength: 255
+          minLength: 0
+          type: string
+        lesson:
+          $ref: "#/components/schemas/TeachingBoardLessonDto"
+        sceneImages:
+          maxItems: 30
+          minItems: 0
+          type: array
+          items:
+            type: string
+      description: Request payload to assemble a multi-page study PDF from a whiteboard
+        lesson and rendered scene snapshots
     SubmitCodeRequest:
       required:
       - code

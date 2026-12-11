@@ -20,6 +20,7 @@ export * from './Course';
 export * from './CourseDocument';
 export * from './CoursePageDto';
 export * from './Edge';
+export * from './ExportWhiteboardPdfRequest';
 export * from './GameIntuitionDto';
 export * from './GenerateMoreProblemsRequest';
 export * from './LoginRequest';

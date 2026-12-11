@@ -26,8 +26,11 @@ import {
   Maximize2,
   Minimize2,
   Scan,
+  FileText,
 } from 'lucide-react';
-import type { TeachingBoardLessonDto, TeachingBoardStepDto } from '../../services/api';
+import api, { type TeachingBoardLessonDto, type TeachingBoardStepDto } from '../../services/api';
+import { renderLessonSceneSnapshots } from '../../utils/whiteboardSnapshot';
+import { WhiteboardPdfPreviewModal } from './WhiteboardPdfPreviewModal';
 import { useTeachingVoicePlayback } from '../../hooks/useTeachingVoicePlayback';
 import {
   BoardCamera,
@@ -109,6 +112,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [zoom, setZoom] = useState(0.84);
   const [isRecording, setIsRecording] = useState(false);
   const [recElapsedSec, setRecElapsedSec] = useState(0);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [pdfPreviewBlob, setPdfPreviewBlob] = useState<Blob | null>(null);
   const [isFullview, setIsFullview] = useState(false);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
 
@@ -318,6 +323,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     setStepProgress(lesson ? 0.02 : 1);
     setCurrentAudioMs(undefined);
     setUserStrokes([]);
+    setPdfPreviewBlob(null);
     if (lesson?.steps?.length) {
       focusStepCamera(0, false, lesson.steps.length);
       setIsPlaying(autoPlayOnLessonChange);
@@ -398,6 +404,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (pdfPreviewBlob) return;
       const target = e.target as HTMLElement | null;
       const isEditable = Boolean(
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
@@ -420,7 +427,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isFullview, lesson, exitFullview, toggleFullview]);
+  }, [isFullview, lesson, pdfPreviewBlob, exitFullview, toggleFullview]);
 
   useEffect(() => {
     const prev = prevContainerSizeRef.current;
@@ -570,6 +577,30 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     recorder.start(500);
     recorderRef.current = recorder;
     setIsRecording(true);
+  };
+
+  const handleExportPdf = async () => {
+    if (!lesson || !lesson.steps?.length || isExportingPdf) return;
+    setLocalError(null);
+    onError?.(null);
+    setIsExportingPdf(true);
+    try {
+      const sceneImages = renderLessonSceneSnapshots(lesson);
+      const blob = await api.exportWhiteboardPdf({
+        title: lesson.title || title,
+        lesson,
+        sceneImages,
+      });
+      if (!blob) {
+        const msg = 'Could not generate whiteboard PDF. Please try again.';
+        setLocalError(msg);
+        onError?.(msg);
+        return;
+      }
+      setPdfPreviewBlob(blob);
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   const selectStep = (idx: number) => {
@@ -744,6 +775,29 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           </button>
           <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Paper Ink / Chalkboard" style={{ backgroundColor: '#1E293B', color: '#FBBF24', border: '1px solid #334155', borderRadius: '5px', padding: '5px 7px', cursor: 'pointer' }}>
             {isNightMode ? <Sun size={13} /> : <Moon size={13} />}
+          </button>
+          <button
+            type="button"
+            disabled={!lesson || !lesson.steps?.length || isExportingPdf}
+            onClick={() => void handleExportPdf()}
+            title="Generate & View Readable Whiteboard Study PDF"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              backgroundColor: '#1E293B',
+              color: !lesson || !lesson.steps?.length ? '#64748B' : '#E2E8F0',
+              border: '1px solid #334155',
+              borderRadius: '5px',
+              padding: '5px 9px',
+              fontSize: '11px',
+              fontWeight: 600,
+              cursor: !lesson || !lesson.steps?.length ? 'not-allowed' : isExportingPdf ? 'wait' : 'pointer',
+              opacity: !lesson || !lesson.steps?.length ? 0.55 : 1,
+            }}
+          >
+            {isExportingPdf ? <Loader2 size={12} className="animate-spin" /> : <FileText size={13} />}
+            <span>{isExportingPdf ? 'Building PDF...' : 'PDF'}</span>
           </button>
           <button
             type="button"
@@ -1015,6 +1069,13 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           </div>
         </div>
       )}
+
+      <WhiteboardPdfPreviewModal
+        isOpen={Boolean(pdfPreviewBlob)}
+        title={lesson?.title || title}
+        pdfBlob={pdfPreviewBlob}
+        onClose={() => setPdfPreviewBlob(null)}
+      />
     </div>
   );
 };
