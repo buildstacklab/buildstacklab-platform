@@ -31,6 +31,7 @@ import {
   drawBalanceScalePrimitive,
   drawTimelineBarsPrimitive,
   drawTreeGraphPrimitive,
+  fitInkLabel,
   getCachedRoughDrawable,
   hashDiagramSeed,
   traceRoundedRect,
@@ -990,12 +991,12 @@ function drawFlowPrimitive(
 
       const txtP = allocWeightedSlot(stageP, 1, stageWeights);
       if (txtP > 0.005) {
-        const labelMaxW = Math.max(48, boxW - 16);
-        const dims = measureHandwrittenText(label, 13.5, labelMaxW, 'print');
-        const labelY = boxY + Math.max(4, (boxH - dims.height) * 0.5);
-        const lRes = drawAlignedHandwrittenText(ctx, label, bx + 8, labelY, txtP, {
+        const labelMaxW = Math.max(48, boxW - 14);
+        const fitted = fitHandwrittenTextToHeight(label, labelMaxW, Math.max(24, boxH - 12), 13.5, 'print');
+        const labelY = boxY + Math.max(4, (boxH - fitted.height) * 0.5);
+        const lRes = drawAlignedHandwrittenText(ctx, label, bx + 7, labelY, txtP, {
           color: highlighted ? accent.stroke : palette.textPrimary,
-          fontSize: 13.5,
+          fontSize: fitted.fontSize,
           maxWidth: labelMaxW,
           style: 'print',
           penWidth: highlighted ? 1.45 : 1.3,
@@ -1111,15 +1112,16 @@ function drawWorkedArray(
 
       const hdrP = allocWeightedSlot(slot, 1, cellPhases);
       if (hdrP > 0.005) {
+        const fittedHdr = fitInkLabel(topHeader, 11.5, Math.max(24, cellW - 4));
         const hRes = drawAlignedHandwrittenText(
           ctx,
-          topHeader,
+          fittedHdr,
           cx,
           cellY - 20,
           hdrP,
           {
             color: isHighlighted ? accent.stroke : palette.textSecondary,
-            fontSize: 12,
+            fontSize: 11.5,
             maxWidth: cellW,
             style: 'print',
             penWidth: 1.25,
@@ -1131,18 +1133,20 @@ function drawWorkedArray(
 
       const valP = allocWeightedSlot(slot, 2, cellPhases);
       if (valP > 0.005) {
+        const valFont = isHighlighted ? (cellW < 64 ? 13 : 16.5) : (cellW < 64 ? 12.5 : 15);
+        const fittedVal = fitInkLabel(String(val), valFont, Math.max(22, cellW - 8));
         const vRes = drawAlignedHandwrittenText(
           ctx,
-          String(val),
+          fittedVal,
           cx + 4,
-          cellY + Math.max(6, (cellH - 22) * 0.5),
+          cellY + Math.max(6, (cellH - valFont * 1.25) * 0.5),
           valP,
           {
             color: isHighlighted ? accent.stroke : palette.textPrimary,
-            fontSize: isHighlighted ? 17 : 15.5,
+            fontSize: valFont,
             maxWidth: Math.max(24, cellW - 8),
             style: 'print',
-            penWidth: isHighlighted ? 1.65 : 1.45,
+            penWidth: isHighlighted ? 1.6 : 1.4,
             align: 'center',
           }
         );
@@ -1935,20 +1939,9 @@ function renderSingleStepSlide(
     isContinuousBoard
   );
 
-  // Render subtle ghost continuity of previous beat's visual sketch when keepPrevious is set
-  if (isActive && step.keepPrevious && previousStep?.elements) {
-    ctx.save();
-    ctx.globalAlpha = palette.isPaper ? 0.32 : 0.24;
-    const prevMeasured = new Map<string, MeasuredBox>();
-    const prevNonHeaders = previousStep.elements.filter((e) => (e.type || '').toLowerCase() !== 'heading');
-    prevNonHeaders.forEach((pel) => {
-      if (!pel.targetId) drawStepElement(ctx, pel, bandTop + 22, 1, palette, prevMeasured);
-    });
-    prevNonHeaders.forEach((pel) => {
-      if (pel.targetId) drawStepElement(ctx, pel, bandTop + 22, 1, palette, prevMeasured);
-    });
-    ctx.restore();
-  }
+  // Never double-render previousStep ghost strokes onto the same coordinate region as active elements;
+  // adjacent steps remain visible cleanly in their own slide frame on the continuous board.
+  void previousStep;
 
   const elements = step.elements || [];
   const measuredMap = new Map<string, MeasuredBox>();

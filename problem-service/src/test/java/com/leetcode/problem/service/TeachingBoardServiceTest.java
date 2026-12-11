@@ -698,4 +698,30 @@ class TeachingBoardServiceTest {
         assertEquals(5, dgm.getLayers().size());
         assertTrue(dgm.getWidth() >= 900, "6+ node diagrams should receive full-width band layout");
     }
+
+    @Test
+    void buildsDomainAdaptiveFallbackAndNormalizesExtendedUnicodeForNonCodingTopics() {
+        GroqChatClient disabledGroq = Mockito.mock(GroqChatClient.class);
+        when(disabledGroq.isConfigured()).thenReturn(false);
+
+        TeachingBoardService service = new TeachingBoardService(disabledGroq, objectMapper);
+        TeachingBoardLessonDto asm = service.generateLesson(new TeachingBoardRequest(
+                "Attack Surface Management (ASM)",
+                "Attack Surface Management continuously discovers EASM, CAASM, DRP, and IASM exposures across cloud and internet assets.",
+                "EASM, CAASM, DRP, IASM",
+                4
+        ));
+
+        assertEquals("FALLBACK", asm.getSourceMode());
+        assertTrue(asm.getSteps().get(0).getElements().stream().anyMatch(e -> "diagram".equals(e.getType())),
+                "non-coding concept fallback should start with a universal diagram");
+        boolean hasFakeAlgo = asm.getSteps().stream()
+                .flatMap(s -> s.getElements().stream())
+                .anyMatch(e -> "worked_array".equals(e.getType()) || "code_spotlight".equals(e.getType())
+                        || (e.getItems() != null && e.getItems().stream().anyMatch(it -> it.contains("O(N^2)"))));
+        assertFalse(hasFakeAlgo, "cybersecurity/concept lessons must not emit fake DSA arrays or O(N^2) code");
+
+        String cleaned = TeachingBoardService.toInkSafeAscii("Brute\u2011force \u2208 set\u2081 \u2227 ok\u2705 48\u202fh \u0394");
+        assertEquals("Brute-force in set1 & ok[ok] 48 h Delta", cleaned);
+    }
 }

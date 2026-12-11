@@ -61,9 +61,16 @@ public class TeachingBoardService {
     private static final Pattern SVG_PATH_DISALLOWED = Pattern.compile("[^MmLlHhVvCcSsQqTtAaZzEe0-9.,\\s+-]");
     private static final String[][] INK_UNICODE_REPLACEMENTS = {
             {"\u2194", "<->"}, {"\u21d4", "<->"},
-            {"\u2192", "->"}, {"\u21d2", "->"},
+            {"\u2192", "->"}, {"\u21d2", "->"}, {"\u2190", "<-"},
             {"\u2260", "!="}, {"\u2264", "<="}, {"\u2265", ">="}, {"\u2248", "~="},
-            {"\u2212", "-"}, {"\u03a3", "Sum "}, {"\u2022", "-"}, {"\u2713", "ok"},
+            {"\u226b", ">>"}, {"\u226a", "<<"},
+            {"\u2208", " in "}, {"\u2227", " & "}, {"\u2228", " or "}, {"\u2295", " XOR "},
+            {"\u2212", "-"}, {"\u2011", "-"}, {"\u2013", "-"}, {"\u2014", "-"},
+            {"\u00d7", "x"}, {"\u03a3", "Sum "}, {"\u0394", "Delta"},
+            {"\u2080", "0"}, {"\u2081", "1"}, {"\u2082", "2"}, {"\u2083", "3"}, {"\u2084", "4"},
+            {"\u2085", "5"}, {"\u2086", "6"}, {"\u2087", "7"}, {"\u2088", "8"}, {"\u2089", "9"},
+            {"\u2022", "-"}, {"\u2713", "ok"}, {"\u2705", "[ok]"},
+            {"\u202f", " "}, {"\u00a0", " "}, {"\u200b", ""},
             {"\u2019", "'"}, {"\u2018", "'"}, {"\u201c", "\""}, {"\u201d", "\""}, {"\u2026", "..."}
     };
 
@@ -481,14 +488,15 @@ public class TeachingBoardService {
         String kind = planStep.visualKind != null ? planStep.visualKind.trim().toLowerCase(Locale.ROOT) : "";
 
         boolean addedPrimaryLeft = false;
-        if ("vector_scene".equals(kind) && planStep.vectorOps != null && !planStep.vectorOps.isEmpty()) {
+            boolean hasDiagItems = planStep.traceItems != null && planStep.traceItems.size() >= 2;
+            if ("vector_scene".equals(kind) && planStep.vectorOps != null && !planStep.vectorOps.isEmpty()) {
             TeachingBoardElementDto vec = studioEl("vector_scene", nonBlankOr(planStep.workedState, nonBlankOr(planStep.heading, "Visual Diagram")),
                     56, 102, 460, 245, "blue", cue1, "sketch", List.of(), List.of());
             vec.setId(primaryTargetId);
             vec.setVectorOps(sanitizeVectorOps(planStep.vectorOps, "blue"));
             elements.add(vec);
             addedPrimaryLeft = true;
-        } else if ("diagram".equals(kind) && planStep.traceItems != null && !planStep.traceItems.isEmpty()) {
+        } else if ("diagram".equals(kind) && hasDiagItems) {
             boolean isWide = planStep.traceItems.size() >= 6;
             TeachingBoardElementDto dgm = studioEl("diagram", nonBlankOr(planStep.workedState, nonBlankOr(planStep.heading, "Architecture")),
                     56, 102, isWide ? 920 : 460, isWide ? 280 : 250, "blue", cue1, "sketch",
@@ -500,7 +508,7 @@ public class TeachingBoardService {
             if (isWide) dgm.setZone("bottom_code");
             elements.add(dgm);
             addedPrimaryLeft = true;
-        } else if ("grid_matrix".equals(kind) && planStep.traceItems != null && !planStep.traceItems.isEmpty()) {
+        } else if ("grid_matrix".equals(kind) && hasDiagItems) {
             TeachingBoardElementDto grid = studioEl("grid_matrix", nonBlankOr(planStep.workedState, "Grid State"),
                     56, 102, 460, 245, "blue", cue1, "sketch",
                     planStep.traceItems, planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
@@ -882,6 +890,14 @@ public class TeachingBoardService {
         boolean isMathOrMl = lowerContent.contains("neural") || lowerContent.contains("regression")
                 || lowerContent.contains("relu") || lowerContent.contains("gradient")
                 || lowerContent.contains("sigmoid");
+        boolean isCodingOrAlgo = hasSampleArray
+                || lowerContent.contains("algorithm") || lowerContent.contains("leetcode")
+                || lowerContent.contains("time complexity") || lowerContent.contains("big o")
+                || lowerContent.contains("dynamic programming") || lowerContent.contains("knapsack")
+                || lowerContent.contains("array") || lowerContent.contains("binary search");
+        if (!isMathOrMl && !isCodingOrAlgo) {
+            return buildUniversalConceptFallbackLesson(title, topic, targetMinutes, snippets);
+        }
 
         TeachingBoardElementDto s1Visual;
         if (isMathOrMl) {
@@ -1068,6 +1084,94 @@ public class TeachingBoardService {
         return lesson;
     }
 
+    private TeachingBoardLessonDto buildUniversalConceptFallbackLesson(
+            String title, String topic, int targetMinutes, List<String> snippets) {
+        String c1 = !snippets.isEmpty() ? snippets.get(0) : "Define the core boundary and active components clearly";
+        String c2 = snippets.size() > 1 ? snippets.get(1) : "Map how each layer feeds continuous monitoring and analysis";
+        String c3 = snippets.size() > 2 ? snippets.get(2) : "Compare known baseline visibility against unknown blind spots";
+        String c4 = snippets.size() > 3 ? snippets.get(3) : "Prioritize real exposure risk before routing remediation";
+
+        TeachingBoardElementDto dgm = studioEl("diagram", abbreviate(title, 36),
+                56, 102, 460, 245, "blue", "map", "sketch",
+                List.of("src|Source|actor||normal", "disc|Discover|cloud||active", "inv|Classify|box||active", "act|Remediate|cylinder||goal"),
+                List.of(1));
+        dgm.setId("u_s1_dgm");
+        dgm.setXLabel("LR");
+        dgm.setLayers(List.of("src->disc|expose|solid|warn", "disc->inv|enrich|solid|active", "inv->act|fix|solid|goal"));
+
+        TeachingBoardStepDto s1 = new TeachingBoardStepDto(
+                1,
+                "1. Big Picture: " + abbreviate(title, 34),
+                "Let's map out the big picture for " + title + ". " + c1 + ". Notice how information moves step-by-step from discovery straight through continuous action.",
+                32,
+                List.of(
+                        studioEl("heading", abbreviate(title, 42), 48, 26, 0, 0, "slate", "", "reveal", List.of(), List.of()),
+                        dgm,
+                        studioEl("handwrite", abbreviate(c1, 40), 556, 112, 440, 40, "blue", "map", "write", List.of(), List.of()),
+                        studioEl("handwrite", abbreviate(topic, 40), 556, 164, 440, 40, "green", "action", "write", List.of(), List.of())
+                )
+        );
+        s1.setTakeaway(abbreviate(c1, 88));
+        s1.setCueWords(List.of("map", "discovery", "action"));
+
+        TeachingBoardStepDto s2 = new TeachingBoardStepDto(
+                2,
+                "2. Core Operational Flow",
+                "Now trace how the mechanism unfolds in practice. " + c2 + ". Each stage narrows signal from raw noise down to what truly needs attention.",
+                32,
+                List.of(
+                        studioEl("heading", "Core Workflow Stages", 48, 26, 0, 0, "blue", "", "reveal", List.of(), List.of()),
+                        studioEl("flow", "Execution Stages", 56, 106, 460, 175, "blue", "trace", "sketch",
+                                List.of("1. Capture", "2. Enrich", "3. Act"), List.of(1)),
+                        studioEl("handwrite", abbreviate(c2, 40), 556, 112, 440, 40, "slate", "trace", "write", List.of(), List.of()),
+                        studioEl("handwrite", abbreviate(c4, 40), 556, 164, 440, 40, "amber", "signal", "write", List.of(), List.of())
+                )
+        );
+        s2.setTakeaway(abbreviate(c2, 88));
+        s2.setCueWords(List.of("trace", "signal"));
+
+        TeachingBoardStepDto s3 = new TeachingBoardStepDto(
+                3,
+                "3. Key Distinctions & Tradeoffs",
+                "Pause and compare the core dimensions side-by-side. " + c3 + ". Seeing where coverage differs makes blind spots obvious.",
+                32,
+                List.of(
+                        studioEl("heading", "Side-by-Side Comparison", 48, 26, 0, 0, "green", "", "reveal", List.of(), List.of()),
+                        studioEl("table", "Dimension Overview", 56, 102, 460, 210, "green", "compare", "sketch",
+                                List.of("Layer | Role", "Baseline | Known scope", "Continuous | Hidden gaps"), List.of(2)),
+                        studioEl("handwrite", abbreviate(c3, 40), 556, 118, 440, 40, "green", "compare", "write", List.of(), List.of())
+                )
+        );
+        s3.setTakeaway(abbreviate(c3, 88));
+        s3.setCueWords(List.of("compare", "gaps"));
+
+        TeachingBoardStepDto s4 = new TeachingBoardStepDto(
+                4,
+                "4. Practical Takeaways",
+                "Bring all the pieces together cleanly for " + title + ". " + c4 + ". Keep the loop continuous rather than treating it as a one-time snapshot.",
+                30,
+                List.of(
+                        studioEl("heading", "Key Takeaways Recap", 48, 26, 0, 0, "violet", "", "reveal", List.of(), List.of()),
+                        studioEl("box", "Core Principles", 56, 102, 940, 230, "violet", "together", "reveal",
+                                List.of(abbreviate(c1, 72), abbreviate(c2, 72), abbreviate(c4, 72)), List.of())
+                )
+        );
+        s4.setTakeaway(abbreviate(c4, 88));
+        s4.setCueWords(List.of("together", "continuous"));
+
+        TeachingBoardLessonDto lesson = new TeachingBoardLessonDto(
+                title,
+                topic,
+                "Visual studio walkthrough of " + title,
+                targetMinutes,
+                "FALLBACK",
+                List.of(s1, s2, s3, s4)
+        );
+        lesson.setConcreteExample(abbreviate(topic, 44));
+        lesson.setPedagogyMode("INTUITION_STUDIO");
+        return lesson;
+    }
+
     private static String buildCompactContentExcerpt(String raw, int maxChars) {
         if (raw == null || maxChars <= 0) return "";
         String trimmed = raw.trim();
@@ -1131,7 +1235,7 @@ public class TeachingBoardService {
                 out = out.replace(pair[0], pair[1]);
             }
         }
-        return out.replaceAll("Sum\\s{2,}", "Sum ");
+        return out.replaceAll("Sum\\s{2,}", "Sum ").replaceAll("[^\\x20-\\x7E\\n]", " ").replaceAll(" {2,}", " ").trim();
     }
 
     private static List<String> filterCueWordsInNarration(List<String> cues, String narration) {

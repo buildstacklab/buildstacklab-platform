@@ -228,6 +228,9 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
     return t !== 'heading' && !el.targetId && !isFullWidthBand(el) && !isRightColumnNote(el);
   });
 
+  const columnElements: TeachingBoardElementDto[] = [];
+  const fullWidthElements: TeachingBoardElementDto[] = [];
+
   for (const el of resolved) {
     const type = (el.type || '').toLowerCase();
     if (el.targetId || type === 'arrow' || type === 'pointer_move') continue;
@@ -240,21 +243,29 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
     }
 
     if (isFullWidthBand(el)) {
-      const targetX = Math.max(LEFT_ZONE_X, Math.min(80, el.x ?? LEFT_ZONE_X));
-      const nextY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, Math.max(leftCursorY, rightCursorY), 520) + 2;
-      leftCursorY = nextY;
-      rightCursorY = nextY;
-      if (el.id) byId.set(el.id, el);
-      continue;
+      fullWidthElements.push(el);
+    } else {
+      columnElements.push(el);
     }
+  }
 
+  const leftRightEdge = LEFT_ZONE_X + LEFT_ZONE_MAX_W;
+  for (const el of columnElements) {
     if (isRightColumnNote(el)) {
       const targetX = hasLeftVisual ? Math.max(RIGHT_ZONE_X, el.x ?? RIGHT_ZONE_X) : Math.max(LEFT_ZONE_X, el.x ?? LEFT_ZONE_X);
       rightCursorY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, rightCursorY);
     } else {
-      const targetX = Math.max(LEFT_ZONE_X, Math.min(120, el.x ?? LEFT_ZONE_X));
-      leftCursorY = placeColumnElement(el, targetX, LEFT_ZONE_MAX_W, leftCursorY) + 2;
+      const targetX = Math.max(LEFT_ZONE_X, Math.min(96, el.x ?? LEFT_ZONE_X));
+      leftCursorY = placeColumnElement(el, targetX, Math.max(220, leftRightEdge - targetX), leftCursorY) + 2;
     }
+    if (el.id) byId.set(el.id, el);
+  }
+
+  for (const el of fullWidthElements) {
+    const targetX = Math.max(LEFT_ZONE_X, Math.min(80, el.x ?? LEFT_ZONE_X));
+    const nextY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, Math.max(leftCursorY, rightCursorY), 520) + 2;
+    leftCursorY = nextY;
+    rightCursorY = nextY;
     if (el.id) byId.set(el.id, el);
   }
 
