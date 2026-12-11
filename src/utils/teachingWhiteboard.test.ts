@@ -16,11 +16,13 @@ function createMockCanvas2d(): {
   fillTextCalls: string[];
   rotateCount: () => number;
   redCircleXs: () => number[];
+  lineDashCount: () => number;
 } {
   const fillTextCalls: string[] = [];
   let currentPathXs: number[] = [];
   const redXs: number[] = [];
   let rotates = 0;
+  let lineDashes = 0;
   const gradient = { addColorStop() {} };
   const ctx = {
     globalAlpha: 1,
@@ -52,7 +54,9 @@ function createMockCanvas2d(): {
     quadraticCurveTo() {},
     ellipse() {},
     arc() {},
-    setLineDash() {},
+    setLineDash(segs: number[]) {
+      if (Array.isArray(segs) && segs.length > 0) lineDashes++;
+    },
     fill() {},
     stroke() {
       if (String(this.strokeStyle).toUpperCase() === '#DC2626') {
@@ -71,7 +75,13 @@ function createMockCanvas2d(): {
       fillTextCalls.push(String(text));
     },
   } as unknown as CanvasRenderingContext2D;
-  return { ctx, fillTextCalls, rotateCount: () => rotates, redCircleXs: () => redXs };
+  return {
+    ctx,
+    fillTextCalls,
+    rotateCount: () => rotates,
+    redCircleXs: () => redXs,
+    lineDashCount: () => lineDashes,
+  };
 }
 
 {
@@ -195,7 +205,7 @@ function createMockCanvas2d(): {
   assert.ok(camMid.pan.x < camA.pan.x && camMid.pan.x > camB.pan.x);
 
   // 6. Continuous board + new gestures (strike_out, erase_rect, pointer_move) render cleanly across zones
-  const { ctx: cbCtx, fillTextCalls: cbText, rotateCount: cbRot } = createMockCanvas2d();
+  const { ctx: cbCtx, fillTextCalls: cbText, rotateCount: cbRot, lineDashCount: cbDash } = createMockCanvas2d();
   const s1: TeachingBoardStepDto = {
     stepNumber: 1,
     heading: 'Zone One Setup',
@@ -208,6 +218,7 @@ function createMockCanvas2d(): {
     stepNumber: 2,
     heading: 'Zone Two Mutation',
     narration: 'Cross out stale note, wipe box, and slide pointer.',
+    takeaway: 'Sliding R shrinks stale sum.',
     elements: [
       { id: 'oldNote', type: 'handwrite', text: 'try 2 + 11', x: 556, y: 106, width: 320, color: 'slate', triggerWord: 'Cross' },
       { id: 'st1', type: 'strike_out', targetId: 'oldNote', color: 'red', triggerWord: 'stale' },
@@ -226,9 +237,10 @@ function createMockCanvas2d(): {
     zoom: 0.5,
     isNightMode: false,
   });
-  assert.ok(cbText.some((t) => t.includes('BEAT 1 / 2')), 'expected persisted zone 0');
-  assert.ok(cbText.some((t) => t.includes('BEAT 2 / 2')), 'expected active zone 1');
-  assert.ok(cbText.some((t) => t.includes('R')), 'expected pointer_move badge');
+  assert.ok(!cbText.some((t) => t.includes('BEAT ') || t.includes('KEY IDEA:')), 'seamless whiteboard should omit BEAT/KEY IDEA dashboard UI chrome');
+  assert.ok(cbText.includes('nums'), 'expected persisted zone 0 content');
+  assert.ok(cbText.includes('R'), 'expected pointer_move badge');
+  assert.ok(cbDash() >= 1, 'expected subtle seamless gutter divider on continuous board');
   assert.ok(cbRot() >= 1, 'expected stylus nib drawn on active zone');
 
   // 7. Hand-holding-marker cursor style renders cleanly across mock Canvas 2D

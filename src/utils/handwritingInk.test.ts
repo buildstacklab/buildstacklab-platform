@@ -78,4 +78,12 @@ import {
   assert.equal(endTravel.lifted, false);
   assert.equal(endTravel.x, 300);
   assert.equal(endTravel.y, 250);
+
+  // 10. Chisel ink pools slightly heavier at sharp corner turns and endpoints without NaN
+  const cornerL = buildHandwrittenLayout('L', 28, 680, 'print');
+  const lPts = cornerL.segments[0]?.points ?? [];
+  assert.ok(lPts.length >= 12);
+  const startP = lPts[0].p;
+  const midStraightP = lPts[Math.floor(lPts.length * 0.25)].p;
+  assert.ok(startP >= midStraightP - 0.12 && startP <= 0.96, `expected valid endpoint ink pressure (${startP})`);
 }

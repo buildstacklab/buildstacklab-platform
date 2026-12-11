@@ -4,6 +4,7 @@ import type {
   VoiceWordTimingDto,
 } from '../services/apiTypes';
 import type { Drawable } from 'roughjs/bin/core';
+import type { HandwritingFontStyle, InkTip } from './handwritingInk';
 import {
   buildHandwrittenLayout,
   computePenTravelTip,
@@ -12,9 +13,8 @@ import {
   findTokenBoxInLayout,
   getSharedRoughGenerator,
   measureHandwrittenText,
-  type HandwritingFontStyle,
-  type InkTip,
 } from './handwritingInk';
+import { drawSeamlessZoneMargin, renderPhysicalBoardBackdrop } from './whiteboardSurface';
 
 export interface TeachingPoint {
   x: number;
@@ -97,23 +97,23 @@ const DARK_PALETTE: Palette = {
   },
 };
 
-/** Calmer Andrew Ng DeepLearning.AI paper-and-marker whiteboard palette. */
+/** Warm physical matte paper & dry-erase marker palette. */
 const PAPER_PALETTE: Palette = {
-  bg: '#EEF2F6',
-  backdropInner: '#F8FAFC',
-  backdropOuter: '#E2E8F0',
-  grid: 'rgba(100, 116, 139, 0.08)',
-  sectionBg: '#FFFFFF',
-  sectionBorder: 'rgba(148, 163, 184, 0.28)',
-  footerBg: 'rgba(248, 250, 252, 0.92)',
-  textPrimary: '#0F172A',
-  textSecondary: '#64748B',
+  bg: '#F2EDE3',
+  backdropInner: '#FFFDF8',
+  backdropOuter: '#EFECE2',
+  grid: 'rgba(120, 108, 86, 0.08)',
+  sectionBg: '#FFFEFA',
+  sectionBorder: 'rgba(130, 114, 88, 0.22)',
+  footerBg: 'rgba(255, 253, 248, 0.92)',
+  textPrimary: '#18181B',
+  textSecondary: '#57534E',
   codeBg: '#0F172A',
   codeText: '#A7F3D0',
   codeDim: 'rgba(148, 163, 184, 0.42)',
   isPaper: true,
   accents: {
-    slate: { stroke: '#0F172A', fill: 'rgba(15, 23, 42, 0.05)', text: '#0F172A' },
+    slate: { stroke: '#18181B', fill: 'rgba(24, 24, 27, 0.05)', text: '#18181B' },
     blue: { stroke: '#1D4ED8', fill: 'rgba(37, 99, 235, 0.07)', text: '#1D4ED8' },
     green: { stroke: '#15803D', fill: 'rgba(22, 163, 74, 0.07)', text: '#15803D' },
     amber: { stroke: '#B45309', fill: 'rgba(217, 119, 6, 0.09)', text: '#B45309' },
@@ -1725,7 +1725,6 @@ function renderSingleStepSlide(
   step: TeachingBoardStepDto,
   previousStep: TeachingBoardStepDto | undefined,
   idx: number,
-  totalSteps: number,
   bandTop: number,
   isActive: boolean,
   stepProg: number,
@@ -1733,39 +1732,24 @@ function renderSingleStepSlide(
   wordTimings: VoiceWordTimingDto[] | undefined,
   palette: Palette,
   zoneOriginX = 0,
-  cursorStyle: BoardCursorStyle = 'stylus'
+  cursorStyle: BoardCursorStyle = 'stylus',
+  isContinuousBoard = false
 ) {
   ctx.save();
   if (zoneOriginX !== 0) {
     ctx.translate(zoneOriginX, 0);
   }
   const slideHeight = STEP_BAND_HEIGHT - 24;
-  drawRoundedRectPath(ctx, 20, bandTop, BOARD_CONTENT_WIDTH - 40, slideHeight, 14);
-  ctx.fillStyle = palette.sectionBg;
-  if (palette.isPaper) {
-    ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 6;
-    ctx.fill();
-    ctx.restore();
-  } else {
-    ctx.fill();
-  }
-  ctx.strokeStyle = palette.isPaper
-    ? palette.sectionBorder
-    : isActive
-      ? palette.accents.blue.stroke
-      : palette.sectionBorder;
-  ctx.lineWidth = palette.isPaper ? 1 : isActive ? 2 : 1;
-  ctx.stroke();
-
-  // Quiet top-right scene indicator
-  ctx.font = '600 11px Inter, system-ui, sans-serif';
-  ctx.fillStyle = palette.textSecondary;
-  ctx.textAlign = 'right';
-  ctx.fillText(`BEAT ${idx + 1} / ${totalSteps}`, BOARD_CONTENT_WIDTH - 42, bandTop + 30);
-  ctx.textAlign = 'left';
+  drawSeamlessZoneMargin(
+    ctx,
+    idx,
+    bandTop,
+    slideHeight,
+    BOARD_CONTENT_WIDTH,
+    ZONE_GAP,
+    palette.isPaper,
+    isContinuousBoard
+  );
 
   // Render subtle ghost continuity of previous beat's visual sketch when keepPrevious is set
   if (isActive && step.keepPrevious && previousStep?.elements) {
@@ -1890,17 +1874,19 @@ function renderSingleStepSlide(
   // Pass B: dependent targetId overlays snap onto exact registered base bounds
   renderPass(true);
 
-  // Clean subtle takeaway whisper along bottom edge (no heavy dark footer box in paper mode)
-  if (step.takeaway && stepProg > 0.28) {
-    const barY = bandTop + slideHeight - 44;
+  // Handwritten margin takeaway note (free of UI footer card chrome)
+  if (step.takeaway && stepProg > 0.48) {
+    const barY = bandTop + slideHeight - 40;
+    const marginProg = !isActive || stepProg >= 0.995 ? 1 : Math.min(1, (stepProg - 0.48) / 0.42);
     ctx.save();
-    ctx.globalAlpha = Math.min(0.92, (stepProg - 0.28) * 2.5);
-    ctx.font = '600 11px Inter, system-ui, sans-serif';
-    ctx.fillStyle = palette.accents.blue.text;
-    ctx.fillText('KEY IDEA:', 52, barY + 14);
-    ctx.font = '500 13px Inter, system-ui, sans-serif';
-    ctx.fillStyle = palette.textSecondary;
-    ctx.fillText(step.takeaway, 120, barY + 14, BOARD_CONTENT_WIDTH - 190);
+    ctx.globalAlpha = palette.isPaper ? 0.88 : 0.92;
+    drawHandwrittenText(ctx, `Key: ${step.takeaway}`, 52, barY, marginProg, {
+      color: palette.accents.blue.stroke,
+      fontSize: 15,
+      maxWidth: BOARD_CONTENT_WIDTH - 130,
+      style: 'print',
+      penWidth: 2.0,
+    });
     ctx.restore();
   }
 
@@ -1979,28 +1965,19 @@ export function renderTeachingBoardCanvas(
   const palette = opts.isNightMode ? DARK_PALETTE : PAPER_PALETTE;
   ctx.save();
 
-  const bgGrad = ctx.createRadialGradient(width / 2, height / 2, 60, width / 2, height / 2, Math.max(width, height) * 0.78);
-  bgGrad.addColorStop(0, palette.backdropInner);
-  bgGrad.addColorStop(1, palette.backdropOuter);
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, width, height);
+  renderPhysicalBoardBackdrop(ctx, width, height, {
+    backdropInner: palette.backdropInner,
+    backdropOuter: palette.backdropOuter,
+    gridColor: palette.grid,
+    pan: opts.pan,
+    zoom: opts.zoom,
+    isPaper: palette.isPaper,
+    showReferenceGrid: !opts.continuousBoard && !opts.studioFrame,
+  });
 
   ctx.save();
   ctx.translate(opts.pan.x, opts.pan.y);
   ctx.scale(opts.zoom, opts.zoom);
-
-  const gridSpacing = 32;
-  const startWorldX = Math.floor(-opts.pan.x / opts.zoom / gridSpacing) * gridSpacing - gridSpacing;
-  const startWorldY = Math.floor(-opts.pan.y / opts.zoom / gridSpacing) * gridSpacing - gridSpacing;
-  const endWorldX = startWorldX + width / opts.zoom + gridSpacing * 3;
-  const endWorldY = startWorldY + height / opts.zoom + gridSpacing * 3;
-
-  ctx.fillStyle = palette.grid;
-  for (let gx = startWorldX; gx <= endWorldX; gx += gridSpacing) {
-    for (let gy = startWorldY; gy <= endWorldY; gy += gridSpacing) {
-      ctx.fillRect(gx - 0.8, gy - 0.8, 1.5, 1.5);
-    }
-  }
 
   const activeStep = opts.steps[opts.activeStepIndex];
   const prevStep = opts.activeStepIndex > 0 ? opts.steps[opts.activeStepIndex - 1] : undefined;
@@ -2021,7 +1998,6 @@ export function renderTeachingBoardCanvas(
         step,
         idx > 0 ? opts.steps[idx - 1] : undefined,
         idx,
-        opts.steps.length,
         rect.y + 12,
         isActive,
         isActive ? syncState.effectiveRatio : 1,
@@ -2029,7 +2005,8 @@ export function renderTeachingBoardCanvas(
         isActive ? opts.wordTimings : undefined,
         palette,
         rect.x,
-        opts.cursorStyle || 'stylus'
+        opts.cursorStyle || 'stylus',
+        true
       );
       ctx.restore();
     });
@@ -2039,7 +2016,6 @@ export function renderTeachingBoardCanvas(
       activeStep,
       prevStep,
       opts.activeStepIndex,
-      opts.steps.length,
       14,
       true,
       syncState.effectiveRatio,
@@ -2061,7 +2037,6 @@ export function renderTeachingBoardCanvas(
         step,
         idx > 0 ? opts.steps[idx - 1] : undefined,
         idx,
-        opts.steps.length,
         bandTop,
         isActive,
         prog,
