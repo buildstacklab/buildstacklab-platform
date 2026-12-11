@@ -23,6 +23,9 @@ import type {
   ProblemIllustrationDto,
   ResearchPaperGenerationOptions,
   RunCodeResponseDto,
+  SaveWhiteboardRequest,
+  SavedWhiteboardDetailDto,
+  SavedWhiteboardSummaryDto,
   SpatialMentalModelDto,
   SpatialMentalModelRequest,
   SubmissionRecordDto,
@@ -398,6 +401,36 @@ export const api = {
       const res = await sdkClient.teachingBoard.synthesizeAlignedTeachingVoice({ teachingVoiceRequest: req });
       return res ? normalizeDto<TeachingVoiceAlignedDto>(res) : null;
     }, null),
+
+  // Saved AI Whiteboards
+  listSavedWhiteboards: (filters?: {
+    documentId?: string;
+    problemId?: string;
+    sourceType?: string;
+  }): Promise<SavedWhiteboardSummaryDto[]> =>
+    tryNormalize(
+      () =>
+        sdkClient.teachingBoard.listSavedWhiteboards({
+          documentId: filters?.documentId,
+          problemId: filters?.problemId,
+          sourceType: filters?.sourceType,
+        }),
+      []
+    ),
+
+  getSavedWhiteboard: (id: string): Promise<SavedWhiteboardDetailDto | null> =>
+    tryNormalize(() => sdkClient.teachingBoard.getSavedWhiteboard({ id }), null),
+
+  saveWhiteboardLesson: (req: SaveWhiteboardRequest): Promise<SavedWhiteboardSummaryDto> =>
+    callNormalized<SavedWhiteboardSummaryDto>(
+      sdkClient.teachingBoard.saveWhiteboardLesson({ saveWhiteboardRequest: req })
+    ),
+
+  deleteSavedWhiteboard: (id: string): Promise<boolean> =>
+    sdkClient.tryCall(async () => {
+      await sdkClient.teachingBoard.deleteSavedWhiteboard({ id });
+      return true;
+    }, false),
 
   // OpenAPI Contract Spec
   getOpenApiSpec: (): Promise<Record<string, unknown> | null> => sdkClient.getOpenApiSpec(),

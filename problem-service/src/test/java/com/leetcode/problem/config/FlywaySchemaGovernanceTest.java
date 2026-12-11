@@ -5,11 +5,13 @@ import com.leetcode.problem.model.CourseDocument;
 import com.leetcode.problem.model.Difficulty;
 import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.model.ProblemIllustration;
+import com.leetcode.problem.model.SavedWhiteboardLesson;
 import com.leetcode.problem.model.TrackType;
 import com.leetcode.problem.repository.CourseDocumentRepository;
 import com.leetcode.problem.repository.CourseRepository;
 import com.leetcode.problem.repository.ProblemIllustrationRepository;
 import com.leetcode.problem.repository.ProblemRepository;
+import com.leetcode.problem.repository.SavedWhiteboardLessonRepository;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.Test;
@@ -53,15 +55,17 @@ class FlywaySchemaGovernanceTest {
     @Autowired private CourseRepository courseRepository;
     @Autowired private CourseDocumentRepository courseDocumentRepository;
     @Autowired private ProblemIllustrationRepository illustrationRepository;
+    @Autowired private SavedWhiteboardLessonRepository savedWhiteboardLessonRepository;
     @Autowired private TransactionTemplate transactionTemplate;
 
     @Test
     void flywayBaselineSchemaMatchesEntitiesAndPersistsBinaryPayloads() {
         flyway.validate();
         MigrationInfo[] applied = flyway.info().applied();
-        assertEquals(2, applied.length, "Expected V1 and V2 migrations to be applied");
+        assertEquals(3, applied.length, "Expected V1, V2, and V3 migrations to be applied");
         assertEquals("1", applied[0].getVersion().toString());
         assertEquals("2", applied[1].getVersion().toString());
+        assertEquals("3", applied[2].getVersion().toString());
 
         assertEquals(6, problemRepository.findByTrack(TrackType.SDK).size(),
                 "SdkCurriculumSeeder should seed all 6 TypeScript SDK labs against Flyway schema");
@@ -72,6 +76,7 @@ class FlywaySchemaGovernanceTest {
         String nullDocId = "doc_gov_null_" + suffix;
         String illId = "ill_gov_" + suffix;
         String probId = "prob_gov_" + suffix;
+        String swbId = "swb_gov_" + suffix;
 
         byte[] binaryPayload = new byte[512];
         for (int i = 0; i < binaryPayload.length; i++) {
@@ -99,6 +104,21 @@ class FlywaySchemaGovernanceTest {
                         illId, "1", "usr_gov", "Diagram", "diagram.png", "image/png",
                         (long) binaryPayload.length, null, binaryPayload);
                 illustrationRepository.save(ill);
+
+                SavedWhiteboardLesson swb = new SavedWhiteboardLesson();
+                swb.setId(swbId);
+                swb.setUserId("usr_gov");
+                swb.setCourseId(courseId);
+                swb.setDocumentId(docId);
+                swb.setSourceType("PDF_LESSON");
+                swb.setTitle("Governance Saved Whiteboard");
+                swb.setTopic("Flyway V3");
+                swb.setStepCount(3);
+                swb.setEstimatedMinutes(4);
+                swb.setLessonJson("{\"title\":\"Governance Saved Whiteboard\",\"steps\":[]}");
+                swb.setCreatedAt(java.time.Instant.now());
+                swb.setUpdatedAt(java.time.Instant.now());
+                savedWhiteboardLessonRepository.save(swb);
             });
 
             transactionTemplate.executeWithoutResult(status -> {
@@ -116,8 +136,13 @@ class FlywaySchemaGovernanceTest {
                 Problem reloadedProb = problemRepository.findById(probId).orElseThrow();
                 assertEquals(Difficulty.SUPER_HARD, reloadedProb.getDifficulty(),
                         "SUPER_HARD difficulty must persist and reload cleanly via Flyway V2 schema");
+
+                SavedWhiteboardLesson reloadedSwb = savedWhiteboardLessonRepository.findById(swbId).orElseThrow();
+                assertEquals("PDF_LESSON", reloadedSwb.getSourceType());
+                assertEquals(3, reloadedSwb.getStepCount());
             });
         } finally {
+            savedWhiteboardLessonRepository.deleteById(swbId);
             problemRepository.deleteById(probId);
             illustrationRepository.deleteById(illId);
             courseDocumentRepository.deleteById(docId);

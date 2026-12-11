@@ -45,6 +45,9 @@ models/RevelationInfo.ts
 models/RoleUpdateRequest.ts
 models/RunCodeRequest.ts
 models/RunCodeResponse.ts
+models/SaveWhiteboardRequest.ts
+models/SavedWhiteboardDetailDto.ts
+models/SavedWhiteboardSummaryDto.ts
 models/SignUpRequest.ts
 models/SimulationConfig.ts
 models/SpatialAudioScriptDto.ts

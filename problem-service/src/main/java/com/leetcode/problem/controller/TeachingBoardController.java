@@ -1,10 +1,14 @@
 package com.leetcode.problem.controller;
 
+import com.leetcode.problem.dto.SaveWhiteboardRequest;
+import com.leetcode.problem.dto.SavedWhiteboardDetailDto;
+import com.leetcode.problem.dto.SavedWhiteboardSummaryDto;
 import com.leetcode.problem.dto.TeachingBoardLessonDto;
 import com.leetcode.problem.dto.TeachingBoardRequest;
 import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
 import com.leetcode.problem.dto.TeachingVoiceCatalogDto;
 import com.leetcode.problem.dto.TeachingVoiceRequest;
+import com.leetcode.problem.service.SavedWhiteboardService;
 import com.leetcode.problem.service.TeachingBoardService;
 import com.leetcode.problem.service.VoiceSynthesisService;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -15,12 +19,16 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Optional;
 
 @RestController
@@ -29,11 +37,14 @@ public class TeachingBoardController {
 
     private final TeachingBoardService teachingBoardService;
     private final VoiceSynthesisService voiceSynthesisService;
+    private final SavedWhiteboardService savedWhiteboardService;
 
     public TeachingBoardController(TeachingBoardService teachingBoardService,
-                                   VoiceSynthesisService voiceSynthesisService) {
+                                   VoiceSynthesisService voiceSynthesisService,
+                                   SavedWhiteboardService savedWhiteboardService) {
         this.teachingBoardService = teachingBoardService;
         this.voiceSynthesisService = voiceSynthesisService;
+        this.savedWhiteboardService = savedWhiteboardService;
     }
 
     @PostMapping(value = "/lesson", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -90,5 +101,30 @@ public class TeachingBoardController {
         return voiceSynthesisService.synthesizeAlignedSpeech(request)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @GetMapping(value = "/saved", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<SavedWhiteboardSummaryDto>> listSavedWhiteboards(
+            @RequestParam(required = false) String documentId,
+            @RequestParam(required = false) String problemId,
+            @RequestParam(required = false) String sourceType) {
+        return ResponseEntity.ok(savedWhiteboardService.listSaved(documentId, problemId, sourceType));
+    }
+
+    @GetMapping(value = "/saved/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<SavedWhiteboardDetailDto> getSavedWhiteboard(@PathVariable String id) {
+        return ResponseEntity.ok(savedWhiteboardService.getSavedById(id));
+    }
+
+    @PostMapping(value = "/saved", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<SavedWhiteboardSummaryDto> saveWhiteboardLesson(
+            @Valid @RequestBody SaveWhiteboardRequest request) {
+        return ResponseEntity.ok(savedWhiteboardService.saveLesson(request));
+    }
+
+    @DeleteMapping(value = "/saved/{id}")
+    public ResponseEntity<Void> deleteSavedWhiteboard(@PathVariable String id) {
+        savedWhiteboardService.deleteSaved(id);
+        return ResponseEntity.noContent().build();
     }
 }

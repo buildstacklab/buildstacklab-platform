@@ -108,7 +108,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         if (isPost && (path.equals("/api/teaching-board/voice") || path.equals("/api/teaching-board/voice-aligned"))) {
             return new BucketSpec("voice", voicePerMinute);
         }
-        if (path.startsWith("/api/teaching-board/voices")) {
+        if (path.startsWith("/api/teaching-board/voices") || path.startsWith("/api/teaching-board/saved")) {
             return null;
         }
         boolean isDocGenerateMore = isPost && path.contains("/documents/") && path.endsWith("/problems");

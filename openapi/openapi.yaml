@@ -435,6 +435,9 @@ paths:
               $ref: "#/components/schemas/TeachingVoiceRequest"
         required: true
       responses:
+        "204":
+          description: Voice provider unconfigured or unavailable; client should use
+            browser speech synthesis
         "200":
           description: Synthesized MP3 audio clip (base64) with word-level alignment
             timestamps
@@ -442,9 +445,53 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeachingVoiceAlignedDto"
-        "204":
-          description: Voice provider unconfigured or unavailable; client should use
-            browser speech synthesis
+  /api/teaching-board/saved:
+    get:
+      tags:
+      - teaching-board-controller
+      operationId: listSavedWhiteboards
+      parameters:
+      - name: documentId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: problemId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: sourceType
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SavedWhiteboardSummaryDto"
+    post:
+      tags:
+      - teaching-board-controller
+      operationId: saveWhiteboardLesson
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveWhiteboardRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedWhiteboardSummaryDto"
   /api/teaching-board/lesson:
     post:
       tags:
@@ -1311,6 +1358,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TeachingVoiceCatalogDto"
+  /api/teaching-board/saved/{id}:
+    get:
+      tags:
+      - teaching-board-controller
+      operationId: getSavedWhiteboard
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedWhiteboardDetailDto"
+    delete:
+      tags:
+      - teaching-board-controller
+      operationId: deleteSavedWhiteboard
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
   /api/submissions/{id}:
     get:
       tags:
@@ -1893,29 +1971,47 @@ components:
           type: integer
           format: int32
       description: Start and end timestamps (in milliseconds) for one spoken word
-    TeachingBoardRequest:
+    SaveWhiteboardRequest:
       required:
-      - content
+      - lesson
+      - title
       type: object
       properties:
+        id:
+          maxLength: 64
+          minLength: 0
+          type: string
+        courseId:
+          maxLength: 64
+          minLength: 0
+          type: string
+        documentId:
+          maxLength: 64
+          minLength: 0
+          type: string
+        problemId:
+          maxLength: 64
+          minLength: 0
+          type: string
+        sourceType:
+          maxLength: 32
+          minLength: 0
+          type: string
         title:
+          maxLength: 255
+          minLength: 0
           type: string
-          description: Document or lesson title
-        content:
-          type: string
-          description: Extracted PDF text or study notes to teach
         topic:
+          maxLength: 255
+          minLength: 0
           type: string
-          description: Optional specific topic or chapter focus within the PDF
-        targetMinutes:
-          maximum: 10
-          minimum: 2
-          type: integer
-          description: Target lesson length in minutes (2 to 10)
-          format: int32
-          default: 6
-      description: Request to generate a narrated interactive whiteboard teaching
-        lesson from PDF content or a topic
+        thumbnailDataUrl:
+          maxLength: 350000
+          minLength: 0
+          type: string
+        lesson:
+          $ref: "#/components/schemas/TeachingBoardLessonDto"
+      description: Request payload to save or update a generated AI whiteboard lesson
     TeachingBoardElementDto:
       type: object
       properties:
@@ -2080,6 +2176,62 @@ components:
           items:
             $ref: "#/components/schemas/TeachingBoardElementDto"
       description: One timed step inside a narrated whiteboard lesson
+    SavedWhiteboardSummaryDto:
+      type: object
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        documentId:
+          type: string
+        problemId:
+          type: string
+        sourceType:
+          type: string
+        title:
+          type: string
+        topic:
+          type: string
+        stepCount:
+          type: integer
+          format: int32
+        estimatedMinutes:
+          type: integer
+          format: int32
+        thumbnailDataUrl:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      description: Lightweight saved whiteboard library card summary without full
+        lesson payload
+    TeachingBoardRequest:
+      required:
+      - content
+      type: object
+      properties:
+        title:
+          type: string
+          description: Document or lesson title
+        content:
+          type: string
+          description: Extracted PDF text or study notes to teach
+        topic:
+          type: string
+          description: Optional specific topic or chapter focus within the PDF
+        targetMinutes:
+          maximum: 10
+          minimum: 2
+          type: integer
+          description: Target lesson length in minutes (2 to 10)
+          format: int32
+          default: 6
+      description: Request to generate a narrated interactive whiteboard teaching
+        lesson from PDF content or a topic
     SubmitCodeRequest:
       required:
       - code
@@ -2960,6 +3112,41 @@ components:
         tone:
           type: string
       description: Selectable TTS voice preset metadata
+    SavedWhiteboardDetailDto:
+      type: object
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        documentId:
+          type: string
+        problemId:
+          type: string
+        sourceType:
+          type: string
+        title:
+          type: string
+        topic:
+          type: string
+        stepCount:
+          type: integer
+          format: int32
+        estimatedMinutes:
+          type: integer
+          format: int32
+        thumbnailDataUrl:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        lesson:
+          $ref: "#/components/schemas/TeachingBoardLessonDto"
+      description: Full saved whiteboard record including complete storyboard lesson
+        JSON
     Submission:
       type: object
       properties:

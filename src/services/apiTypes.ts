@@ -608,3 +608,36 @@ export interface TeachingVoiceRequest {
   provider?: string;
   speed?: number;
 }
+
+export type SavedWhiteboardSourceType = 'PDF_LESSON' | 'MINDS_EYE' | 'CUSTOM' | (string & {});
+
+export interface SavedWhiteboardSummaryDto {
+  id: string;
+  courseId?: string;
+  documentId?: string;
+  problemId?: string;
+  sourceType: SavedWhiteboardSourceType;
+  title: string;
+  topic?: string;
+  stepCount: number;
+  estimatedMinutes: number;
+  thumbnailDataUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavedWhiteboardDetailDto extends SavedWhiteboardSummaryDto {
+  lesson: TeachingBoardLessonDto;
+}
+
+export interface SaveWhiteboardRequest {
+  id?: string;
+  courseId?: string;
+  documentId?: string;
+  problemId?: string;
+  sourceType?: SavedWhiteboardSourceType;
+  title: string;
+  topic?: string;
+  thumbnailDataUrl?: string;
+  lesson: TeachingBoardLessonDto;
+}
