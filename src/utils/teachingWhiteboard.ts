@@ -12,6 +12,7 @@ import {
   drawHandwrittenText,
   drawRoughDrawableProgressively,
   findTokenBoxInLayout,
+  fitHandwrittenTextToHeight,
   getSharedRoughGenerator,
   measureHandwrittenText,
 } from './handwritingInk';
@@ -1406,8 +1407,9 @@ function drawStepElement(
   const accent = palette.accents[(el.color || 'blue').toLowerCase()] || palette.accents.blue;
   const x = el.x ?? 48;
   const y = bandTop + (el.y ?? 32);
-  const w = el.width ?? 320;
-  const h = el.height ?? 100;
+  const w = typeof el.width === 'number' && el.width > 0 ? el.width : 320;
+  const h = typeof el.height === 'number' && el.height > 0 ? el.height : 100;
+  const hasExplicitH = typeof el.height === 'number' && el.height > 0;
 
   // Snap targetId overlays directly onto rendered target dimensions (or exact targetToken sub-box when provided)
   const rawTarget = el.targetId ? measuredMap.get(el.targetId) : undefined;
@@ -1442,9 +1444,10 @@ function drawStepElement(
   } else if (type === 'handwrite') {
     const text = el.text || '';
     const inkStyle = chooseAnnotationInkStyle(text);
+    const fitted = fitHandwrittenTextToHeight(text, w, hasExplicitH ? Math.max(24, h - 6) : undefined, 20, inkStyle);
     const res = drawHandwrittenText(ctx, text, x, y, p, {
       color: accent.stroke,
-      fontSize: 20,
+      fontSize: fitted.fontSize,
       maxWidth: w,
       style: inkStyle,
     });
@@ -1453,7 +1456,7 @@ function drawStepElement(
       y,
       width: res.width,
       height: res.height,
-      resolveTokenBox: createInkTokenResolver(text, x, y, 20, w),
+      resolveTokenBox: createInkTokenResolver(text, x, y, fitted.fontSize, w),
     };
     activeTip = res.tip;
   } else if (type === 'plot') {
@@ -1599,9 +1602,10 @@ function drawStepElement(
   } else if (type === 'callout' || type === 'highlight') {
     const text = el.text || '';
     const inkStyle = chooseAnnotationInkStyle(text);
-    const dims = measureHandwrittenText(text, 19, Math.max(120, w - 24), inkStyle);
-    const cardW = Math.max(w, dims.width + 26);
-    const cardH = Math.max(38, dims.height + 18);
+    const boxW = Math.max(120, w - 24);
+    const fitted = fitHandwrittenTextToHeight(text, boxW, hasExplicitH ? Math.max(24, h - 18) : undefined, 19, inkStyle);
+    const cardW = Math.max(w, fitted.width + 26);
+    const cardH = Math.max(38, fitted.height + 18);
     const gen = getSharedRoughGenerator();
     const weights = [0.14, 0.16, 0.7] as const;
 
@@ -1636,8 +1640,8 @@ function drawStepElement(
     const txtP = allocWeightedSlot(p, 2, weights);
     const hw = drawHandwrittenText(ctx, text, x + 12, y + 9, txtP, {
       color: accent.stroke,
-      fontSize: 19,
-      maxWidth: Math.max(120, w - 24),
+      fontSize: fitted.fontSize,
+      maxWidth: boxW,
       style: inkStyle,
     });
     resultBox = {
@@ -1645,7 +1649,7 @@ function drawStepElement(
       y,
       width: cardW,
       height: Math.max(cardH, hw.height + 18),
-      resolveTokenBox: createInkTokenResolver(text, x + 12, y + 9, 19, Math.max(120, w - 24)),
+      resolveTokenBox: createInkTokenResolver(text, x + 12, y + 9, fitted.fontSize, boxW),
     };
     activeTip = hw.tip || hatchTip || barTip;
   } else {
@@ -1922,18 +1926,26 @@ function renderSingleStepSlide(
     const t = (el.type || '').toLowerCase();
     if (el.id && (t === 'handwrite' || t === 'callout' || t === 'highlight')) {
       const txt = el.text || '';
-      const fontSz = t === 'handwrite' ? 20 : 19;
-      const boxW = t === 'handwrite' ? (el.width ?? 320) : Math.max(120, (el.width ?? 320) - 24);
+      const rawW = typeof el.width === 'number' && el.width > 0 ? el.width : 320;
+      const hasExplicitH = typeof el.height === 'number' && el.height > 0;
+      const baseFs = t === 'handwrite' ? 20 : 19;
+      const boxW = t === 'handwrite' ? rawW : Math.max(120, rawW - 24);
       const inkStyle = chooseAnnotationInkStyle(txt);
-      const dims = measureHandwrittenText(txt, fontSz, boxW, inkStyle);
+      const fitted = fitHandwrittenTextToHeight(
+        txt,
+        boxW,
+        hasExplicitH ? Math.max(24, el.height! - (t === 'handwrite' ? 6 : 18)) : undefined,
+        baseFs,
+        inkStyle
+      );
       const originX = (el.x ?? 48) + (t === 'handwrite' ? 0 : 12);
       const originY = bandTop + 22 + (el.y ?? 32) + (t === 'handwrite' ? 0 : 9);
       measuredMap.set(el.id, {
         x: el.x ?? 48,
         y: bandTop + 22 + (el.y ?? 32),
-        width: t === 'handwrite' ? dims.width : Math.max(el.width ?? 0, dims.width + 26),
-        height: t === 'handwrite' ? dims.height : Math.max(38, dims.height + 18),
-        resolveTokenBox: createInkTokenResolver(txt, originX, originY, fontSz, boxW),
+        width: t === 'handwrite' ? fitted.width : Math.max(rawW, fitted.width + 26),
+        height: t === 'handwrite' ? fitted.height : Math.max(38, fitted.height + 18),
+        resolveTokenBox: createInkTokenResolver(txt, originX, originY, fitted.fontSize, boxW),
       });
     }
   });

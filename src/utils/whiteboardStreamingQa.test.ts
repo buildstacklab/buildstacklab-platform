@@ -123,3 +123,59 @@ import { compileLessonChoreography } from './whiteboardChoreography';
     `Visual (${visualBelow.y}) must sit cleanly below pre-drawn opening note (${noteTop.y} + ${noteTop.height})`
   );
 }
+
+{
+  // 3. Dense note-only stream with Java 0-width hints spills cleanly across columns without overlap
+  let qa = createQaStreamSession('How does BFS find the nearest exit?');
+  const longBeats = [
+    { id: 'q1', type: 'table', text: 'BFS State', items: ['Step | Queue', '0 | (sr,sc)', '1 | neighbors'], x: 0, y: 0, width: 0, height: 0 },
+    {
+      id: 'q2',
+      type: 'handwrite',
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      text: 'while queue: r,c = queue.pop(0) for dr,dc in [(1,0),(-1,0),(0,1),(0,-1)]: nr,nc = r+dr,c+dc if 0<=nr<m and 0<=nc<n and maze[nr][nc]==0: maze[nr][nc] = 1 queue.append((nr,nc))',
+    },
+    {
+      id: 'q3',
+      type: 'handwrite',
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      text: 'if nr==0 or nr==m-1 or nc==0 or nc==n-1 and (nr,nc)!=(sr,sc): return steps',
+    },
+    {
+      id: 'q4',
+      type: 'handwrite',
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      text: 'Complexity: O(m*n) time, O(m*n) space',
+    },
+  ];
+  longBeats.forEach((el, idx) => {
+    qa = appendQaStreamEvent(qa, {
+      eventType: 'beat',
+      beatIndex: idx,
+      speak: `Beat ${idx + 1}.`,
+      durationMs: 2000,
+      element: el,
+    });
+  });
+
+  const placed = (qa.step.elements || []).slice(1);
+  assert.ok((placed[1].width ?? 0) >= 460, `Live note should use full column width, got ${placed[1].width}`);
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const a = placed[i];
+      const b = placed[j];
+      const xOverlap = (a.x ?? 0) < (b.x ?? 0) + (b.width ?? 0) && (a.x ?? 0) + (a.width ?? 0) > (b.x ?? 0);
+      const yOverlap = (a.y ?? 0) < (b.y ?? 0) + (b.height ?? 0) && (a.y ?? 0) + (a.height ?? 0) > (b.y ?? 0);
+      assert.ok(!(xOverlap && yOverlap), `Elements ${a.id} and ${b.id} must not overlap`);
+    }
+  }
+}

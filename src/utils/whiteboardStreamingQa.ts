@@ -9,7 +9,9 @@ import {
   LEFT_ZONE_MAX_W,
   LEFT_ZONE_X,
   RIGHT_ZONE_X,
+  SAFE_BOTTOM_Y,
   anchorWorkedArrayPointer,
+  estimateElementHeight,
   isFullWidthBand,
   isRightColumnNote,
   placeColumnElement,
@@ -123,14 +125,23 @@ export function placeNextQaElement(
     cursor.leftY = nextY;
     cursor.rightY = nextY;
   } else if (isRightColumnNote(el)) {
-    // Keep note-first answers legible on top-left unless a left diagram already claimed left column
+    const rightColW = STUDIO_SLIDE_WIDTH - RIGHT_ZONE_X - 52;
     if (cursor.hasLeftVisual || cursor.hasRightNote) {
-      const colW = STUDIO_SLIDE_WIDTH - RIGHT_ZONE_X - 52;
-      cursor.rightY = placeColumnElement(el, RIGHT_ZONE_X, colW, cursor.rightY);
-      cursor.hasRightNote = true;
+      const rightEst = estimateElementHeight(el, rightColW);
+      if (cursor.rightY + rightEst > SAFE_BOTTOM_Y && cursor.leftY + rightEst <= SAFE_BOTTOM_Y) {
+        cursor.leftY = placeColumnElement(el, LEFT_ZONE_X, LEFT_ZONE_MAX_W, cursor.leftY);
+      } else {
+        cursor.rightY = placeColumnElement(el, RIGHT_ZONE_X, rightColW, cursor.rightY);
+        cursor.hasRightNote = true;
+      }
     } else {
-      const nextY = placeColumnElement(el, LEFT_ZONE_X, 500, cursor.leftY);
-      cursor.leftY = nextY;
+      const leftEst = estimateElementHeight(el, 500);
+      if (cursor.leftY > 96 && cursor.leftY + leftEst > SAFE_BOTTOM_Y - 40) {
+        cursor.rightY = placeColumnElement(el, RIGHT_ZONE_X, rightColW, cursor.rightY);
+        cursor.hasRightNote = true;
+      } else {
+        cursor.leftY = placeColumnElement(el, LEFT_ZONE_X, 500, cursor.leftY);
+      }
     }
   } else {
     const startFloor = cursor.hasLeftVisual ? Math.max(cursor.leftY, cursor.rightY) : cursor.leftY;

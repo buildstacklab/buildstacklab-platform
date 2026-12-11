@@ -4,7 +4,7 @@ import type {
   TeachingBoardStepDto,
   VoiceWordTimingDto,
 } from '../services/apiTypes';
-import { measureHandwrittenText } from './handwritingInk';
+import { fitHandwrittenTextToHeight, measureHandwrittenText } from './handwritingInk';
 import {
   type BoardRect,
   STEP_BAND_HEIGHT,
@@ -86,13 +86,19 @@ function cleanToken(w: string): string {
   return (w || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+function positiveDim(value: number | undefined): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
 export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: number): number {
   const type = (el.type || '').toLowerCase();
+  const explicitW = positiveDim(el.width);
+  const explicitH = positiveDim(el.height);
   if (type === 'heading') return 42;
   if (type === 'handwrite' || type === 'callout' || type === 'highlight') {
     const fontSz = type === 'handwrite' ? 20 : 19;
     const text = el.text || '';
-    const boxW = Math.min(maxWidth, el.width ?? maxWidth);
+    const boxW = explicitW !== undefined ? Math.min(maxWidth, explicitW) : maxWidth;
     const pad = type === 'handwrite' ? 0 : 20;
     const dims = measureHandwrittenText(text, fontSz, Math.max(120, boxW - pad), chooseAnnotationInkStyle(text));
     return Math.max(34, dims.height + (type === 'handwrite' ? 8 : 20));
@@ -100,25 +106,25 @@ export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: num
   if (type === 'worked_array') {
     const titleH = el.text ? measureHandwrittenText(el.text, 14.5, Math.max(120, maxWidth - 24), 'print').height : 0;
     const minH = titleH > 0 ? Math.ceil(titleH) + 114 : 128;
-    return Math.max(minH, Math.min(200, el.height ?? minH));
+    return Math.max(minH, Math.min(200, explicitH ?? minH));
   }
-  if (type === 'sketch') return Math.max(110, Math.min(180, el.height ?? 140));
+  if (type === 'sketch') return Math.max(110, Math.min(180, explicitH ?? 140));
   if (type === 'table') {
     const tbl = computeTableLayout(el, maxWidth);
-    return Math.max(120, Math.min(280, Math.max(el.height ?? 0, tbl.totalHeight + 6)));
+    return Math.max(120, Math.min(280, Math.max(explicitH ?? 0, tbl.totalHeight + 6)));
   }
   if (type === 'tree_graph' || type === 'balance_scale') {
-    return Math.max(185, Math.min(250, el.height ?? 220));
+    return Math.max(185, Math.min(250, explicitH ?? 220));
   }
   if (type === 'timeline_bars') {
     const bars = Math.min(5, Math.max(2, el.items?.length || 3));
-    return Math.max(145, Math.min(240, el.height ?? 68 + bars * 32));
+    return Math.max(145, Math.min(240, explicitH ?? 68 + bars * 32));
   }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = Math.min(6, Math.max(2, wrapCodeSnippetLines(el.text || '', 72, 6).length));
-    return Math.max(108, Math.min(220, el.height ?? 32 + lines * 26));
+    return Math.max(108, Math.min(220, explicitH ?? 32 + lines * 26));
   }
-  return Math.max(72, Math.min(220, el.height ?? 130));
+  return Math.max(72, Math.min(220, explicitH ?? 130));
 }
 
 export function isFullWidthBand(el: TeachingBoardElementDto): boolean {
@@ -145,14 +151,43 @@ export function placeColumnElement(
   cursorY: number,
   minW = 220
 ): number {
-  const w = Math.min(maxW, Math.max(minW, el.width ?? maxW));
-  let h = estimateElementHeight(el, w);
-  const startFloor = Math.min(cursorY, SAFE_BOTTOM_Y - 52);
-  const desiredY = el.y && el.y >= 84 ? el.y : startFloor;
-  const y = Math.min(Math.max(desiredY, startFloor), Math.max(startFloor, SAFE_BOTTOM_Y - h));
-  if (y + h > SAFE_BOTTOM_Y) {
-    h = Math.max(48, SAFE_BOTTOM_Y - y);
+  const type = (el.type || '').toLowerCase();
+  const isTextNote = type === 'handwrite' || type === 'callout' || type === 'highlight';
+  const explicitW = positiveDim(el.width);
+  let w = Math.min(maxW, Math.max(minW, explicitW ?? maxW));
+  let h = estimateElementHeight({ ...el, width: w, height: undefined }, w);
+  if (isTextNote && w < maxW && h > 72) {
+    w = maxW;
+    h = estimateElementHeight({ ...el, width: w, height: undefined }, w);
   }
+
+  // Strictly monotonic vertical floor so stacked elements never clamp backwards onto prior ink
+  const startFloor = cursorY;
+  const desiredY = el.y && el.y >= 84 ? el.y : startFloor;
+  let y = Math.max(desiredY, startFloor);
+  if (y + h > SAFE_BOTTOM_Y && startFloor < SAFE_BOTTOM_Y - 36) {
+    y = Math.max(startFloor, SAFE_BOTTOM_Y - h);
+    const remainingH = Math.max(36, SAFE_BOTTOM_Y - y);
+    if (h > remainingH) {
+      if (isTextNote) {
+        const text = el.text || '';
+        const pad = type === 'handwrite' ? 0 : 24;
+        const baseFs = type === 'handwrite' ? 20 : 19;
+        const chromePad = type === 'handwrite' ? 8 : 20;
+        const fitted = fitHandwrittenTextToHeight(
+          text,
+          Math.max(120, w - pad),
+          Math.max(24, remainingH - chromePad),
+          baseFs,
+          chooseAnnotationInkStyle(text)
+        );
+        h = Math.max(34, fitted.height + chromePad);
+      } else {
+        h = Math.max(48, remainingH);
+      }
+    }
+  }
+
   el.x = targetX;
   el.width = w;
   el.y = y;

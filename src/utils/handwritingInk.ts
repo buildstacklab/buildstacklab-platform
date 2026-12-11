@@ -652,6 +652,35 @@ export function measureHandwrittenText(
 }
 
 /**
+ * Resolves the largest legible font size (stepping down cleanly to `minFontSize`) so
+ * multi-line handwritten ink fits inside an allocated vertical height budget without overflowing.
+ */
+export function fitHandwrittenTextToHeight(
+  text: string,
+  maxWidth: number,
+  maxHeight: number | undefined,
+  baseFontSize = 20,
+  style: HandwritingFontStyle = 'print',
+  minFontSize = 14
+): { fontSize: number; width: number; height: number } {
+  const safeW = Math.max(80, maxWidth);
+  const baseDims = measureHandwrittenText(text, baseFontSize, safeW, style);
+  if (typeof maxHeight !== 'number' || !Number.isFinite(maxHeight) || maxHeight <= 0 || baseDims.height <= maxHeight + 2) {
+    return { fontSize: baseFontSize, width: baseDims.width, height: baseDims.height };
+  }
+  let best = { fontSize: baseFontSize, width: baseDims.width, height: baseDims.height };
+  for (let fs = baseFontSize - 1.5; fs >= minFontSize - 0.01; fs -= 1.5) {
+    const candidateFs = Math.max(minFontSize, Math.round(fs * 2) / 2);
+    const dims = measureHandwrittenText(text, candidateFs, safeW, style);
+    best = { fontSize: candidateFs, width: dims.width, height: dims.height };
+    if (dims.height <= maxHeight + 2 || candidateFs <= minFontSize) {
+      break;
+    }
+  }
+  return best;
+}
+
+/**
  * Resolves the local pixel bounding box of a single word or contiguous phrase inside a
  * handwritten layout so pen circles and underlines snap tightly onto specific tokens.
  */
