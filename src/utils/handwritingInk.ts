@@ -358,8 +358,44 @@ function densifyAndPressurePolyline(pts: { x: number; y: number }[]): InkPoint[]
   });
 }
 
+/**
+ * Returns non-zero dot center & radius when a short closed glyph segment (':', '.', 'i' dot)
+ * is too small for perfect-freehand taper without collapsing to sub-pixel area.
+ */
+export function resolveCompactInkDot(
+  rawPoints: number[][],
+  penWidth: number,
+  fontSize: number
+): { cx: number; cy: number; r: number } | null {
+  if (rawPoints.length === 0) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const pt of rawPoints) {
+    if (pt[0] < minX) minX = pt[0];
+    if (pt[0] > maxX) maxX = pt[0];
+    if (pt[1] < minY) minY = pt[1];
+    if (pt[1] > maxY) maxY = pt[1];
+  }
+  const maxSpan = Math.max(maxX - minX, maxY - minY);
+  const dotThreshold = Math.max(3.2, fontSize * 0.16);
+  if (maxSpan > dotThreshold || rawPoints.length > 24) return null;
+  return {
+    cx: (minX + maxX) * 0.5,
+    cy: (minY + maxY) * 0.5,
+    r: Math.max(0.95, penWidth * 0.72, fontSize * 0.052),
+  };
+}
+
 function buildInkPath2D(rawPoints: number[][], penWidth: number, fontSize: number): Path2D | null {
   if (rawPoints.length < 2) return null;
+  const compactDot = resolveCompactInkDot(rawPoints, penWidth, fontSize);
+  if (compactDot && typeof Path2D !== 'undefined') {
+    const p = new Path2D();
+    p.arc(compactDot.cx, compactDot.cy, compactDot.r, 0, Math.PI * 2);
+    return p;
+  }
   const outline = getStroke(rawPoints, {
     size: penWidth,
     thinning: 0.24,

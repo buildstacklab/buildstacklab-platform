@@ -719,28 +719,113 @@ function drawBracePrimitive(
   };
 }
 
+export interface TableLayoutMetrics {
+  rows: string[][];
+  colCount: number;
+  colWidths: number[];
+  colOffsets: number[];
+  rowHeights: number[];
+  rowOffsets: number[];
+  topOffset: number;
+  cellFontSize: number;
+  totalWidth: number;
+  totalHeight: number;
+}
+
+/**
+ * Computes proportional column widths and wrapped row heights for a table primitive
+ * so title captions and multi-line cells never overlap each other.
+ */
+export function computeTableLayout(
+  el: TeachingBoardElementDto,
+  w: number
+): TableLayoutMetrics {
+  const rawRows = el.items && el.items.length > 0 ? el.items : ['Key | Value', 'a | 3', 'b | 1'];
+  const rows = rawRows.slice(0, 6).map((r) => r.split('|').map((c) => c.trim()));
+  const colCount = Math.max(1, Math.max(...rows.map((r) => r.length)));
+  const titleDims = el.text
+    ? measureHandwrittenText(el.text, 14.5, Math.max(80, w - 12), 'print')
+    : { width: 0, height: 0 };
+  const topOffset = el.text ? Math.max(30, Math.ceil(titleDims.height) + 12) : 8;
+
+  const naturalColWidths = new Array<number>(colCount).fill(64);
+  for (const row of rows) {
+    for (let c = 0; c < colCount; c++) {
+      const cell = row[c] || '';
+      if (!cell) continue;
+      const cellW = measureHandwrittenText(cell, 13.5, 520, 'print').width + 22;
+      if (cellW > naturalColWidths[c]) naturalColWidths[c] = cellW;
+    }
+  }
+
+  const safeW = Math.max(180, Math.floor(w));
+  const minColW = Math.min(80, Math.max(46, Math.floor(safeW / Math.max(2, colCount * 1.6))));
+  const cappedColWeights = naturalColWidths.map((cw) => Math.max(minColW, Math.min(safeW * 0.72, cw)));
+  const weightSum = cappedColWeights.reduce((acc, v) => acc + v, 0) || safeW;
+  const colWidths = cappedColWeights.map((cw) => Math.max(minColW, Math.floor((cw / weightSum) * safeW)));
+  const assignedSum = colWidths.reduce((acc, v) => acc + v, 0);
+  if (colWidths.length > 0 && assignedSum !== safeW) {
+    colWidths[colWidths.length - 1] = Math.max(minColW, colWidths[colWidths.length - 1] + (safeW - assignedSum));
+  }
+
+  const colOffsets: number[] = [];
+  let cx = 0;
+  for (let c = 0; c < colCount; c++) {
+    colOffsets.push(cx);
+    cx += colWidths[c];
+  }
+
+  const cellFontSize = 13.5;
+  const rowHeights = rows.map((row) => {
+    let maxH = 20;
+    for (let c = 0; c < colCount; c++) {
+      const cell = row[c] || '';
+      if (!cell) continue;
+      const dims = measureHandwrittenText(cell, cellFontSize, Math.max(40, colWidths[c] - 16), 'print');
+      if (dims.height > maxH) maxH = dims.height;
+    }
+    return Math.max(32, Math.ceil(maxH) + 12);
+  });
+
+  const rowOffsets: number[] = [];
+  let ry = 0;
+  for (let r = 0; r < rows.length; r++) {
+    rowOffsets.push(ry);
+    ry += rowHeights[r];
+  }
+
+  return {
+    rows,
+    colCount,
+    colWidths,
+    colOffsets,
+    rowHeights,
+    rowOffsets,
+    topOffset,
+    cellFontSize,
+    totalWidth: cx,
+    totalHeight: topOffset + ry,
+  };
+}
+
 function drawTablePrimitive(
   ctx: CanvasRenderingContext2D,
   el: TeachingBoardElementDto,
   x: number,
   y: number,
   w: number,
-  h: number,
+  _h: number,
   p: number,
   accent: AccentStyle,
   palette: Palette
 ): { box: MeasuredBox; tip: InkTip | null } {
   const gen = getSharedRoughGenerator();
-  const rawRows = el.items && el.items.length > 0 ? el.items : ['Key | Value', 'a | 3', 'b | 1'];
-  const rows = rawRows.slice(0, 6).map((r) => r.split('|').map((c) => c.trim()));
-  const colCount = Math.max(1, Math.max(...rows.map((r) => r.length)));
-  const topOffset = el.text ? 34 : 8;
+  const layout = computeTableLayout(el, w);
+  const { rows, colCount, colWidths, colOffsets, rowHeights, rowOffsets, topOffset, cellFontSize, totalWidth } = layout;
   let tip: InkTip | null = null;
 
   const gridY = y + topOffset;
-  const rowH = Math.min(44, Math.max(30, Math.floor((h - topOffset - 8) / rows.length)));
-  const colW = Math.floor(w / colCount);
-  const totalH = rows.length * rowH;
+  const gridH = rowOffsets[rows.length - 1] + rowHeights[rows.length - 1];
   const seed = stableHash(`tbl_${rows.join('_')}_${x}_${y}`);
   const activeSet = new Set(el.activeIndices || []);
   const weights = [el.text ? 0.14 : 0.01, 0.28, 0.58] as const;
@@ -764,15 +849,15 @@ function drawTablePrimitive(
     const gridSteps = 1 + hLineCount + vLineCount;
     const hdrProg = allocSequentialSlot(gridProg, 0, gridSteps);
     if (hdrProg > 0.005) {
-      drawSoftTintRect(ctx, x + 2, gridY + 2, Math.max(8, colCount * colW - 4), Math.max(8, rowH - 4), accent.stroke, 0.14 * hdrProg);
+      drawSoftTintRect(ctx, x + 2, gridY + 2, Math.max(8, totalWidth - 4), Math.max(8, rowHeights[0] - 4), accent.stroke, 0.14 * hdrProg);
     }
 
     for (let rIdx = 1; rIdx < rows.length; rIdx++) {
       const lp = allocSequentialSlot(gridProg, rIdx, gridSteps);
       if (lp <= 0.005) continue;
-      const ly = gridY + rIdx * rowH;
-      const hLine = getCachedDrawable(`tbl_h_${seed}_${rIdx}`, () =>
-        gen.line(x, ly, x + colCount * colW, ly, { roughness: 0.9, seed: seed + rIdx })
+      const ly = gridY + rowOffsets[rIdx];
+      const hLine = getCachedDrawable(`tbl_h_${seed}_${rIdx}_${totalWidth}`, () =>
+        gen.line(x, ly, x + totalWidth, ly, { roughness: 0.9, seed: seed + rIdx })
       );
       const t = drawRoughDrawableProgressively(ctx, hLine, lp, palette.textSecondary, 1.6);
       if (t) tip = t;
@@ -781,9 +866,9 @@ function drawTablePrimitive(
     for (let c = 1; c < colCount; c++) {
       const lp = allocSequentialSlot(gridProg, 1 + hLineCount + (c - 1), gridSteps);
       if (lp <= 0.005) continue;
-      const cx = x + c * colW;
-      const vLine = getCachedDrawable(`tbl_v_${seed}_${c}`, () =>
-        gen.line(cx, gridY, cx, gridY + totalH, { roughness: 0.9, seed: seed + 40 + c })
+      const cx = x + colOffsets[c];
+      const vLine = getCachedDrawable(`tbl_v_${seed}_${c}_${Math.round(gridH)}`, () =>
+        gen.line(cx, gridY, cx, gridY + gridH, { roughness: 0.9, seed: seed + 40 + c })
       );
       const t = drawRoughDrawableProgressively(ctx, vLine, lp, palette.textSecondary, 1.6);
       if (t) tip = t;
@@ -803,21 +888,24 @@ function drawTablePrimitive(
     flatCells.forEach((item, flatIdx) => {
       const cp = allocSequentialSlot(cellsProg, flatIdx, Math.max(1, flatCells.length));
       if (cp <= 0.005) return;
-      const ly = gridY + item.rIdx * rowH;
+      const ly = gridY + rowOffsets[item.rIdx];
+      const rh = rowHeights[item.rIdx];
+      const cw = colWidths[item.cIdx];
+      const cx = x + colOffsets[item.cIdx];
       if (item.rIdx > 0 && activeSet.has(item.rIdx) && !drawnActiveHatchRows.has(item.rIdx)) {
         drawnActiveHatchRows.add(item.rIdx);
-        drawSoftTintRect(ctx, x + 2, ly + 2, Math.max(8, colCount * colW - 4), Math.max(8, rowH - 4), palette.accents.amber.stroke, 0.16 * Math.min(1, cp * 2));
+        drawSoftTintRect(ctx, x + 2, ly + 2, Math.max(8, totalWidth - 4), Math.max(8, rh - 4), palette.accents.amber.stroke, 0.16 * Math.min(1, cp * 2));
       }
       const res = drawAlignedHandwrittenText(
         ctx,
         item.cell,
-        x + item.cIdx * colW + 8,
-        ly + Math.max(5, (rowH - 18) / 2),
+        cx + 8,
+        ly + 6,
         cp,
         {
           color: item.rIdx === 0 ? accent.stroke : palette.textPrimary,
-          fontSize: 13.5,
-          maxWidth: Math.max(48, colW - 14),
+          fontSize: cellFontSize,
+          maxWidth: Math.max(40, cw - 16),
           style: 'print',
           penWidth: item.rIdx === 0 ? 1.45 : 1.25,
           align: 'left',
@@ -827,7 +915,7 @@ function drawTablePrimitive(
     });
   }
 
-  return { box: { x, y, width: colCount * colW, height: topOffset + totalH }, tip };
+  return { box: { x, y, width: totalWidth, height: layout.totalHeight }, tip };
 }
 
 function drawFlowPrimitive(
@@ -964,19 +1052,22 @@ function drawWorkedArray(
   const hasArc = Boolean(el.activeIndices && el.activeIndices.length === 2);
   const weights = [el.text ? 0.12 : 0.01, hasArc ? 0.74 : 0.88, hasArc ? 0.14 : 0.01] as const;
 
+  const titleHeight = el.text
+    ? measureHandwrittenText(el.text, 14.5, Math.max(120, w - 24), 'print').height
+    : 0;
   const titleProg = allocWeightedSlot(p, 0, weights);
   if (el.text && titleProg > 0.005) {
-    const tRes = drawHandwrittenText(ctx, el.text, x + 8, y + 8, titleProg, {
+    const tRes = drawHandwrittenText(ctx, el.text, x + 8, y + 6, titleProg, {
       color: accent.stroke,
       fontSize: 14.5,
-      maxWidth: w - 24,
+      maxWidth: Math.max(120, w - 24),
       style: 'print',
       penWidth: 1.5,
     });
     if (tRes.tip) activeTip = tRes.tip;
   }
 
-  const { gap, cellW, startX, cellY, cellH } = computeWorkedArrayGeometry(x, y, w, h, cellCount);
+  const { gap, cellW, startX, cellY, cellH } = computeWorkedArrayGeometry(x, y, w, h, cellCount, titleHeight);
   const gen = getSharedRoughGenerator();
 
   const cellsProg = allocWeightedSlot(p, 1, weights);

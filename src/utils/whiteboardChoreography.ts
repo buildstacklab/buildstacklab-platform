@@ -10,6 +10,7 @@ import {
   STEP_BAND_HEIGHT,
   STUDIO_SLIDE_WIDTH,
   chooseAnnotationInkStyle,
+  computeTableLayout,
   getBoardZoneRect,
 } from './teachingWhiteboard';
 import { computeStepElementSchedule, computeWorkedArrayGeometry, wrapCodeSnippetLines } from './sequentialStrokeHelper';
@@ -96,11 +97,15 @@ function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: number): n
     const dims = measureHandwrittenText(text, fontSz, Math.max(120, boxW - pad), chooseAnnotationInkStyle(text));
     return Math.max(34, dims.height + (type === 'handwrite' ? 8 : 20));
   }
-  if (type === 'worked_array') return Math.max(128, Math.min(180, el.height ?? 148));
+  if (type === 'worked_array') {
+    const titleH = el.text ? measureHandwrittenText(el.text, 14.5, Math.max(120, maxWidth - 24), 'print').height : 0;
+    const minH = titleH > 0 ? Math.ceil(titleH) + 114 : 128;
+    return Math.max(minH, Math.min(200, el.height ?? minH));
+  }
   if (type === 'sketch') return Math.max(110, Math.min(180, el.height ?? 140));
   if (type === 'table') {
-    const rows = Math.min(6, Math.max(2, el.items?.length || 3));
-    return Math.max(120, Math.min(240, el.height ?? 42 + rows * 34));
+    const tbl = computeTableLayout(el, maxWidth);
+    return Math.max(120, Math.min(280, Math.max(el.height ?? 0, tbl.totalHeight + 6)));
   }
   if (type === 'tree_graph' || type === 'balance_scale') {
     return Math.max(185, Math.min(250, el.height ?? 220));
@@ -208,18 +213,23 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
     const target = byId.get(el.targetId);
     if (!target || (target.type || '').toLowerCase() !== 'worked_array') continue;
     const cells = target.items || [];
+    const targetW = target.width ?? LEFT_ZONE_MAX_W;
+    const titleH = target.text
+      ? measureHandwrittenText(target.text, 14.5, Math.max(120, targetW - 24), 'print').height
+      : 0;
     const geom = computeWorkedArrayGeometry(
       target.x ?? LEFT_ZONE_X,
       target.y ?? 84,
-      target.width ?? LEFT_ZONE_MAX_W,
+      targetW,
       target.height ?? 148,
-      cells.length
+      cells.length,
+      titleH
     );
     const fromIdx = Math.min(geom.cellCount - 1, Math.max(0, Number(el.layers?.[0] ?? 0)));
     const toIdx = Math.min(geom.cellCount - 1, Math.max(0, Number(el.layers?.[1] ?? fromIdx)));
     const x1 = geom.startX + fromIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
     const x2 = geom.startX + toIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
-    const anchorY = (target.y ?? 84) + 52 + geom.cellH + 18;
+    const anchorY = geom.cellY + geom.cellH + 18;
     el.x = x1;
     el.x2 = x2;
     el.y = anchorY;

@@ -3,12 +3,14 @@ import {
   chooseAnnotationInkStyle,
   computeActiveWordState,
   computeCameraForTarget,
+  computeTableLayout,
   getBoardOverviewRect,
   getBoardZoneRect,
   interpolateCamera,
   renderTeachingBoardCanvas,
   resolveWordLockedInkProgress,
 } from './teachingWhiteboard';
+import { computeWorkedArrayGeometry } from './sequentialStrokeHelper';
 import type { TeachingBoardStepDto, VoiceWordTimingDto } from '../services/apiTypes';
 
 function createMockCanvas2d(): {
@@ -361,4 +363,28 @@ function createMockCanvas2d(): {
   });
   assert.equal(diagMock.fillTextCalls.length, 0, 'tree_graph/balance_scale/timeline_bars must render purely in pen ink with 0 fillText');
   assert.ok(diagMock.strokeCount() >= 10 && diagMock.rotateCount() >= 1);
+
+  // 11. Proportional table columns + dynamic row heights prevent multi-line cell overlap, and worked_array title clears cell headers
+  const tbl = computeTableLayout(
+    {
+      type: 'table',
+      text: 'Key Pieces on the Board',
+      items: [
+        'Symbol | Role & Start',
+        'L | Seller Counter (left pan)',
+        'R | Buyer Counter (right pan)',
+        'X | Price Marker (center line)',
+      ],
+    },
+    460
+  );
+  assert.ok(tbl.colWidths[1] > tbl.colWidths[0] * 1.8, 'wide description column should get proportionally more width');
+  assert.ok(tbl.topOffset >= 30, 'table header must clear caption');
+  for (let r = 1; r < tbl.rows.length; r++) {
+    assert.ok(tbl.rowOffsets[r] >= tbl.rowOffsets[r - 1] + tbl.rowHeights[r - 1], 'rows must stack without vertical overlap');
+  }
+
+  const arrGeom = computeWorkedArrayGeometry(48, 84, 465, 165, 2, 42);
+  assert.ok(arrGeom.cellW >= 120, `expected wide worked_array cells for 2 items, got ${arrGeom.cellW}`);
+  assert.ok(arrGeom.cellY - 22 >= 84 + 42 + 6, 'cell top label must sit cleanly below wrapped worked_array title');
 }

@@ -285,8 +285,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const globalCurrentMs = useMemo(() => {
     if (!compiledActiveStep) return 0;
     const local = typeof currentAudioMs === 'number' ? currentAudioMs : stepProgress * compiledActiveStep.durationMs;
-    return compiledActiveStep.startMs + Math.max(0, Math.min(compiledActiveStep.durationMs, local));
-  }, [compiledActiveStep, currentAudioMs, stepProgress]);
+    const clampedLocal = Math.max(0, Math.min(compiledActiveStep.durationMs, local));
+    const maxOffset = activeStepIdx < compiled.steps.length - 1 ? Math.max(0, compiledActiveStep.durationMs - 1) : compiledActiveStep.durationMs;
+    return compiledActiveStep.startMs + Math.min(maxOffset, clampedLocal);
+  }, [compiledActiveStep, currentAudioMs, stepProgress, activeStepIdx, compiled.steps.length]);
   const activeSample = useMemo(
     () => sampleChoreographyAtTime(compiled, globalCurrentMs),
     [compiled, globalCurrentMs]

@@ -5,6 +5,7 @@ import {
   defaultPenWidth,
   findTokenBoxInLayout,
   measureHandwrittenText,
+  resolveCompactInkDot,
 } from './handwritingInk';
 
 {
@@ -91,4 +92,18 @@ import {
   // 11. Fine-nib proportional stroke width keeps small diagram labels razor-sharp instead of blobbing >= 2.55px
   assert.ok(defaultPenWidth(13) <= 1.35 && defaultPenWidth(13) >= 1.1);
   assert.ok(defaultPenWidth(22) > defaultPenWidth(13));
+
+  // 12. Compact punctuation dots (':', '.', 'i' dot) resolve to non-zero ink radius instead of collapsing
+  const colonLayout = buildHandwrittenLayout(':', 16, 200, 'print');
+  assert.equal(colonLayout.segments.length, 2);
+  for (const seg of colonLayout.segments) {
+    const dot = resolveCompactInkDot(seg.points.map((p) => [p.x, p.y, p.p]), defaultPenWidth(16), 16);
+    assert.ok(dot !== null && dot.r >= 0.95, 'colon dot must have visible ink radius');
+  }
+  const dashLayout = buildHandwrittenLayout('-', 20, 200, 'print');
+  assert.equal(
+    resolveCompactInkDot(dashLayout.segments[0].points.map((p) => [p.x, p.y, p.p]), defaultPenWidth(20), 20),
+    null,
+    'horizontal dash must remain a normal stroke rather than collapsing to a dot'
+  );
 }

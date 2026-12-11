@@ -209,4 +209,36 @@ import { compileLessonChoreography } from './whiteboardChoreography';
   assert.ok(diagLesson.steps![1].elements!.some((e) => e.type === 'tree_graph'));
   assert.ok(diagLesson.steps![2].elements!.some((e) => e.type === 'balance_scale'));
   assert.ok(diagLesson.steps![3].elements!.some((e) => e.type === 'timeline_bars'));
+
+  // Preserves complete initialElements values & visualAnchor prose without aggressive 14/58-char truncation
+  const balanceModel: SpatialMentalModelDto = {
+    topic: 'Invisible Hand - Binary Search',
+    archetype: 'SEARCH_BOUNDARY',
+    spatialPrime: {
+      visualAnchor: 'Picture two scales: left side counts sellers whose minimum price is at most X, right side counts buyers.',
+      geometrySummary: 'Balance scale with numeric marker',
+      initialElements: ['Sellers = [1,3,5]', 'Buyers = [4,2]'],
+      targetOrConstraint: 'Find the smallest integer X where left side weight >= right side weight',
+      components: [{ name: 'Seller Counter', symbol: 'L', initialPosition: 'left pan' }],
+    },
+    audioScript: {
+      intro: 'Check sellers and buyers.',
+      fullNarrationText: '',
+      stages: [
+        {
+          phase: 'ORIENTATION',
+          title: 'Setup',
+          actionHighlight: 'Compare pans',
+          instruction: 'Compare left and right pans.',
+          mentalCue: 'Binary search on price.',
+          durationSeconds: 10,
+        },
+      ],
+    },
+  };
+  const balanceLesson = spatialModelToTeachingLesson(balanceModel)!;
+  const arrEl = balanceLesson.steps![0].elements!.find((e) => e.type === 'worked_array');
+  assert.deepEqual(arrEl?.items, ['Sellers = [1,3,5]', 'Buyers = [4,2]']);
+  const anchorEl = balanceLesson.steps![0].elements!.find((e) => e.type === 'callout');
+  assert.ok(anchorEl?.text?.includes('counts buyers'), 'expected full visualAnchor without premature truncation');
 }

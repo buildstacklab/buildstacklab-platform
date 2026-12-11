@@ -27,16 +27,19 @@ export function computeWorkedArrayGeometry(
   y: number,
   w: number,
   h: number,
-  rawCellCount: number
+  rawCellCount: number,
+  titleHeight = 0
 ): WorkedArrayGeometry {
   const cellCount = Math.max(1, rawCellCount > 8 ? 8 : rawCellCount);
   const gap = 8;
   const innerW = w - 20;
-  const cellW = Math.min(84, Math.max(30, (innerW - gap * (cellCount - 1)) / cellCount));
+  const maxCellW = cellCount <= 3 ? 168 : cellCount <= 5 ? 116 : 88;
+  const cellW = Math.min(maxCellW, Math.max(36, (innerW - gap * (cellCount - 1)) / cellCount));
   const totalRowW = cellCount * cellW + (cellCount - 1) * gap;
   const startX = x + Math.max(10, (w - totalRowW) / 2);
-  const cellY = y + 52;
-  const cellH = Math.min(54, Math.max(40, h - 80));
+  const topClearance = titleHeight > 0 ? Math.max(48, Math.ceil(titleHeight) + 32) : 34;
+  const cellY = y + topClearance;
+  const cellH = Math.min(54, Math.max(38, h - topClearance - 22));
   return { cellCount, gap, cellW, startX, cellY, cellH };
 }
 
