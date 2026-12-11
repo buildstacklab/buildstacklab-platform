@@ -256,25 +256,8 @@ export function drawSketchPrimitive(
   const toWorld = (pts: [number, number][]): [number, number][] =>
     pts.map(([px, py]) => [ox + px * scale, oy + py * scale]);
 
-  const weights = [0.5, 0.28, def.washContour ? 0.08 : 0.01, el.text ? 0.16 : 0.01] as const;
+  const weights = [0.54, 0.3, 0.01, el.text ? 0.16 : 0.01] as const;
   let activeTip: InkTip | null = null;
-
-  // Soft interior studio wash rendered smoothly without jagged cross-hatch rectangles
-  const washP = allocWeightedSlot(p, 2, weights);
-  if (def.washContour && def.washContour.length >= 3 && washP > 0.05) {
-    const worldPts = toWorld(def.washContour);
-    ctx.save();
-    ctx.globalAlpha *= 0.14 * Math.min(1, washP * 1.4);
-    ctx.fillStyle = accentStroke;
-    ctx.beginPath();
-    ctx.moveTo(worldPts[0][0], worldPts[0][1]);
-    for (let i = 1; i < worldPts.length; i++) {
-      ctx.lineTo(worldPts[i][0], worldPts[i][1]);
-    }
-    ctx.lineTo(worldPts[0][0], worldPts[0][1]);
-    ctx.fill();
-    ctx.restore();
-  }
 
   const outP = allocWeightedSlot(p, 0, weights);
   if (outP > 0.005) {

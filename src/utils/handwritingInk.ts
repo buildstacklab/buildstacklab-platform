@@ -362,12 +362,12 @@ function buildInkPath2D(rawPoints: number[][], penWidth: number, fontSize: numbe
   if (rawPoints.length < 2) return null;
   const outline = getStroke(rawPoints, {
     size: penWidth,
-    thinning: 0.36,
-    smoothing: 0.72,
-    streamline: 0.54,
+    thinning: 0.24,
+    smoothing: 0.65,
+    streamline: 0.5,
     simulatePressure: false,
-    start: { cap: true, taper: Math.max(0.8, fontSize * 0.05) },
-    end: { cap: true, taper: Math.max(1.1, fontSize * 0.075) },
+    start: { cap: true, taper: Math.max(0.45, fontSize * 0.03) },
+    end: { cap: true, taper: Math.max(0.65, fontSize * 0.045) },
   });
   return buildPolygonPath2D(outline);
 }
@@ -392,6 +392,11 @@ function polylineLength(pts: InkPoint[]): number {
   return Math.max(0.5, total);
 }
 
+/** Proportional fine-nib pen stroke width so small 12-16px ink stays crisp instead of blobbing. */
+export function defaultPenWidth(fontSize: number): number {
+  return Math.max(1.15, Math.min(2.6, fontSize * 0.088));
+}
+
 /**
  * Compiles arbitrary text into cached centerline handwritten pen trajectories positioned
  * in local coordinates starting near (0, 0), wrapped cleanly inside maxWidth.
@@ -401,7 +406,7 @@ export function buildHandwrittenLayout(
   fontSize = 20,
   maxWidth = 680,
   style: HandwritingFontStyle = 'print',
-  penWidth = Math.max(2.55, fontSize * 0.145)
+  penWidth = defaultPenWidth(fontSize)
 ): HandwrittenLayout {
   const clean = normalizeInkText(rawText || '').trim();
   const key = `${style}|${fontSize}|${Math.round(maxWidth)}|${penWidth.toFixed(1)}|${clean}`;
@@ -676,7 +681,7 @@ export function drawHandwrittenText(
   const fontSize = opts.fontSize ?? 20;
   const maxWidth = opts.maxWidth ?? 680;
   const style = opts.style ?? 'print';
-  const penWidth = opts.penWidth ?? Math.max(2.55, fontSize * 0.145);
+  const penWidth = opts.penWidth ?? defaultPenWidth(fontSize);
   const layout = buildHandwrittenLayout(text, fontSize, maxWidth, style, penWidth);
   const clamped = clamp(opts.normalizedTimeOverride ?? progress, 0, 1);
 
@@ -769,7 +774,7 @@ export function drawAlignedHandwrittenText(
   const fontSize = opts.fontSize ?? 20;
   const maxWidth = opts.maxWidth ?? 680;
   const style = opts.style ?? 'print';
-  const penWidth = opts.penWidth ?? Math.max(2.55, fontSize * 0.145);
+  const penWidth = opts.penWidth ?? defaultPenWidth(fontSize);
   const layout = buildHandwrittenLayout(text, fontSize, maxWidth, style, penWidth);
   const offsetX =
     opts.align === 'center'

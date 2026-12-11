@@ -481,7 +481,7 @@ function buildIntroSetupStep(model: SpatialMentalModelDto): TeachingBoardStepDto
       gesture: 'sketch',
     });
   }
-  if (!hasInitialArray || !hasComponentsTable) {
+  if (!hasInitialArray && !hasComponentsTable) {
     els.push({
       id: 'me_setup_sketch',
       type: 'sketch',

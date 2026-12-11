@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   buildHandwrittenLayout,
   computePenTravelTip,
+  defaultPenWidth,
   findTokenBoxInLayout,
   measureHandwrittenText,
 } from './handwritingInk';
@@ -86,4 +87,8 @@ import {
   const startP = lPts[0].p;
   const midStraightP = lPts[Math.floor(lPts.length * 0.25)].p;
   assert.ok(startP >= midStraightP - 0.12 && startP <= 0.96, `expected valid endpoint ink pressure (${startP})`);
+
+  // 11. Fine-nib proportional stroke width keeps small diagram labels razor-sharp instead of blobbing >= 2.55px
+  assert.ok(defaultPenWidth(13) <= 1.35 && defaultPenWidth(13) >= 1.1);
+  assert.ok(defaultPenWidth(22) > defaultPenWidth(13));
 }

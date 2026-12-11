@@ -1,5 +1,10 @@
 import type { TeachingBoardElementDto } from '../services/apiTypes';
-import type { InkTip } from './handwritingInk';
+import {
+  type InkTip,
+  drawAlignedHandwrittenText,
+  drawHandwrittenText,
+  measureHandwrittenText,
+} from './handwritingInk';
 import { allocSequentialSlot } from './sequentialStrokeHelper';
 
 export interface DiagramAccentStyle {
@@ -84,8 +89,6 @@ export interface TimelineSpec {
   markers: TimelineMarkerSpec[];
 }
 
-export const FONT_UI = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -121,33 +124,33 @@ export function traceRoundedRect(
   ctx.closePath();
 }
 
+function fitInkLabel(text: string, fontSize: number, maxW: number): string {
+  if (!text || maxW <= 14) return '';
+  if (measureHandwrittenText(text, fontSize, 2000, 'print').width <= maxW) return text;
+  let cut = text.trim();
+  while (cut.length > 2 && measureHandwrittenText(`${cut}...`, fontSize, 2000, 'print').width > maxW) {
+    cut = cut.slice(0, -1).trimEnd();
+  }
+  return `${cut}...`;
+}
+
 function drawCaption(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
   y: number,
-  alpha: number,
+  p: number,
   palette: DiagramPalette
-): void {
-  if (!text || alpha <= 0.01) return;
-  ctx.save();
-  ctx.globalAlpha *= clamp(alpha, 0, 1);
-  ctx.fillStyle = palette.textPrimary;
-  ctx.font = `700 13.5px ${FONT_UI}`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(text, x, y);
-  ctx.restore();
-}
-
-function fitLabel(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
-  if (!text || maxW <= 12) return '';
-  if (ctx.measureText(text).width <= maxW) return text;
-  let cut = text;
-  while (cut.length > 2 && ctx.measureText(`${cut}...`).width > maxW) {
-    cut = cut.slice(0, -1);
-  }
-  return `${cut}...`;
+): InkTip | null {
+  if (!text || p <= 0.01) return null;
+  const res = drawHandwrittenText(ctx, text, x, y, p, {
+    color: palette.textPrimary,
+    fontSize: 13.5,
+    maxWidth: 420,
+    style: 'print',
+    penWidth: 1.45,
+  });
+  return res.tip;
 }
 
 export function parseTreeGraphSpec(el: TeachingBoardElementDto): {
@@ -358,17 +361,21 @@ export function drawTreeGraphPrimitive(
       }
 
       if (edge.label && slot > 0.55) {
+        const lblProg = clamp((slot - 0.55) / 0.45, 0, 1);
         const mx = (sx + ex) * 0.5;
-        const my = (sy + ey) * 0.5 - 8;
-        ctx.font = `600 11px ${FONT_UI}`;
-        const tw = ctx.measureText(edge.label).width + 10;
-        traceRoundedRect(ctx, mx - tw * 0.5, my - 8, tw, 16, 4);
+        const my = (sy + ey) * 0.5 - 10;
+        const lblW = Math.max(24, measureHandwrittenText(edge.label, 11.5, 96, 'print').width + 10);
+        traceRoundedRect(ctx, mx - lblW * 0.5, my - 9, lblW, 18, 4);
         ctx.fillStyle = palette.sectionBg;
         ctx.fill();
-        ctx.fillStyle = isActive ? edgeAccent.text : palette.textSecondary;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(edge.label, mx, my);
+        drawAlignedHandwrittenText(ctx, edge.label, mx - lblW * 0.5, my - 7, lblProg, {
+          color: isActive ? edgeAccent.text : palette.textSecondary,
+          fontSize: 11.5,
+          maxWidth: lblW,
+          style: 'print',
+          penWidth: 1.2,
+          align: 'center',
+        });
       }
       ctx.restore();
       tip = { x: curX, y: curY, angle: Math.atan2(ey - sy, ex - sx) };
@@ -398,17 +405,30 @@ export function drawTreeGraphPrimitive(
     ctx.stroke();
 
     if (slot > 0.45) {
-      ctx.globalAlpha *= clamp((slot - 0.45) / 0.45, 0, 1);
-      ctx.fillStyle = isEmphasized ? nodeAcc.text : palette.textPrimary;
-      ctx.font = `700 ${node.label.length > 5 ? 11.5 : 13}px ${FONT_UI}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(fitLabel(ctx, node.label, node.radius * 1.75), node.cx, node.cy);
+      const txtProg = clamp((slot - 0.45) / 0.45, 0, 1);
+      const lblFont = node.label.length > 5 ? 11.5 : 13;
+      const lblMaxW = node.radius * 1.8;
+      const fitLbl = fitInkLabel(node.label, lblFont, lblMaxW);
+      const nRes = drawAlignedHandwrittenText(ctx, fitLbl, node.cx - lblMaxW * 0.5, node.cy - lblFont * 0.55, txtProg, {
+        color: isEmphasized ? nodeAcc.text : palette.textPrimary,
+        fontSize: lblFont,
+        maxWidth: lblMaxW,
+        style: 'print',
+        penWidth: 1.35,
+        align: 'center',
+      });
+      if (nRes.tip) tip = nRes.tip;
 
       if (node.sublabel) {
-        ctx.fillStyle = palette.textSecondary;
-        ctx.font = `600 10.5px ${FONT_UI}`;
-        ctx.fillText(fitLabel(ctx, node.sublabel, node.radius * 2.8), node.cx, node.cy + node.radius + 10);
+        const subW = node.radius * 2.8;
+        drawAlignedHandwrittenText(ctx, fitInkLabel(node.sublabel, 11, subW), node.cx - subW * 0.5, node.cy + node.radius + 5, txtProg, {
+          color: palette.textSecondary,
+          fontSize: 11,
+          maxWidth: subW,
+          style: 'print',
+          penWidth: 1.15,
+          align: 'center',
+        });
       }
     }
     ctx.restore();
@@ -496,8 +516,9 @@ export function drawBalanceScalePrimitive(
     ctx.fill();
 
     if (p > 0.45) {
+      const panAlpha = clamp((p - 0.45) / 0.35, 0, 1);
       ctx.save();
-      ctx.globalAlpha *= clamp((p - 0.45) / 0.35, 0, 1);
+      ctx.globalAlpha *= panAlpha;
       const sides = [
         { side: spec.left, end: leftEnd },
         { side: spec.right, end: rightEnd },
@@ -521,36 +542,50 @@ export function drawBalanceScalePrimitive(
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        ctx.fillStyle = palette.textPrimary;
-        ctx.font = `700 12px ${FONT_UI}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.fillText(fitLabel(ctx, `${side.title} (${side.count})`, panW - 14), end.x, panY + 9);
+        const panTitle = fitInkLabel(`${side.title} (${side.count})`, 12, panW - 14);
+        drawAlignedHandwrittenText(ctx, panTitle, end.x - (panW - 14) * 0.5, panY + 8, panAlpha, {
+          color: palette.textPrimary,
+          fontSize: 12,
+          maxWidth: panW - 14,
+          style: 'print',
+          penWidth: 1.3,
+          align: 'center',
+        });
 
         if (side.items.length > 0) {
-          ctx.fillStyle = palette.textSecondary;
-          ctx.font = `500 11px ${FONT_UI}`;
-          ctx.fillText(fitLabel(ctx, side.items.join(', '), panW - 14), end.x, panY + 30);
+          const itemsStr = fitInkLabel(side.items.join(', '), 11, panW - 14);
+          drawAlignedHandwrittenText(ctx, itemsStr, end.x - (panW - 14) * 0.5, panY + 29, panAlpha, {
+            color: palette.textSecondary,
+            fontSize: 11,
+            maxWidth: panW - 14,
+            style: 'print',
+            penWidth: 1.15,
+            align: 'center',
+          });
         }
       });
       ctx.restore();
     }
 
     if (p > 0.8) {
+      const pillProg = clamp((p - 0.8) / 0.2, 0, 1);
       ctx.save();
-      ctx.globalAlpha *= clamp((p - 0.8) / 0.2, 0, 1);
-      ctx.font = `700 11.5px ${FONT_UI}`;
-      const pillW = Math.min(200, Math.max(96, ctx.measureText(spec.verdict).width + 36));
+      const vW = measureHandwrittenText(spec.verdict, 12, 180, 'print').width;
+      const pillW = Math.min(200, Math.max(96, vW + 32));
       traceRoundedRect(ctx, cx - pillW * 0.5, baseY - 34, pillW, 24, 12);
       ctx.fillStyle = statusAccent.fill;
       ctx.fill();
       ctx.strokeStyle = statusAccent.stroke;
       ctx.lineWidth = 1.6;
       ctx.stroke();
-      ctx.fillStyle = statusAccent.text;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(fitLabel(ctx, spec.verdict, pillW - 12), cx, baseY - 22);
+      drawAlignedHandwrittenText(ctx, fitInkLabel(spec.verdict, 12, pillW - 12), cx - (pillW - 12) * 0.5, baseY - 30, pillProg, {
+        color: statusAccent.text,
+        fontSize: 12,
+        maxWidth: pillW - 12,
+        style: 'print',
+        penWidth: 1.3,
+        align: 'center',
+      });
       ctx.restore();
     }
   }
@@ -631,13 +666,19 @@ export function drawTimelineBarsPrimitive(
   ctx.stroke();
 
   const ticks = [spec.min, Math.round((spec.min + spec.max) * 0.5), spec.max];
-  ctx.fillStyle = palette.textSecondary;
-  ctx.font = `600 11px ${FONT_UI}`;
-  ctx.textBaseline = 'top';
   ticks.forEach((val, idx) => {
     const tx = trackX + ((val - spec.min) / span) * trackW;
-    ctx.textAlign = idx === 0 ? 'left' : idx === 2 ? 'right' : 'center';
-    ctx.fillText(`${val}${spec.unit ? ` ${spec.unit}` : ''}`, tx, trackBottom + 6);
+    const tickTxt = `${val}${spec.unit ? ` ${spec.unit}` : ''}`;
+    const tickW = 64;
+    const drawX = idx === 0 ? tx : idx === 2 ? tx - tickW : tx - tickW * 0.5;
+    drawAlignedHandwrittenText(ctx, tickTxt, drawX, trackBottom + 5, axisAlpha, {
+      color: palette.textSecondary,
+      fontSize: 11.5,
+      maxWidth: tickW,
+      style: 'print',
+      penWidth: 1.2,
+      align: idx === 0 ? 'left' : idx === 2 ? 'right' : 'center',
+    });
   });
 
   // Progressive interval bars
@@ -659,22 +700,26 @@ export function drawTimelineBarsPrimitive(
     ctx.lineWidth = 1.9;
     ctx.stroke();
 
-    if (slot > 0.4 && curBw > 34) {
-      ctx.fillStyle = palette.textPrimary;
-      ctx.font = `700 11.5px ${FONT_UI}`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      const labelTxt = bar.sublabel ? `${bar.label} · ${bar.sublabel}` : bar.label;
-      ctx.fillText(fitLabel(ctx, labelTxt, curBw - 12), bx + 8, by + bh * 0.5);
+    if (slot > 0.35 && curBw > 34) {
+      const labelTxt = bar.sublabel ? `${bar.label} - ${bar.sublabel}` : bar.label;
+      const fitted = fitInkLabel(labelTxt, 12, curBw - 14);
+      const bRes = drawHandwrittenText(ctx, fitted, bx + 8, by + Math.max(3, bh * 0.5 - 8), clamp((slot - 0.35) / 0.65, 0, 1), {
+        color: palette.textPrimary,
+        fontSize: 12,
+        maxWidth: Math.max(24, curBw - 14),
+        style: 'print',
+        penWidth: 1.25,
+      });
+      if (bRes.tip) tip = bRes.tip;
     }
 
-    tip = { x: bx + curBw, y: by + bh * 0.5, angle: 0 };
+    if (!tip) tip = { x: bx + curBw, y: by + bh * 0.5, angle: 0 };
   });
 
   // Event markers
   if (p > 0.82 && spec.markers.length > 0) {
+    const markProg = clamp((p - 0.82) / 0.18, 0, 1);
     ctx.save();
-    ctx.globalAlpha *= clamp((p - 0.82) / 0.18, 0, 1);
     spec.markers.forEach((m) => {
       const mx = trackX + clamp((m.at - spec.min) / span, 0, 1) * trackW;
       ctx.setLineDash([4, 4]);
@@ -686,11 +731,14 @@ export function drawTimelineBarsPrimitive(
       ctx.stroke();
       ctx.setLineDash([]);
       if (m.label) {
-        ctx.fillStyle = palette.accents.red?.text || accent.text;
-        ctx.font = `700 10.5px ${FONT_UI}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(m.label, mx, trackTop - 5);
+        drawAlignedHandwrittenText(ctx, fitInkLabel(m.label, 11, 80), mx - 40, trackTop - 20, markProg, {
+          color: palette.accents.red?.text || accent.text,
+          fontSize: 11,
+          maxWidth: 80,
+          style: 'print',
+          penWidth: 1.2,
+          align: 'center',
+        });
       }
     });
     ctx.restore();

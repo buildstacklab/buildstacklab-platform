@@ -130,30 +130,10 @@ function createMockCanvas2d(): {
     isNightMode: false,
   });
 
-  // Hybrid typography: structured diagrams use crisp canvas fillText while annotations stay handwritten ink
-  assert.ok(fillTextCalls.length >= 6, `expected crisp fillText labels on worked_array/table/flow/plot, got ${fillTextCalls.length}`);
+  // Pure pencil/pen ink: even full structured diagrams + annotations draw stroke-by-stroke with 0 fillText calls
+  assert.equal(fillTextCalls.length, 0, 'entire whiteboard scene should render pure pencil/pen ink with 0 fillText calls');
   assert.ok(strokeCount() >= 25, `expected progressive marker strokes across diagram outlines & ink notes, got ${strokeCount()}`);
-  assert.ok(rotateCount() >= 1, 'expected angled stylus/hand nib rotation on active stroke');
-
-  // Handwritten-only step (heading, handwrite, callout, pdf_excerpt, box, pen_circle, brace, takeaway) uses 0 fillText calls
-  const inkOnlyMock = createMockCanvas2d();
-  renderTeachingBoardCanvas(inkOnlyMock.ctx, 1120, 630, {
-    steps: [
-      {
-        ...step,
-        elements: (step.elements || []).filter((e) => !['worked_array', 'table', 'flow', 'plot'].includes(e.type || '')),
-      },
-    ],
-    activeStepIndex: 0,
-    stepProgress: 0.72,
-    studioFrame: true,
-    userStrokes: [],
-    activeUserStroke: null,
-    pan: { x: 0, y: 0 },
-    zoom: 1,
-    isNightMode: false,
-  });
-  assert.equal(inkOnlyMock.fillTextCalls.length, 0, 'pure handwritten annotations/heading/takeaway must use 0 fillText calls');
+  assert.ok(rotateCount() >= 1, 'expected angled pencil/stylus nib rotation on active stroke');
 
   const sync = computeActiveWordState(step, 0.5);
   assert.ok(sync.tokens.length >= 6);
@@ -258,8 +238,7 @@ function createMockCanvas2d(): {
     zoom: 0.5,
     isNightMode: false,
   });
-  assert.ok(!cbText.some((t) => /BEAT|KEY IDEA|Sliding R/.test(t)), 'seamless continuous whiteboard must not stamp typed BEAT/KEY IDEA/takeaway fillText');
-  assert.ok(cbText.includes('2'), 'worked_array cell values should render with crisp readable fillText');
+  assert.equal(cbText.length, 0, 'seamless continuous whiteboard must write all values & takeaways via pen strokes with 0 fillText calls');
   assert.ok(cbStrokes() >= 20, `expected worked_array + strike_out + pointer_move strokes, got ${cbStrokes()}`);
   assert.ok(cbDash() >= 2, 'expected seamless gutter divider and pointer_move dashed trajectory');
   assert.ok(cbRot() >= 1, 'expected stylus nib drawn on active zone');
@@ -355,4 +334,31 @@ function createMockCanvas2d(): {
   assert.equal(codeMock.fillTextCalls.length, 0, 'code_spotlight must use pure pen ink strokes rather than typed fillText');
   assert.ok(codeMock.strokeCount() >= 5, `expected paper border + margin rule strokes, got ${codeMock.strokeCount()}`);
   assert.ok(codeMock.rotateCount() >= 1, 'expected pencil/stylus cursor tracking wrapped code strokes');
+
+  // 10. tree_graph, balance_scale, and timeline_bars render cleanly in pure pen ink (0 fillText calls)
+  const diagMock = createMockCanvas2d();
+  renderTeachingBoardCanvas(diagMock.ctx, 1120, 630, {
+    steps: [
+      {
+        stepNumber: 1,
+        heading: 'Native Ink Diagrams',
+        narration: 'Draw tree, balance, and timeline with pencil.',
+        elements: [
+          { id: 'tg1', type: 'tree_graph', text: 'Call Tree', items: ['r|f(3)|||active', 'c|f(2)|||goal'], layers: ['r->c|-1|active|1'], x: 48, y: 80, width: 320, height: 200 },
+          { id: 'bs1', type: 'balance_scale', text: 'Parity Check', items: ['L|2|(', 'R|2|)', 'OK|1'], x: 400, y: 80, width: 320, height: 200 },
+          { id: 'tl1', type: 'timeline_bars', text: 'Intervals', xLabel: '0|10|s', items: ['A|1|5|0|active'], layers: ['3|Cut'], x: 750, y: 80, width: 320, height: 200 },
+        ],
+      },
+    ],
+    activeStepIndex: 0,
+    stepProgress: 0.88,
+    studioFrame: true,
+    userStrokes: [],
+    activeUserStroke: null,
+    pan: { x: 0, y: 0 },
+    zoom: 1,
+    isNightMode: false,
+  });
+  assert.equal(diagMock.fillTextCalls.length, 0, 'tree_graph/balance_scale/timeline_bars must render purely in pen ink with 0 fillText');
+  assert.ok(diagMock.strokeCount() >= 10 && diagMock.rotateCount() >= 1);
 }

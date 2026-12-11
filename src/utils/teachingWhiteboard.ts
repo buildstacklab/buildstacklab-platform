@@ -8,6 +8,7 @@ import type { HandwritingFontStyle, InkTip } from './handwritingInk';
 import {
   buildHandwrittenLayout,
   computePenTravelTip,
+  drawAlignedHandwrittenText,
   drawHandwrittenText,
   drawRoughDrawableProgressively,
   findTokenBoxInLayout,
@@ -26,7 +27,6 @@ import { drawSeamlessZoneMargin, renderPhysicalBoardBackdrop } from './whiteboar
 import { drawVectorPencilCursor } from './whiteboardHandSprites';
 import { drawSketchPrimitive } from './whiteboardSketches';
 import {
-  FONT_UI,
   drawBalanceScalePrimitive,
   drawTimelineBarsPrimitive,
   drawTreeGraphPrimitive,
@@ -355,7 +355,7 @@ function drawHeading(
     fontSize: 22,
     maxWidth: 740,
     style: 'print',
-    penWidth: 3.1,
+    penWidth: 2.25,
   });
   const lineW = Math.min(640, Math.max(150, inkRes.width + 14));
   const ulY = y + Math.max(30, inkRes.height + 2);
@@ -366,7 +366,7 @@ function drawHeading(
     const underline = getCachedDrawable(`hd_${x}_${y}_${lineW}`, () =>
       gen.line(x, ulY, x + lineW, ulY + 1, { stroke: accent.stroke, roughness: 0.9, seed: stableHash(title) })
     );
-    ulTip = drawRoughDrawableProgressively(ctx, underline, ulProg, accent.stroke, 2.6);
+    ulTip = drawRoughDrawableProgressively(ctx, underline, ulProg, accent.stroke, 2.1);
   }
   return { box: { x, y, width: lineW, height: Math.max(38, inkRes.height + 8) }, tip: ulTip || inkRes.tip };
 }
@@ -416,78 +416,6 @@ function drawSoftTintRect(
   ctx.restore();
 }
 
-function wrapCrispLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines = 2): string[] {
-  const explicit = (text || '').split(/\n/).filter(Boolean);
-  const lines: string[] = [];
-  for (const para of explicit) {
-    const words = para.trim().split(/\s+/).filter(Boolean);
-    let cur = '';
-    for (const word of words) {
-      const cand = cur ? `${cur} ${word}` : word;
-      if (ctx.measureText(cand).width <= maxWidth || !cur) {
-        cur = cand;
-      } else {
-        lines.push(cur);
-        cur = word;
-        if (lines.length >= maxLines) break;
-      }
-    }
-    if (cur && lines.length < maxLines) lines.push(cur);
-    if (lines.length >= maxLines) break;
-  }
-  return lines.length > 0 ? lines : [text];
-}
-
-function drawCrispDiagramText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  p: number,
-  opts: {
-    color: string;
-    fontSize: number;
-    maxWidth: number;
-    align?: 'left' | 'center' | 'right';
-    weight?: 500 | 600 | 700;
-    maxLines?: number;
-  }
-): { height: number; tip: InkTip | null } {
-  if (!text || p <= 0.01) return { height: 0, tip: null };
-  const prog = easeOutCubic(Math.min(1, p));
-  const fontSize = opts.fontSize;
-  const lineH = Math.round(fontSize * 1.28);
-  ctx.save();
-  ctx.globalAlpha *= prog;
-  ctx.fillStyle = opts.color;
-  ctx.font = `${opts.weight ?? 600} ${fontSize}px ${FONT_UI}`;
-  ctx.textBaseline = 'top';
-  const align = opts.align ?? 'left';
-  ctx.textAlign = align;
-  const anchorX = align === 'center' ? x + opts.maxWidth * 0.5 : align === 'right' ? x + opts.maxWidth : x;
-  const lines = wrapCrispLines(ctx, text, Math.max(24, opts.maxWidth), opts.maxLines ?? 2);
-  lines.forEach((line, idx) => {
-    let drawStr = line;
-    while (drawStr.length > 3 && ctx.measureText(drawStr).width > opts.maxWidth) {
-      drawStr = `${drawStr.slice(0, -4).trimEnd()}...`;
-    }
-    ctx.fillText(drawStr, anchorX, y + idx * lineH);
-  });
-  const lastLine = lines[lines.length - 1] || '';
-  const lastW = Math.min(opts.maxWidth, ctx.measureText(lastLine).width);
-  const tipX = align === 'center'
-    ? x + opts.maxWidth * 0.5 + (prog - 0.5) * lastW
-    : align === 'right'
-      ? x + opts.maxWidth - (1 - prog) * lastW
-      : x + lastW * prog;
-  const tipY = y + (lines.length - 0.5) * lineH;
-  ctx.restore();
-  return {
-    height: lines.length * lineH,
-    tip: prog < 0.98 ? { x: tipX, y: tipY, angle: 0 } : null,
-  };
-}
-
 function drawPlotPrimitive(
   ctx: CanvasRenderingContext2D,
   el: TeachingBoardElementDto,
@@ -521,16 +449,16 @@ function drawPlotPrimitive(
   const axisTip = drawRoughDrawableProgressively(ctx, axisDrawable, axisProg, palette.textSecondary, 2.2);
 
   const yLabProg = allocWeightedSlot(p, 1, weights);
-  const yLabRes = drawCrispDiagramText(ctx, el.yLabel || 'Output y', x + 4, y + 6, yLabProg, {
+  const yLabRes = drawHandwrittenText(ctx, el.yLabel || 'Output y', x + 4, y + 6, yLabProg, {
     color: palette.textSecondary,
-    fontSize: 12.5,
+    fontSize: 13.5,
     maxWidth: 160,
-    weight: 600,
-    maxLines: 1,
+    style: 'print',
+    penWidth: 1.35,
   });
 
   const xLabProg = allocWeightedSlot(p, 2, weights);
-  const xLabRes = drawCrispDiagramText(
+  const xLabRes = drawAlignedHandwrittenText(
     ctx,
     el.xLabel || 'Input x',
     Math.max(originX, originX + plotW - 180),
@@ -538,11 +466,11 @@ function drawPlotPrimitive(
     xLabProg,
     {
       color: palette.textSecondary,
-      fontSize: 12.5,
+      fontSize: 13.5,
       maxWidth: Math.min(180, plotW),
-      weight: 600,
+      style: 'print',
+      penWidth: 1.35,
       align: 'right',
-      maxLines: 1,
     }
   );
 
@@ -667,19 +595,19 @@ function drawNetworkGraphPrimitive(
 
     if (slot > 0.58) {
       const lblProg = (slot - 0.58) / 0.42;
-      const lRes = drawCrispDiagramText(
+      const lRes = drawAlignedHandwrittenText(
         ctx,
         node.label,
         node.cx - radius * 0.9,
-        node.cy - 8,
+        node.cy - 9,
         lblProg,
         {
           color: isHighlighted ? accent.text : palette.textPrimary,
-          fontSize: 12.5,
+          fontSize: 13,
           maxWidth: radius * 1.8,
-          weight: 700,
+          style: 'print',
+          penWidth: 1.35,
           align: 'center',
-          maxLines: 1,
         }
       );
       if (lRes.tip) activeTip = lRes.tip;
@@ -819,12 +747,12 @@ function drawTablePrimitive(
 
   const titleProg = allocWeightedSlot(p, 0, weights);
   if (el.text && titleProg > 0.005) {
-    const tRes = drawCrispDiagramText(ctx, el.text, x + 4, y + 4, titleProg, {
+    const tRes = drawHandwrittenText(ctx, el.text, x + 6, y + 4, titleProg, {
       color: accent.stroke,
-      fontSize: 14,
+      fontSize: 14.5,
       maxWidth: w - 12,
-      weight: 700,
-      maxLines: 1,
+      style: 'print',
+      penWidth: 1.5,
     });
     if (tRes.tip) tip = tRes.tip;
   }
@@ -880,19 +808,19 @@ function drawTablePrimitive(
         drawnActiveHatchRows.add(item.rIdx);
         drawSoftTintRect(ctx, x + 2, ly + 2, Math.max(8, colCount * colW - 4), Math.max(8, rowH - 4), palette.accents.amber.stroke, 0.16 * Math.min(1, cp * 2));
       }
-      const res = drawCrispDiagramText(
+      const res = drawAlignedHandwrittenText(
         ctx,
         item.cell,
         x + item.cIdx * colW + 8,
-        ly + Math.max(6, (rowH - 17) / 2),
+        ly + Math.max(5, (rowH - 18) / 2),
         cp,
         {
           color: item.rIdx === 0 ? accent.stroke : palette.textPrimary,
-          fontSize: 13,
+          fontSize: 13.5,
           maxWidth: Math.max(48, colW - 14),
-          weight: item.rIdx === 0 ? 700 : 500,
+          style: 'print',
+          penWidth: item.rIdx === 0 ? 1.45 : 1.25,
           align: 'left',
-          maxLines: 1,
         }
       );
       if (res.tip) tip = res.tip;
@@ -921,12 +849,12 @@ function drawFlowPrimitive(
 
   const titleProg = allocWeightedSlot(p, 0, weights);
   if (el.text && titleProg > 0.005) {
-    const tRes = drawCrispDiagramText(ctx, el.text, x + 4, y + 4, titleProg, {
+    const tRes = drawHandwrittenText(ctx, el.text, x + 6, y + 4, titleProg, {
       color: accent.stroke,
-      fontSize: 14,
+      fontSize: 14.5,
       maxWidth: w - 12,
-      weight: 700,
-      maxLines: 1,
+      style: 'print',
+      penWidth: 1.5,
     });
     if (tRes.tip) tip = tRes.tip;
   }
@@ -973,15 +901,15 @@ function drawFlowPrimitive(
       const txtP = allocWeightedSlot(stageP, 1, stageWeights);
       if (txtP > 0.005) {
         const labelMaxW = Math.max(48, boxW - 16);
-        const estLines = label.includes('\n') || label.length * 7.2 > labelMaxW ? 2 : 1;
-        const labelY = boxY + Math.max(6, (boxH - estLines * 17) * 0.5);
-        const lRes = drawCrispDiagramText(ctx, label, bx + 8, labelY, txtP, {
+        const dims = measureHandwrittenText(label, 13.5, labelMaxW, 'print');
+        const labelY = boxY + Math.max(4, (boxH - dims.height) * 0.5);
+        const lRes = drawAlignedHandwrittenText(ctx, label, bx + 8, labelY, txtP, {
           color: highlighted ? accent.stroke : palette.textPrimary,
-          fontSize: 13,
+          fontSize: 13.5,
           maxWidth: labelMaxW,
-          weight: highlighted ? 700 : 600,
+          style: 'print',
+          penWidth: highlighted ? 1.45 : 1.3,
           align: 'center',
-          maxLines: 2,
         });
         if (lRes.tip) tip = lRes.tip;
       }
@@ -1038,12 +966,12 @@ function drawWorkedArray(
 
   const titleProg = allocWeightedSlot(p, 0, weights);
   if (el.text && titleProg > 0.005) {
-    const tRes = drawCrispDiagramText(ctx, el.text, x + 6, y + 8, titleProg, {
+    const tRes = drawHandwrittenText(ctx, el.text, x + 8, y + 8, titleProg, {
       color: accent.stroke,
-      fontSize: 14,
+      fontSize: 14.5,
       maxWidth: w - 24,
-      weight: 700,
-      maxLines: 1,
+      style: 'print',
+      penWidth: 1.5,
     });
     if (tRes.tip) activeTip = tRes.tip;
   }
@@ -1090,19 +1018,19 @@ function drawWorkedArray(
 
       const hdrP = allocWeightedSlot(slot, 1, cellPhases);
       if (hdrP > 0.005) {
-        const hRes = drawCrispDiagramText(
+        const hRes = drawAlignedHandwrittenText(
           ctx,
           topHeader,
           cx,
-          cellY - 19,
+          cellY - 20,
           hdrP,
           {
             color: isHighlighted ? accent.stroke : palette.textSecondary,
-            fontSize: 11.5,
+            fontSize: 12,
             maxWidth: cellW,
-            weight: 600,
+            style: 'print',
+            penWidth: 1.25,
             align: 'center',
-            maxLines: 1,
           }
         );
         if (hRes.tip) activeTip = hRes.tip;
@@ -1110,19 +1038,19 @@ function drawWorkedArray(
 
       const valP = allocWeightedSlot(slot, 2, cellPhases);
       if (valP > 0.005) {
-        const vRes = drawCrispDiagramText(
+        const vRes = drawAlignedHandwrittenText(
           ctx,
           String(val),
           cx + 4,
-          cellY + Math.max(6, (cellH - 20) * 0.5),
+          cellY + Math.max(6, (cellH - 22) * 0.5),
           valP,
           {
             color: isHighlighted ? accent.stroke : palette.textPrimary,
-            fontSize: isHighlighted ? 16.5 : 15,
+            fontSize: isHighlighted ? 17 : 15.5,
             maxWidth: Math.max(24, cellW - 8),
-            weight: 700,
+            style: 'print',
+            penWidth: isHighlighted ? 1.65 : 1.45,
             align: 'center',
-            maxLines: 1,
           }
         );
         if (vRes.tip) activeTip = vRes.tip;
@@ -1356,13 +1284,13 @@ function drawPointerMove(
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  const badgeRes = drawCrispDiagramText(ctx, label, badgeX, badgeY + 4, Math.min(1, p * 2.5), {
+  const badgeRes = drawAlignedHandwrittenText(ctx, label, badgeX, badgeY + 3, Math.min(1, p * 2.5), {
     color: palette.isPaper ? accent.stroke : '#F8FAFC',
-    fontSize: 12.5,
+    fontSize: 13,
     maxWidth: badgeW,
-    weight: 700,
+    style: 'print',
+    penWidth: 1.4,
     align: 'center',
-    maxLines: 1,
   });
   ctx.restore();
 
