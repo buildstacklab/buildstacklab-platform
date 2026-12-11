@@ -102,6 +102,13 @@ function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: number): n
     const rows = Math.min(6, Math.max(2, el.items?.length || 3));
     return Math.max(120, Math.min(240, el.height ?? 42 + rows * 34));
   }
+  if (type === 'tree_graph' || type === 'balance_scale') {
+    return Math.max(185, Math.min(250, el.height ?? 220));
+  }
+  if (type === 'timeline_bars') {
+    const bars = Math.min(5, Math.max(2, el.items?.length || 3));
+    return Math.max(145, Math.min(240, el.height ?? 68 + bars * 32));
+  }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = Math.min(8, Math.max(2, (el.text || '').split('\n').length));
     return Math.max(100, Math.min(220, el.height ?? 52 + lines * 22));
@@ -301,6 +308,26 @@ function expandElementToMicroActions(
       pushSlice('draw_node', `layer ${i + 1}: ${l}`, (i / layers.length) * 0.5, ((i + 1) / layers.length) * 0.5, i);
     });
     pushSlice('draw_edge', 'connect layers', 0.5, 1.0, layers.length);
+    return out;
+  }
+
+  if (type === 'tree_graph') {
+    pushSlice('draw_node', el.text || 'plot nodes', 0, 0.56, 0);
+    pushSlice('draw_edge', 'connect edges', 0.56, 1.0, 1);
+    return out;
+  }
+
+  if (type === 'balance_scale') {
+    pushSlice('draw_box', 'draw scale beam & pans', 0, 0.72, 0);
+    pushSlice('highlight_cell', el.text || 'balance verdict', 0.72, 1.0, 1);
+    return out;
+  }
+
+  if (type === 'timeline_bars') {
+    const bars = Math.min(5, Math.max(2, el.items?.length || 3));
+    for (let i = 0; i < bars; i++) {
+      pushSlice('draw_flow_stage', `interval ${i + 1}`, i / bars, (i + 0.92) / bars, i);
+    }
     return out;
   }
 

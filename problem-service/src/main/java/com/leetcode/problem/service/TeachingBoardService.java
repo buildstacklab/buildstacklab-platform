@@ -54,7 +54,8 @@ public class TeachingBoardService {
             "heading", "sketch", "bullet", "box", "arrow", "code", "highlight",
             "worked_array", "code_spotlight", "pdf_excerpt", "pen_circle", "pen_underline",
             "strike_out", "erase_rect", "pointer_move", "callout",
-            "handwrite", "table", "flow", "plot", "network_graph", "brace"
+            "handwrite", "table", "flow", "plot", "network_graph", "brace",
+            "tree_graph", "balance_scale", "timeline_bars"
     );
     private static final Set<String> ALLOWED_SKETCH_ICONS = Set.of(
             "lightbulb", "warning", "balance", "stack", "pointer", "tree", "pipeline", "cache", "cpu", "lock"
@@ -574,7 +575,8 @@ public class TeachingBoardService {
                 el.setHeight(h);
                 occupiedBoxes.add(new double[]{el.getX(), y, w, h});
             } else if (!"bullet".equals(t)) {
-                boolean isDiagram = "plot".equals(t) || "network_graph".equals(t) || "table".equals(t);
+                boolean isDiagram = "plot".equals(t) || "network_graph".equals(t) || "table".equals(t)
+                        || "tree_graph".equals(t) || "balance_scale".equals(t) || "timeline_bars".equals(t);
                 double defaultW = isDiagram ? 450 : "flow".equals(t) ? 460 : 380;
                 double defaultH = isDiagram ? 245 : "flow".equals(t) ? 160 : 140;
                 double maxH = isDiagram ? 320 : 210;

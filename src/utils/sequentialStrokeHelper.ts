@@ -46,6 +46,15 @@ function estimateStrokeWeight(el: TeachingBoardElementDto): number {
   if (type === 'flow' || type === 'sketch') {
     return type === 'sketch' ? 1.5 : Math.max(1.3, Math.min(3.0, 0.65 + (el.items?.length || el.layers?.length || 3) * 0.52));
   }
+  if (type === 'tree_graph') {
+    return Math.max(1.6, Math.min(3.4, 0.8 + ((el.items?.length || 4) + (el.layers?.length || 3)) * 0.24));
+  }
+  if (type === 'balance_scale') {
+    return 2.1;
+  }
+  if (type === 'timeline_bars') {
+    return Math.max(1.5, Math.min(3.2, 0.8 + (el.items?.length || 3) * 0.44));
+  }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = (el.text || '').split('\n').filter(Boolean).length;
     return Math.max(1.2, Math.min(3.0, 0.7 + lines * 0.36));

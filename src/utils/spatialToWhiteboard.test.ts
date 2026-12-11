@@ -134,4 +134,72 @@ import { compileLessonChoreography } from './whiteboardChoreography';
 
   const compiled = compileLessonChoreography(lesson);
   assert.ok(compiled.allActions.length >= 60, `expected rich compiled micro-actions, got ${compiled.allActions.length}`);
+
+  // Verify TREE, BALANCE, and TIMELINE frames preserve native diagram types instead of flattening
+  const diagramModel: SpatialMentalModelDto = {
+    ...model,
+    audioScript: {
+      intro: 'Diagram frames.',
+      fullNarrationText: '',
+      stages: [
+        {
+          phase: 'THE_MOVEMENT',
+          title: 'Tree Check',
+          actionHighlight: 'Traverse root -> leaf',
+          instruction: 'Visit root then left child.',
+          mentalCue: 'Directed edges stay intact.',
+          durationSeconds: 10,
+          visualFrame: {
+            kind: 'TREE',
+            caption: 'Call Tree',
+            nodes: [
+              { id: 'r', label: 'f(3)', state: 'active' },
+              { id: 'c', label: 'f(2)', state: 'goal' },
+            ],
+            edges: [{ from: 'r', to: 'c', label: '-1', directed: true }],
+          },
+        },
+        {
+          phase: 'THE_MOVEMENT',
+          title: 'Scale Parity',
+          actionHighlight: 'Compare weights',
+          instruction: 'Left count matches right count.',
+          mentalCue: 'Balanced sides.',
+          durationSeconds: 10,
+          visualFrame: {
+            kind: 'BALANCE',
+            caption: 'Paren Balance',
+            leftTitle: 'Open',
+            leftItems: ['(', '['],
+            leftCount: 2,
+            rightTitle: 'Close',
+            rightItems: [')', ']'],
+            rightCount: 2,
+            markerLabel: 'Parity OK',
+            passed: true,
+          },
+        },
+        {
+          phase: 'THE_MOVEMENT',
+          title: 'Interval Sweep',
+          actionHighlight: 'Check overlap',
+          instruction: 'Plot meeting bars along time axis.',
+          mentalCue: 'Sorted start times.',
+          durationSeconds: 10,
+          visualFrame: {
+            kind: 'TIMELINE',
+            caption: 'Meetings',
+            min: 0,
+            max: 10,
+            unit: 'hr',
+            bars: [{ label: 'M1', start: 1, end: 5, state: 'active' }],
+          },
+        },
+      ],
+    },
+  };
+  const diagLesson = spatialModelToTeachingLesson(diagramModel)!;
+  assert.ok(diagLesson.steps![1].elements!.some((e) => e.type === 'tree_graph'));
+  assert.ok(diagLesson.steps![2].elements!.some((e) => e.type === 'balance_scale'));
+  assert.ok(diagLesson.steps![3].elements!.some((e) => e.type === 'timeline_bars'));
 }

@@ -169,47 +169,32 @@ function buildVisualElementForFrame(
 
   if (frame.kind === 'TREE' || frame.kind === 'GRAPH') {
     const tg = frame as SpatialTreeGraphFrame;
-    const sorted = [...tg.nodes].sort((a, b) => (a.x ?? 50) - (b.x ?? 50));
-    const buckets: string[][] = [];
-    sorted.forEach((node) => {
-      const xPos = node.x ?? 50;
-      const bucketIdx = xPos < 34 ? 0 : xPos < 67 ? 1 : 2;
-      while (buckets.length <= bucketIdx) buckets.push([]);
-      buckets[bucketIdx].push(toInkAscii(node.label, 10));
+    const nodeSpecs = tg.nodes.slice(0, 8).map((n) => {
+      const lbl = toInkAscii(n.label, 14);
+      const sub = n.sublabel ? toInkAscii(n.sublabel, 14) : '';
+      const xp = typeof n.x === 'number' ? String(Math.round(n.x)) : '';
+      const yp = typeof n.y === 'number' ? String(Math.round(n.y)) : '';
+      return `${n.id}|${lbl}|${sub}|${xp}|${yp}|${n.state || 'normal'}`;
     });
-    const nonEmptyLayers = buckets.filter((b) => b.length > 0).map((b) => b.slice(0, 4).join(','));
-    if (nonEmptyLayers.length >= 2 && nonEmptyLayers.some((l) => l.includes(','))) {
-      out.push({
-        id: `${idPrefix}_vis`,
-        type: 'network_graph',
-        zone: 'left_visual',
-        action: 'draw',
-        text: toInkAscii(tg.caption || frame.kind, 38),
-        layers: nonEmptyLayers,
-        activeIndices: [0],
-        color: 'blue',
-        triggerWord: cue,
-        gesture: 'sketch',
-      });
-    } else {
-      const activeIdx = tg.nodes.findIndex((n) => isActiveState(n.state));
-      out.push({
-        id: `${idPrefix}_vis`,
-        type: 'flow',
-        zone: 'left_visual',
-        action: 'draw',
-        text: toInkAscii(tg.caption || frame.kind, 38),
-        items: tg.nodes.slice(0, 4).map((n) => {
-          const lbl = toInkAscii(n.label, 16);
-          const sub = n.sublabel ? toInkAscii(n.sublabel, 16) : '';
-          return sub ? `${lbl}\n${sub}` : lbl;
-        }),
-        activeIndices: activeIdx >= 0 ? [activeIdx] : [0],
-        color: 'blue',
-        triggerWord: cue,
-        gesture: 'sketch',
-      });
-    }
+    const edgeSpecs = tg.edges.slice(0, 12).map((e) => {
+      const link = e.directed === false ? `${e.from}--${e.to}` : `${e.from}->${e.to}`;
+      const lbl = e.label ? toInkAscii(e.label, 12) : '';
+      return `${link}|${lbl}|${e.state || 'normal'}|${e.directed === false ? '0' : '1'}`;
+    });
+    const activeIdx = tg.nodes.findIndex((n) => isActiveState(n.state));
+    out.push({
+      id: `${idPrefix}_vis`,
+      type: 'tree_graph',
+      zone: 'left_visual',
+      action: 'draw',
+      text: toInkAscii(tg.caption || (frame.kind === 'TREE' ? 'Tree State' : 'Graph State'), 44),
+      items: nodeSpecs,
+      layers: edgeSpecs,
+      activeIndices: activeIdx >= 0 ? [activeIdx] : [0],
+      color: 'blue',
+      triggerWord: cue,
+      gesture: 'sketch',
+    });
     return out;
   }
 
@@ -240,16 +225,15 @@ function buildVisualElementForFrame(
     const bal = frame as SpatialBalanceFrame;
     out.push({
       id: `${idPrefix}_vis`,
-      type: 'table',
+      type: 'balance_scale',
       zone: 'left_visual',
       action: 'draw',
-      text: toInkAscii(`${bal.markerLabel} (${bal.passed ? 'OK' : 'X'})`, 40),
+      text: toInkAscii(bal.caption || bal.markerLabel || 'Balance Check', 44),
       items: [
-        `${toInkAscii(bal.leftTitle, 18)} | ${toInkAscii(bal.rightTitle, 18)}`,
-        `${toInkAscii(bal.leftItems.join(', '), 20)} | ${toInkAscii(bal.rightItems.join(', '), 20)}`,
-        `Count: ${bal.leftCount} | Count: ${bal.rightCount}`,
+        `${toInkAscii(bal.leftTitle, 18)}|${bal.leftCount}|${toInkAscii(bal.leftItems.slice(0, 3).join(', '), 26)}`,
+        `${toInkAscii(bal.rightTitle, 18)}|${bal.rightCount}|${toInkAscii(bal.rightItems.slice(0, 3).join(', '), 26)}`,
+        `${toInkAscii(bal.markerLabel || (bal.passed ? 'Balanced' : 'Imbalanced'), 24)}|${bal.passed ? '1' : '0'}`,
       ],
-      activeIndices: [2],
       color: bal.passed ? 'green' : 'amber',
       triggerWord: cue,
       gesture: 'sketch',
@@ -277,16 +261,23 @@ function buildVisualElementForFrame(
 
   if (frame.kind === 'TIMELINE') {
     const tl = frame as SpatialTimelineFrame;
-    const rows = ['Interval | Status', ...tl.bars.slice(0, 5).map((b) => `${toInkAscii(b.label, 18)} | ${toInkAscii(b.sublabel || b.state || 'active', 16)}`)];
-    const activeRows = tl.bars.slice(0, 5).map((b, idx) => (isActiveState(b.state) ? idx + 1 : -1)).filter((i) => i > 0);
+    const minVal = tl.min ?? Math.min(0, ...tl.bars.map((b) => b.start));
+    const maxVal = tl.max ?? Math.max(1, ...tl.bars.map((b) => b.end));
+    const bars = tl.bars.slice(0, 5).map((b, idx) => {
+      const lbl = toInkAscii(b.label, 18);
+      const sub = b.sublabel ? toInkAscii(b.sublabel, 14) : '';
+      return `${lbl}|${b.start}|${b.end}|${b.lane ?? idx % 3}|${b.state || 'active'}|${sub}`;
+    });
+    const markers = (tl.markers || []).slice(0, 4).map((m) => `${m.at}|${toInkAscii(m.label, 14)}`);
     out.push({
       id: `${idPrefix}_vis`,
-      type: 'table',
+      type: 'timeline_bars',
       zone: 'left_visual',
       action: 'draw',
-      text: toInkAscii(tl.caption || 'Schedule Timeline', 40),
-      items: rows,
-      activeIndices: activeRows,
+      text: toInkAscii(tl.caption || 'Schedule Timeline', 44),
+      xLabel: `${minVal}|${maxVal}|${toInkAscii(tl.unit || '', 8)}`,
+      items: bars,
+      layers: markers,
       color: 'blue',
       triggerWord: cue,
       gesture: 'sketch',

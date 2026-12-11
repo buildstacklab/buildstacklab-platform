@@ -24,6 +24,17 @@ import {
 import { drawSeamlessZoneMargin, renderPhysicalBoardBackdrop } from './whiteboardSurface';
 import { drawPhotoHandSpriteCursor, isPhotoHandSpriteReady } from './whiteboardHandSprites';
 import { drawSketchPrimitive } from './whiteboardSketches';
+import {
+  drawBalanceScalePrimitive,
+  drawTimelineBarsPrimitive,
+  drawTreeGraphPrimitive,
+} from './whiteboardDiagrams';
+
+const DIAGRAM_DRAWERS: Record<string, typeof drawTreeGraphPrimitive> = {
+  tree_graph: drawTreeGraphPrimitive,
+  balance_scale: drawBalanceScalePrimitive,
+  timeline_bars: drawTimelineBarsPrimitive,
+};
 
 export interface TeachingPoint {
   x: number;
@@ -1406,6 +1417,10 @@ function drawStepElement(
     activeTip = res.tip;
   } else if (type === 'network_graph') {
     const res = drawNetworkGraphPrimitive(ctx, el, x, y, w, h, p, accent, palette);
+    resultBox = res.box;
+    activeTip = res.tip;
+  } else if (DIAGRAM_DRAWERS[type]) {
+    const res = DIAGRAM_DRAWERS[type](ctx, el, x, y, w, h, p, accent, palette);
     resultBox = res.box;
     activeTip = res.tip;
   } else if (type === 'table') {
