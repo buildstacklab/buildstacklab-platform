@@ -15,7 +15,7 @@ import type {
   TeachingBoardStepDto,
 } from '../services/apiTypes';
 
-function toInkAscii(raw: string | undefined, maxLen = 46): string {
+function toInkAscii(raw: string | undefined, maxLen = 58): string {
   if (!raw) return '';
   const clean = raw
     .replace(/\u2194|\u21d4/g, '<->')
@@ -28,7 +28,12 @@ function toInkAscii(raw: string | undefined, maxLen = 46): string {
     .replace(/\u2212/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
-  return clean.length <= maxLen ? clean : `${clean.slice(0, Math.max(0, maxLen - 3))}...`;
+  if (clean.length <= maxLen) return clean;
+  const budget = Math.max(12, maxLen - 3);
+  const sliced = clean.slice(0, budget);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const cut = lastSpace >= budget * 0.55 ? sliced.slice(0, lastSpace) : sliced;
+  return `${cut.replace(/[,:;.-]+$/, '').trimEnd()}...`;
 }
 
 function isActiveState(state?: string): boolean {
@@ -114,15 +119,18 @@ function buildVisualElementForFrame(
       const n = Math.min(8, arr.cells.length);
       const colStep = 420 / Math.max(1, n);
       arr.pointers.slice(0, 2).forEach((ptr, pIdx) => {
-        const prevIdx = prevPtrMap.get(ptr.name) ?? ptr.index;
-        const x1 = 68 + Math.min(n - 1, Math.max(0, prevIdx)) * colStep + colStep * 0.4;
-        const x2 = 68 + Math.min(n - 1, Math.max(0, ptr.index)) * colStep + colStep * 0.4;
-        if (prevIdx !== ptr.index) {
+        const fromIdx = Math.min(n - 1, Math.max(0, prevPtrMap.get(ptr.name) ?? ptr.index));
+        const toIdx = Math.min(n - 1, Math.max(0, ptr.index));
+        const x1 = 68 + fromIdx * colStep + colStep * 0.4;
+        const x2 = 68 + toIdx * colStep + colStep * 0.4;
+        if (fromIdx !== toIdx) {
           out.push({
             id: `${idPrefix}_ptr_${pIdx}`,
             type: 'pointer_move',
             zone: 'overlay',
             action: 'move_pointer',
+            targetId: `${idPrefix}_vis`,
+            layers: [String(fromIdx), String(toIdx)],
             text: toInkAscii(ptr.name, 8),
             x: x1,
             y: 238,
@@ -323,22 +331,22 @@ function buildStageElements(
 
   const visCue = pickSpokenCue(narration, [stage.actionHighlight || '', model.topic]);
   pushCue(visCue);
-  let hasLeftTable = false;
+  let visCount = 0;
   if (stage.visualFrame) {
     const visEls = buildVisualElementForFrame(stage.visualFrame, `me_${idx}`, visCue, prevStage?.visualFrame);
-    hasLeftTable = visEls.some((e) => e.type === 'table');
+    visCount = visEls.length;
     elements.push(...visEls);
   }
 
   const reasons = extractFrameReasons(stage.visualFrame);
-  if (!hasLeftTable && reasons.length > 0) {
+  if (visCount === 0 && reasons.length > 0) {
     elements.push({
       id: `me_${idx}_why_tbl`,
       type: 'table',
       zone: 'left_visual',
       action: 'draw',
       text: 'Why These Positions Matter',
-      items: ['Focus | Role in This Step', ...reasons.map((r, rIdx) => `${r.blocked ? 'Skip' : `Key ${rIdx + 1}`} | ${toInkAscii(r.text, 34)}`)],
+      items: ['Focus | Role in This Step', ...reasons.map((r, rIdx) => `${r.blocked ? 'Skip' : `Key ${rIdx + 1}`} | ${toInkAscii(r.text, 44)}`)],
       activeIndices: [1],
       color: 'blue',
       triggerWord: visCue,
@@ -348,22 +356,24 @@ function buildStageElements(
 
   const noteSeeds: { text: string; color: string; blocked?: boolean; asCallout?: boolean }[] = [];
   if (stage.actionHighlight) {
-    noteSeeds.push({ text: toInkAscii(stage.actionHighlight, 40), color: 'blue', asCallout: true });
+    noteSeeds.push({ text: toInkAscii(stage.actionHighlight, 54), color: 'blue', asCallout: true });
   }
   if (stage.visualFrame?.formula) {
-    noteSeeds.push({ text: toInkAscii(stage.visualFrame.formula, 44), color: 'green' });
+    noteSeeds.push({ text: toInkAscii(stage.visualFrame.formula, 56), color: 'green' });
+  } else if (stage.mentalCue) {
+    noteSeeds.push({ text: toInkAscii(`Why: ${stage.mentalCue}`, 58), color: 'slate' });
   }
-  if (stage.mentalCue) {
-    noteSeeds.push({ text: toInkAscii(`Why: ${stage.mentalCue}`, 46), color: 'slate' });
-  }
-  reasons.filter((r) => r.blocked).forEach((r) => {
-    noteSeeds.push({ text: r.text, color: 'red', blocked: true });
+  reasons.filter((r) => r.blocked).slice(0, 1).forEach((r) => {
+    noteSeeds.push({ text: toInkAscii(r.text, 54), color: 'red', blocked: true });
   });
+  if (noteSeeds.length < 3 && stage.mentalCue && stage.visualFrame?.formula) {
+    noteSeeds.push({ text: toInkAscii(`Why: ${stage.mentalCue}`, 58), color: 'slate' });
+  }
 
   let highlightTargetId = '';
   let highlightTargetText = '';
   let lastBlockedId = '';
-  noteSeeds.slice(0, 4).forEach((seed, nIdx) => {
+  noteSeeds.slice(0, 3).forEach((seed, nIdx) => {
     const id = `me_${idx}_n${nIdx}`;
     const c = pickSpokenCue(narration, [seed.text]);
     pushCue(c);
@@ -492,24 +502,26 @@ function buildIntroSetupStep(model: SpatialMentalModelDto): TeachingBoardStepDto
       type: 'callout',
       zone: 'right_notes',
       action: 'draw',
-      text: toInkAscii(prime.visualAnchor, 48),
+      text: toInkAscii(prime.visualAnchor, 58),
       color: 'blue',
       triggerWord: cue1,
       gesture: 'write',
     });
   }
-  (prime.components || []).slice(0, 2).forEach((c, idx) => {
-    els.push({
-      id: `me_setup_c${idx}`,
-      type: 'handwrite',
-      zone: 'right_notes',
-      action: 'draw',
-      text: toInkAscii(`${c.symbol}: ${c.name} -> ${c.initialPosition}`, 42),
-      color: 'slate',
-      triggerWord: cue1,
-      gesture: 'write',
+  if (!hasComponentsTable) {
+    (prime.components || []).slice(0, 1).forEach((c, idx) => {
+      els.push({
+        id: `me_setup_c${idx}`,
+        type: 'handwrite',
+        zone: 'right_notes',
+        action: 'draw',
+        text: toInkAscii(`${c.symbol}: ${c.name} -> ${c.initialPosition}`, 54),
+        color: 'slate',
+        triggerWord: cue1,
+        gesture: 'write',
+      });
     });
-  });
+  }
 
   if (prime.targetOrConstraint) {
     els.push({
@@ -517,7 +529,7 @@ function buildIntroSetupStep(model: SpatialMentalModelDto): TeachingBoardStepDto
       type: 'handwrite',
       zone: 'right_notes',
       action: 'draw',
-      text: toInkAscii(`Goal: ${prime.targetOrConstraint}`, 42),
+      text: toInkAscii(`Goal: ${prime.targetOrConstraint}`, 56),
       color: 'green',
       triggerWord: cue2,
       gesture: 'write',

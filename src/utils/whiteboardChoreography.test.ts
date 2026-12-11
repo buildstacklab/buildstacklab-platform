@@ -85,4 +85,15 @@ import {
   const b1 = zoneResolved.find((e) => e.id === 'b1')!;
   assert.ok((b1.width ?? 0) >= 800, `bottom_code should span full width, got ${b1.width}`);
   assert.ok((b1.y ?? 0) >= (v1.y ?? 0) + (v1.height ?? 0), 'bottom_code must sit cleanly below left_visual');
+  assert.ok((b1.y ?? 0) + (b1.height ?? 0) <= 536, 'elements must stay above bottom takeaway safe margin');
+
+  // 5. pointer_move anchors dynamically beneath measured worked_array cells even if positioned lower
+  const ptrResolved = resolveZoneLayout([
+    { id: 'arr_shift', type: 'worked_array', zone: 'left_visual', y: 140, items: ['2', '7', '11', '15'] },
+    { id: 'ptr_r', type: 'pointer_move', targetId: 'arr_shift', layers: ['3', '1'], text: 'R' },
+  ]);
+  const arrShift = ptrResolved.find((e) => e.id === 'arr_shift')!;
+  const ptrR = ptrResolved.find((e) => e.id === 'ptr_r')!;
+  assert.ok((ptrR.x2 ?? 999) < (ptrR.x ?? 0), 'anchored pointer_move R (3 -> 1) should move leftward');
+  assert.ok((ptrR.y ?? 0) > (arrShift.y ?? 0) + 95, `pointer y (${ptrR.y}) should anchor directly below shifted worked_array cells`);
 }

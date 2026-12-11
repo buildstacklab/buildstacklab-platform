@@ -10,6 +10,36 @@ export interface ScheduledElementWindow {
   animSpan: number;
 }
 
+export interface WorkedArrayGeometry {
+  cellCount: number;
+  gap: number;
+  cellW: number;
+  startX: number;
+  cellY: number;
+  cellH: number;
+}
+
+/**
+ * Shared worked_array cell geometry used by both canvas rendering and pointer trajectory anchoring.
+ */
+export function computeWorkedArrayGeometry(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  rawCellCount: number
+): WorkedArrayGeometry {
+  const cellCount = Math.max(1, rawCellCount > 8 ? 8 : rawCellCount);
+  const gap = 8;
+  const innerW = w - 20;
+  const cellW = Math.min(84, Math.max(30, (innerW - gap * (cellCount - 1)) / cellCount));
+  const totalRowW = cellCount * cellW + (cellCount - 1) * gap;
+  const startX = x + Math.max(10, (w - totalRowW) / 2);
+  const cellY = y + 52;
+  const cellH = Math.min(54, Math.max(40, h - 80));
+  return { cellCount, gap, cellW, startX, cellY, cellH };
+}
+
 /** Maps normalized progress `p` into a strictly non-overlapping sub-slot out of `count` equal stages. */
 export function allocSequentialSlot(p: number, idx: number, count: number): number {
   const safeCount = Math.max(1, count);

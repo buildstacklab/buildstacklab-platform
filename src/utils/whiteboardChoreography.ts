@@ -12,7 +12,7 @@ import {
   chooseAnnotationInkStyle,
   getBoardZoneRect,
 } from './teachingWhiteboard';
-import { computeStepElementSchedule } from './sequentialStrokeHelper';
+import { computeStepElementSchedule, computeWorkedArrayGeometry } from './sequentialStrokeHelper';
 
 export type MicroActionKind =
   | 'pan_camera'
@@ -133,6 +133,28 @@ function isRightColumnNote(el: TeachingBoardElementDto): boolean {
   return type === 'handwrite' || type === 'callout' || type === 'highlight' || type === 'bullet';
 }
 
+function placeColumnElement(
+  el: TeachingBoardElementDto,
+  targetX: number,
+  maxW: number,
+  cursorY: number,
+  minW = 220
+): number {
+  const w = Math.min(maxW, Math.max(minW, el.width ?? maxW));
+  let h = estimateElementHeight(el, w);
+  const startFloor = Math.min(cursorY, SAFE_BOTTOM_Y - 52);
+  const desiredY = el.y && el.y >= 84 ? el.y : startFloor;
+  const y = Math.min(Math.max(desiredY, startFloor), Math.max(startFloor, SAFE_BOTTOM_Y - h));
+  if (y + h > SAFE_BOTTOM_Y) {
+    h = Math.max(48, SAFE_BOTTOM_Y - y);
+  }
+  el.x = targetX;
+  el.width = w;
+  el.y = y;
+  el.height = h;
+  return y + h + 12;
+}
+
 /**
  * Resolves element positions inside a 1120x620 zone using measured ink/box dimensions so
  * left visuals, right derivation notes, and bottom wide bands never collide or clip.
@@ -141,6 +163,7 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
   if (!elements || elements.length === 0) return [];
 
   const resolved: TeachingBoardElementDto[] = elements.map((e) => ({ ...e }));
+  const byId = new Map<string, TeachingBoardElementDto>();
   let leftCursorY = 84;
   let rightCursorY = 92;
 
@@ -156,54 +179,51 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
     if (type === 'heading') {
       el.x = 48;
       el.y = 24;
+      if (el.id) byId.set(el.id, el);
       continue;
     }
 
     if (isFullWidthBand(el)) {
       const targetX = Math.max(LEFT_ZONE_X, Math.min(80, el.x ?? LEFT_ZONE_X));
-      const maxW = STUDIO_SLIDE_WIDTH - targetX - 52;
-      const w = Math.min(maxW, Math.max(520, el.width ?? maxW));
-      const h = estimateElementHeight(el, w);
-      const colFloor = Math.max(leftCursorY, rightCursorY);
-      const desiredY = el.y && el.y >= 84 ? el.y : colFloor;
-      const maxSafeY = Math.max(colFloor, SAFE_BOTTOM_Y - h);
-      const y = Math.min(Math.max(desiredY, colFloor), maxSafeY);
-      el.x = targetX;
-      el.width = w;
-      el.y = y;
-      el.height = h;
-      leftCursorY = y + h + 14;
-      rightCursorY = y + h + 14;
+      const nextY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, Math.max(leftCursorY, rightCursorY), 520) + 2;
+      leftCursorY = nextY;
+      rightCursorY = nextY;
+      if (el.id) byId.set(el.id, el);
       continue;
     }
 
-    const placeRight = isRightColumnNote(el);
-    if (placeRight) {
+    if (isRightColumnNote(el)) {
       const targetX = hasLeftVisual ? Math.max(RIGHT_ZONE_X, el.x ?? RIGHT_ZONE_X) : Math.max(LEFT_ZONE_X, el.x ?? LEFT_ZONE_X);
-      const maxW = STUDIO_SLIDE_WIDTH - targetX - 52;
-      const w = Math.min(maxW, Math.max(220, el.width ?? maxW));
-      const h = estimateElementHeight(el, w);
-      const desiredY = el.y && el.y >= 84 ? el.y : rightCursorY;
-      const maxSafeY = Math.max(rightCursorY, SAFE_BOTTOM_Y - h);
-      const y = Math.min(Math.max(desiredY, rightCursorY), maxSafeY);
-      el.x = targetX;
-      el.width = w;
-      el.y = y;
-      el.height = h;
-      rightCursorY = y + h + 12;
+      rightCursorY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, rightCursorY);
     } else {
       const targetX = Math.max(LEFT_ZONE_X, Math.min(120, el.x ?? LEFT_ZONE_X));
-      const w = Math.min(LEFT_ZONE_MAX_W, Math.max(220, el.width ?? LEFT_ZONE_MAX_W));
-      const h = estimateElementHeight(el, w);
-      const desiredY = el.y && el.y >= 80 ? el.y : leftCursorY;
-      const maxSafeY = Math.max(leftCursorY, SAFE_BOTTOM_Y - h);
-      const y = Math.min(Math.max(desiredY, leftCursorY), maxSafeY);
-      el.x = targetX;
-      el.width = w;
-      el.y = y;
-      el.height = h;
-      leftCursorY = y + h + 14;
+      leftCursorY = placeColumnElement(el, targetX, LEFT_ZONE_MAX_W, leftCursorY) + 2;
     }
+    if (el.id) byId.set(el.id, el);
+  }
+
+  // Anchor pointer_move coordinates dynamically onto measured worked_array cell geometry
+  for (const el of resolved) {
+    if ((el.type || '').toLowerCase() !== 'pointer_move' || !el.targetId) continue;
+    const target = byId.get(el.targetId);
+    if (!target || (target.type || '').toLowerCase() !== 'worked_array') continue;
+    const cells = target.items || [];
+    const geom = computeWorkedArrayGeometry(
+      target.x ?? LEFT_ZONE_X,
+      target.y ?? 84,
+      target.width ?? LEFT_ZONE_MAX_W,
+      target.height ?? 148,
+      cells.length
+    );
+    const fromIdx = Math.min(geom.cellCount - 1, Math.max(0, Number(el.layers?.[0] ?? 0)));
+    const toIdx = Math.min(geom.cellCount - 1, Math.max(0, Number(el.layers?.[1] ?? fromIdx)));
+    const x1 = geom.startX + fromIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
+    const x2 = geom.startX + toIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
+    const anchorY = (target.y ?? 84) + 52 + geom.cellH + 18;
+    el.x = x1;
+    el.x2 = x2;
+    el.y = anchorY;
+    el.y2 = anchorY;
   }
 
   return resolved;

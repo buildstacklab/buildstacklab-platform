@@ -117,10 +117,14 @@ import { compileLessonChoreography } from './whiteboardChoreography';
 
   const step1Els = lesson.steps![1].elements!;
   assert.ok(step1Els.some((e) => e.type === 'worked_array' && e.zone === 'left_visual'));
+  assert.ok(!step1Els.some((e) => e.id?.endsWith('_why_tbl')), 'left_visual should stay uncluttered without duplicate secondary table');
+  assert.ok(step1Els.filter((e) => e.zone === 'right_notes').length <= 3, 'right_notes should stay calm and focused (<= 3 notes)');
   assert.ok(step1Els.some((e) => e.type === 'strike_out'), 'blocked cell reason should generate strike_out');
 
   const step2Els = lesson.steps![2].elements!;
-  assert.ok(step2Els.some((e) => e.type === 'pointer_move' && e.text === 'R' && (e.x2 ?? 999) < (e.x ?? 0)), 'R moving 3 -> 1 should generate leftward pointer_move');
+  const ptrMoveEl = step2Els.find((e) => e.type === 'pointer_move' && e.text === 'R');
+  assert.ok(ptrMoveEl && (ptrMoveEl.x2 ?? 999) < (ptrMoveEl.x ?? 0), 'R moving 3 -> 1 should generate leftward pointer_move');
+  assert.equal(ptrMoveEl?.targetId, 'me_1_vis', 'pointer_move should anchor dynamically onto its worked_array targetId');
 
   const step3Els = lesson.steps![3].elements!;
   assert.ok(step3Els.some((e) => e.type === 'table'), 'GRID inside COMPOSITE should convert to table');

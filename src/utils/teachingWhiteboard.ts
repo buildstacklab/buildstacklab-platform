@@ -8,7 +8,6 @@ import type { HandwritingFontStyle, InkTip } from './handwritingInk';
 import {
   buildHandwrittenLayout,
   computePenTravelTip,
-  drawAlignedHandwrittenText,
   drawHandwrittenText,
   drawRoughDrawableProgressively,
   findTokenBoxInLayout,
@@ -19,6 +18,7 @@ import {
   allocSequentialSlot,
   allocWeightedSlot,
   computeStepElementSchedule,
+  computeWorkedArrayGeometry,
   drawSketchFilledRect,
 } from './sequentialStrokeHelper';
 import { drawSeamlessZoneMargin, renderPhysicalBoardBackdrop } from './whiteboardSurface';
@@ -1079,13 +1079,7 @@ function drawWorkedArray(
     if (tRes.tip) activeTip = tRes.tip;
   }
 
-  const gap = 8;
-  const innerW = w - 20;
-  const cellW = Math.min(84, Math.max(30, (innerW - gap * (cellCount - 1)) / cellCount));
-  const totalRowW = cellCount * cellW + (cellCount - 1) * gap;
-  const startX = x + Math.max(10, (w - totalRowW) / 2);
-  const cellY = y + 52;
-  const cellH = Math.min(54, Math.max(40, h - 80));
+  const { gap, cellW, startX, cellY, cellH } = computeWorkedArrayGeometry(x, y, w, h, cellCount);
   const gen = getSharedRoughGenerator();
 
   const cellsProg = allocWeightedSlot(p, 1, weights);
@@ -1376,31 +1370,41 @@ function drawPointerMove(
   const label = (el.text || 'ptr').trim();
 
   ctx.save();
+  ctx.save();
   ctx.setLineDash([5, 5]);
   ctx.strokeStyle = accent.stroke;
-  ctx.globalAlpha = 0.45;
+  ctx.globalAlpha *= 0.48;
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(x, y);
   ctx.quadraticCurveTo((x + x2) / 2, Math.min(y, y2) - 22, cx, cy);
   ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.restore();
 
   const angle = Math.atan2(y2 - y, x2 - x);
-  const labelBox = measureHandwrittenText(label, 13, 84, 'print');
-  const badgeW = Math.max(28, labelBox.width + 14);
-  const badgeRes = drawAlignedHandwrittenText(ctx, label, cx - badgeW / 2, cy - 9, Math.min(1, p * 2.5), {
+  const badgeW = Math.max(28, label.length * 8.5 + 16);
+  const badgeX = cx - badgeW / 2;
+  const badgeY = cy - 11;
+  ctx.globalAlpha *= Math.min(1, p * 2.5);
+  ctx.fillStyle = accent.fill;
+  traceRoundedRect(ctx, badgeX, badgeY, badgeW, 22, 11);
+  ctx.fill();
+  ctx.strokeStyle = accent.stroke;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  const badgeRes = drawCrispDiagramText(ctx, label, badgeX, badgeY + 4, Math.min(1, p * 2.5), {
     color: palette.isPaper ? accent.stroke : '#F8FAFC',
-    fontSize: 13,
+    fontSize: 12.5,
     maxWidth: badgeW,
-    style: 'print',
-    penWidth: 1.9,
+    weight: 700,
     align: 'center',
+    maxLines: 1,
   });
   ctx.restore();
 
   return {
-    box: { x: cx - badgeW / 2, y: cy - 12, width: badgeW, height: 24 },
+    box: { x: badgeX, y: cy - 12, width: badgeW, height: 24 },
     tip: badgeRes.tip || (p >= 0.99 ? null : { x: cx, y: cy, angle }),
   };
 }
