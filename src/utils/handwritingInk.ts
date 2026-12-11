@@ -53,6 +53,30 @@ export interface InkTip {
   x: number;
   y: number;
   angle?: number;
+  lifted?: boolean;
+  tool?: 'marker' | 'eraser';
+}
+
+/**
+ * Smoothly interpolates pen/hand travel between two stroke endpoints with a gentle
+ * vertical lift arc so the nib glides across whitespace instead of teleporting.
+ */
+export function computePenTravelTip(from: InkTip, to: InkTip, ratio: number): InkTip {
+  const r = clamp(ratio, 0, 1);
+  const eased = r < 0.5 ? 4 * r * r * r : 1 - Math.pow(-2 * r + 2, 3) / 2;
+  const dist = Math.hypot(to.x - from.x, to.y - from.y);
+  const liftOffset = -Math.sin(eased * Math.PI) * Math.min(26, dist * 0.14);
+  const a0 = from.angle ?? 0;
+  const a1 = to.angle ?? 0;
+  let diff = a1 - a0;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return {
+    x: from.x + (to.x - from.x) * eased,
+    y: from.y + (to.y - from.y) * eased + liftOffset,
+    angle: a0 + diff * eased,
+    lifted: r > 0.02 && r < 0.98,
+  };
 }
 
 export interface DrawHandwritingResult {
@@ -78,7 +102,7 @@ const FONT_MAP: Record<HandwritingFontStyle, Record<string, EmsGlyphData>> = {
 const FALLBACK_HERSHEY = futural as HersheyFontJson;
 
 const LAYOUT_CACHE = new Map<string, HandwrittenLayout>();
-const MAX_LAYOUT_CACHE = 320;
+const MAX_LAYOUT_CACHE = 960;
 const ROUGH_GEN = rough.generator({ options: { roughness: 1.25, bowing: 1.15, disableMultiStroke: false } });
 
 function clamp(v: number, min: number, max: number): number {
@@ -267,8 +291,8 @@ function densifyAndPressurePolyline(pts: { x: number; y: number }[]): InkPoint[]
   }
 
   const smoothed = smoothPolylineChaikin(pts, 2);
-  const dense: { x: number; y: number; uy: number; stepCost: number }[] = [
-    { x: smoothed[0].x, y: smoothed[0].y, uy: 0, stepCost: 0 },
+  const dense: { x: number; y: number; uy: number; turn: number; stepCost: number }[] = [
+    { x: smoothed[0].x, y: smoothed[0].y, uy: 0, turn: 0.35, stepCost: 0 },
   ];
   let prevUx = 1;
   let prevUy = 0;
@@ -292,6 +316,7 @@ function densifyAndPressurePolyline(pts: { x: number; y: number }[]): InkPoint[]
         x: a.x + dx * frac,
         y: a.y + dy * frac,
         uy,
+        turn: s === 1 ? turn : 0,
         stepCost: perStepDist * (s === 1 ? curvatureSlowdown : 1 + 0.35 * Math.min(1.2, turn)),
       });
     }
@@ -307,10 +332,12 @@ function densifyAndPressurePolyline(pts: { x: number; y: number }[]): InkPoint[]
   const n = dense.length;
   let pressures = dense.map((pt, idx) => {
     const ratio = n <= 1 ? 0.5 : idx / (n - 1);
-    const bell = Math.pow(Math.sin(Math.PI * clamp(ratio, 0.05, 0.95)), 0.68);
-    // Downstrokes carry noticeably fuller nib pressure than light return upstrokes
-    const directional = pt.uy >= 0 ? pt.uy * 0.21 : pt.uy * 0.14;
-    return clamp(0.36 + 0.41 * bell + directional, 0.22, 0.94);
+    const bell = Math.pow(Math.sin(Math.PI * clamp(ratio, 0.05, 0.95)), 0.62);
+    // Downstrokes carry fuller felt-chisel pressure; sharp corners & endpoints pool ink slightly darker
+    const directional = pt.uy >= 0 ? pt.uy * 0.24 : pt.uy * 0.16;
+    const endPool = idx <= 1 || idx >= n - 2 ? 0.08 : 0;
+    const cornerPool = pt.turn > 0.35 ? Math.min(0.08, pt.turn * 0.07) : 0;
+    return clamp(0.42 + 0.35 * bell + directional + endPool + cornerPool, 0.28, 0.96);
   });
 
   // Two light moving-average passes keep nib weight transitions fluid along curves
@@ -331,16 +358,52 @@ function densifyAndPressurePolyline(pts: { x: number; y: number }[]): InkPoint[]
   });
 }
 
+/**
+ * Returns non-zero dot center & radius when a short closed glyph segment (':', '.', 'i' dot)
+ * is too small for perfect-freehand taper without collapsing to sub-pixel area.
+ */
+export function resolveCompactInkDot(
+  rawPoints: number[][],
+  penWidth: number,
+  fontSize: number
+): { cx: number; cy: number; r: number } | null {
+  if (rawPoints.length === 0) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const pt of rawPoints) {
+    if (pt[0] < minX) minX = pt[0];
+    if (pt[0] > maxX) maxX = pt[0];
+    if (pt[1] < minY) minY = pt[1];
+    if (pt[1] > maxY) maxY = pt[1];
+  }
+  const maxSpan = Math.max(maxX - minX, maxY - minY);
+  const dotThreshold = Math.max(3.2, fontSize * 0.16);
+  if (maxSpan > dotThreshold || rawPoints.length > 24) return null;
+  return {
+    cx: (minX + maxX) * 0.5,
+    cy: (minY + maxY) * 0.5,
+    r: Math.max(0.95, penWidth * 0.72, fontSize * 0.052),
+  };
+}
+
 function buildInkPath2D(rawPoints: number[][], penWidth: number, fontSize: number): Path2D | null {
   if (rawPoints.length < 2) return null;
+  const compactDot = resolveCompactInkDot(rawPoints, penWidth, fontSize);
+  if (compactDot && typeof Path2D !== 'undefined') {
+    const p = new Path2D();
+    p.arc(compactDot.cx, compactDot.cy, compactDot.r, 0, Math.PI * 2);
+    return p;
+  }
   const outline = getStroke(rawPoints, {
     size: penWidth,
-    thinning: 0.52,
-    smoothing: 0.68,
+    thinning: 0.24,
+    smoothing: 0.65,
     streamline: 0.5,
     simulatePressure: false,
-    start: { cap: true, taper: Math.max(1.1, fontSize * 0.085) },
-    end: { cap: true, taper: Math.max(1.6, fontSize * 0.125) },
+    start: { cap: true, taper: Math.max(0.45, fontSize * 0.03) },
+    end: { cap: true, taper: Math.max(0.65, fontSize * 0.045) },
   });
   return buildPolygonPath2D(outline);
 }
@@ -365,6 +428,11 @@ function polylineLength(pts: InkPoint[]): number {
   return Math.max(0.5, total);
 }
 
+/** Proportional fine-nib pen stroke width so small 12-16px ink stays crisp instead of blobbing. */
+export function defaultPenWidth(fontSize: number): number {
+  return Math.max(1.15, Math.min(2.6, fontSize * 0.088));
+}
+
 /**
  * Compiles arbitrary text into cached centerline handwritten pen trajectories positioned
  * in local coordinates starting near (0, 0), wrapped cleanly inside maxWidth.
@@ -374,7 +442,7 @@ export function buildHandwrittenLayout(
   fontSize = 20,
   maxWidth = 680,
   style: HandwritingFontStyle = 'print',
-  penWidth = Math.max(1.85, fontSize * 0.112)
+  penWidth = defaultPenWidth(fontSize)
 ): HandwrittenLayout {
   const clean = normalizeInkText(rawText || '').trim();
   const key = `${style}|${fontSize}|${Math.round(maxWidth)}|${penWidth.toFixed(1)}|${clean}`;
@@ -649,7 +717,7 @@ export function drawHandwrittenText(
   const fontSize = opts.fontSize ?? 20;
   const maxWidth = opts.maxWidth ?? 680;
   const style = opts.style ?? 'print';
-  const penWidth = opts.penWidth ?? Math.max(1.85, fontSize * 0.112);
+  const penWidth = opts.penWidth ?? defaultPenWidth(fontSize);
   const layout = buildHandwrittenLayout(text, fontSize, maxWidth, style, penWidth);
   const clamped = clamp(opts.normalizedTimeOverride ?? progress, 0, 1);
 
@@ -717,6 +785,46 @@ export function drawHandwrittenText(
     height: layout.height,
     tip: clamped >= 0.99 ? null : activeTip,
   };
+}
+
+/**
+ * Renders handwritten ink aligned horizontally inside `maxWidth` (left, center, or right)
+ * using the cached glyph layout dimensions.
+ */
+export function drawAlignedHandwrittenText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  progress: number,
+  opts: {
+    color: string;
+    fontSize?: number;
+    maxWidth?: number;
+    style?: HandwritingFontStyle;
+    penWidth?: number;
+    align?: 'left' | 'center' | 'right';
+    normalizedTimeOverride?: number;
+  }
+): DrawHandwritingResult {
+  const fontSize = opts.fontSize ?? 20;
+  const maxWidth = opts.maxWidth ?? 680;
+  const style = opts.style ?? 'print';
+  const penWidth = opts.penWidth ?? defaultPenWidth(fontSize);
+  const layout = buildHandwrittenLayout(text, fontSize, maxWidth, style, penWidth);
+  const offsetX =
+    opts.align === 'center'
+      ? Math.max(0, (maxWidth - layout.width) * 0.5)
+      : opts.align === 'right'
+        ? Math.max(0, maxWidth - layout.width)
+        : 0;
+  return drawHandwrittenText(ctx, text, x + offsetX, y, progress, {
+    ...opts,
+    fontSize,
+    maxWidth,
+    style,
+    penWidth,
+  });
 }
 
 interface FlattenedRoughOp {
@@ -852,6 +960,13 @@ export function drawRoughDrawableProgressively(
     break;
   }
 
+  if (tip && clamped < 0.99) {
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.28;
+    ctx.beginPath();
+    ctx.arc(tip.x, tip.y, Math.max(1.3, strokeWidth * 0.72), 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
   return clamped >= 0.99 ? null : tip;
 }

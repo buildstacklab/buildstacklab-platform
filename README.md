@@ -8,8 +8,9 @@ An enterprise-grade, full-stack educational and problem-solving platform featuri
 
 * **Frontend**: React 19, TypeScript, Vite, Tailwind CSS, Lucide icons, PrismJS.
 * **Backend**: Spring Boot 3.3.5, Java 21, Spring Security, JWT authentication, Apache PDFBox.
-* **AI Engine**: Groq LPU (GPT-OSS 120B / 20B fallback) for dynamic question and test-case generation.
-* **Database**: Persistent H2 database with automatic file persistence (`/app/data/leetcode_db`).
+* **AI Engine**: Groq LPU (`openai/gpt-oss-120b` / `openai/gpt-oss-20b` fallback) for dynamic question, lesson, and test-case generation.
+* **Local Neural TTS**: Kokoro-82M (`kokoro-tts` CPU sidecar via `Kokoro-FastAPI`) for zero-cost studio whiteboard narration with word-level alignment timestamps and disk/RAM caching (optional ElevenLabs fallback + browser speech fallback).
+* **Database**: PostgreSQL 16 + Flyway migrations in Docker Compose (or embedded H2 for local dev).
 * **Reverse Proxy & Web Server**: Nginx with Gzip compression, SPA routing, and API proxying.
 
 ---
@@ -76,6 +77,11 @@ Key environment variables can be specified in a `.env` file or passed to Docker 
 | `GROQ_API_KEY` | *(Configured default)* | Groq API Key for AI synthesis |
 | `GROQ_API_MODEL` | `openai/gpt-oss-120b` | Primary LLM for question & testcase generation |
 | `GROQ_API_BACKUP_MODEL` | `openai/gpt-oss-20b` | High-availability fallback model |
+| `TTS_PROVIDER_ORDER` | `kokoro,elevenlabs` | Ordered TTS fallback chain (`kokoro` local first, optional `elevenlabs`) |
+| `KOKORO_TTS_URL` | `http://kokoro-tts:8880` | Internal Docker URL for the local Kokoro CPU TTS service |
+| `KOKORO_DEFAULT_VOICE` | `af_heart` | Default Kokoro voice preset (`af_heart`, `af_bella`, `am_michael`, `bf_emma`, etc.) |
+| `KOKORO_THREADS` | `4` | CPU PyTorch/OMP thread count for `kokoro-tts` |
+| `KOKORO_MEM_LIMIT` | `2048m` | Memory limit for `kokoro-tts` container |
 | `SPRING_DATASOURCE_URL` | `jdbc:h2:file:/app/data/leetcode_db;AUTO_SERVER=TRUE` | Database connection string |
 | `SPRING_DATASOURCE_USERNAME` | `sa` | Database username |
 | `SPRING_DATASOURCE_PASSWORD` | *(empty)* | Database password |

@@ -13,6 +13,8 @@ public class UserStatsDto {
     private int totalMedium;
     private int hardSolved;
     private int totalHard;
+    private int superHardSolved;
+    private int totalSuperHard;
     private Set<String> solvedProblemIds = new HashSet<>();
     private Set<String> attemptedProblemIds = new HashSet<>();
     private int totalSubmissions;
@@ -92,6 +94,22 @@ public class UserStatsDto {
 
     public void setTotalHard(int totalHard) {
         this.totalHard = totalHard;
+    }
+
+    public int getSuperHardSolved() {
+        return superHardSolved;
+    }
+
+    public void setSuperHardSolved(int superHardSolved) {
+        this.superHardSolved = superHardSolved;
+    }
+
+    public int getTotalSuperHard() {
+        return totalSuperHard;
+    }
+
+    public void setTotalSuperHard(int totalSuperHard) {
+        this.totalSuperHard = totalSuperHard;
     }
 
     public Set<String> getSolvedProblemIds() {

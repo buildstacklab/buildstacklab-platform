@@ -1,9 +1,12 @@
 package com.leetcode.problem.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
+import com.leetcode.problem.dto.TeachingVoiceCatalogDto;
+import com.leetcode.problem.dto.TeachingVoiceOptionDto;
+import com.leetcode.problem.dto.TeachingVoiceRequest;
 import com.leetcode.problem.dto.VoiceWordTimingDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,46 +14,44 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Pattern;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Synthesizes natural voice narration audio (MP3) with word-level timestamps via ElevenLabs,
- * persisting generated clips to disk so restarts and replays spend zero duplicate API quota.
+ * Orchestrates local Kokoro and optional ElevenLabs TTS providers with a shared
+ * SHA-256 disk + memory LRU cache and singleflight in-flight deduplication.
  */
 @Service
 public class VoiceSynthesisService {
 
     private static final Logger log = LoggerFactory.getLogger(VoiceSynthesisService.class);
     private static final int MAX_CACHE_CLIPS = 64;
-    private static final Pattern SAFE_VOICE_ID = Pattern.compile("^[A-Za-z0-9_-]{8,64}$");
+    private static final int MAX_TEXT_CHARS = 2500;
+    private static final String VOICE_PRESETS_RESOURCE = "/tts/voice-presets.json";
 
-    private final String apiKey;
-    private final String defaultVoiceId;
-    private final String modelId;
+    private final List<TtsProvider> providers;
+    private final Map<String, TtsProvider> providerById;
     private final Path cacheDir;
     private final ObjectMapper objectMapper;
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_2)
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    private final List<TeachingVoiceOptionDto> voicePresets;
+
+    private final ConcurrentHashMap<String, CompletableFuture<Optional<TeachingVoiceAlignedDto>>> inFlight =
+            new ConcurrentHashMap<>();
 
     private final Map<String, TeachingVoiceAlignedDto> memoryCache = Collections.synchronizedMap(
             new LinkedHashMap<>(32, 0.75f, true) {
@@ -61,29 +62,107 @@ public class VoiceSynthesisService {
             }
     );
 
+    public VoiceSynthesisService(String apiKey, String defaultVoiceId, String modelId,
+                                 String voiceCacheDir, ObjectMapper objectMapper) {
+        this("elevenlabs", "", "af_heart", 60_000L, apiKey, defaultVoiceId, modelId, voiceCacheDir, objectMapper);
+    }
+
     @Autowired
     public VoiceSynthesisService(
+            @Value("${tts.provider-order:kokoro,elevenlabs}") String providerOrderRaw,
+            @Value("${kokoro.tts.url:}") String kokoroUrl,
+            @Value("${kokoro.tts.voice:af_heart}") String kokoroDefaultVoice,
+            @Value("${kokoro.tts.timeout-ms:60000}") long kokoroTimeoutMs,
             @Value("${elevenlabs.api.key:${ELEVENLABS_API_KEY:}}") String apiKey,
             @Value("${elevenlabs.voice.id:JBFqnCBsd6RMkjVDRZzb}") String defaultVoiceId,
             @Value("${elevenlabs.model.id:eleven_turbo_v2_5}") String modelId,
             @Value("${teaching.voice-cache-dir:./data/voice-cache}") String voiceCacheDir,
             ObjectMapper objectMapper) {
-        this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.defaultVoiceId = (defaultVoiceId == null || defaultVoiceId.isBlank()) ? "JBFqnCBsd6RMkjVDRZzb" : defaultVoiceId.trim();
-        this.modelId = (modelId == null || modelId.isBlank()) ? "eleven_turbo_v2_5" : modelId.trim();
+        this(
+                orderProviders(
+                        providerOrderRaw,
+                        new KokoroTtsProvider(kokoroUrl, kokoroDefaultVoice, kokoroTimeoutMs, objectMapper),
+                        new ElevenLabsTtsProvider(apiKey, defaultVoiceId, modelId, objectMapper)
+                ),
+                voiceCacheDir,
+                objectMapper
+        );
+    }
+
+    VoiceSynthesisService(List<TtsProvider> providers, String voiceCacheDir, ObjectMapper objectMapper) {
+        this.providers = List.copyOf(providers);
+        Map<String, TtsProvider> byId = new LinkedHashMap<>();
+        for (TtsProvider provider : this.providers) {
+            byId.put(provider.id(), provider);
+        }
+        this.providerById = Collections.unmodifiableMap(byId);
         this.cacheDir = (voiceCacheDir == null || voiceCacheDir.isBlank())
                 ? null
                 : Paths.get(voiceCacheDir.trim()).toAbsolutePath().normalize();
         this.objectMapper = objectMapper;
+        this.voicePresets = loadVoicePresets(objectMapper);
+    }
+
+    private static List<TtsProvider> orderProviders(String orderRaw, TtsProvider kokoro, TtsProvider elevenLabs) {
+        Map<String, TtsProvider> available = Map.of(kokoro.id(), kokoro, elevenLabs.id(), elevenLabs);
+        List<TtsProvider> ordered = new ArrayList<>();
+        if (orderRaw != null && !orderRaw.isBlank()) {
+            for (String token : orderRaw.split(",")) {
+                String id = token.trim().toLowerCase(Locale.ROOT);
+                TtsProvider p = available.get(id);
+                if (p != null && !ordered.contains(p)) {
+                    ordered.add(p);
+                }
+            }
+        }
+        for (TtsProvider fallback : List.of(kokoro, elevenLabs)) {
+            if (!ordered.contains(fallback)) {
+                ordered.add(fallback);
+            }
+        }
+        return ordered;
+    }
+
+    private static List<TeachingVoiceOptionDto> loadVoicePresets(ObjectMapper mapper) {
+        try (InputStream in = VoiceSynthesisService.class.getResourceAsStream(VOICE_PRESETS_RESOURCE)) {
+            if (in == null) {
+                return List.of();
+            }
+            return List.copyOf(mapper.readValue(in, new TypeReference<>() {}));
+        } catch (Exception e) {
+            log.warn("Could not load voice presets resource: {}", e.getMessage());
+            return List.of();
+        }
     }
 
     public boolean isConfigured() {
-        return !apiKey.isBlank();
+        return providers.stream().anyMatch(TtsProvider::isConfigured);
+    }
+
+    public TeachingVoiceCatalogDto getVoiceCatalog() {
+        Optional<TtsProvider> active = providers.stream().filter(TtsProvider::isConfigured).findFirst();
+        if (active.isEmpty()) {
+            return new TeachingVoiceCatalogDto(false, "browser", "", List.of());
+        }
+        TtsProvider primary = active.get();
+        List<TeachingVoiceOptionDto> matchingPresets = voicePresets.stream()
+                .filter(v -> primary.id().equalsIgnoreCase(v.getProvider()))
+                .toList();
+        return new TeachingVoiceCatalogDto(
+                true,
+                primary.id(),
+                primary.resolveVoice(null),
+                matchingPresets
+        );
     }
 
     /** Synthesizes raw MP3 bytes (backed by the unified aligned cache). */
     public Optional<byte[]> synthesizeSpeech(String rawText, String requestedVoiceId) {
-        return synthesizeAlignedSpeech(rawText, requestedVoiceId).map(dto -> {
+        return synthesizeSpeech(new TeachingVoiceRequest(rawText, requestedVoiceId));
+    }
+
+    public Optional<byte[]> synthesizeSpeech(TeachingVoiceRequest request) {
+        return synthesizeAlignedSpeech(request).map(dto -> {
             try {
                 return Base64.getDecoder().decode(dto.getAudioBase64());
             } catch (IllegalArgumentException e) {
@@ -92,79 +171,128 @@ public class VoiceSynthesisService {
         });
     }
 
-    /** Synthesizes MP3 audio + word-level timestamps, checking RAM & disk cache before calling ElevenLabs. */
     public Optional<TeachingVoiceAlignedDto> synthesizeAlignedSpeech(String rawText, String requestedVoiceId) {
-        if (rawText == null || rawText.isBlank()) {
+        return synthesizeAlignedSpeech(new TeachingVoiceRequest(rawText, requestedVoiceId));
+    }
+
+    /**
+     * Synthesizes audio + word-level timestamps using cache -> singleflight -> ordered provider chain.
+     */
+    public Optional<TeachingVoiceAlignedDto> synthesizeAlignedSpeech(TeachingVoiceRequest request) {
+        if (request == null) {
             return Optional.empty();
         }
-        String text = rawText.trim();
-        if (text.length() > 2500) {
-            text = text.substring(0, 2500);
-        }
-        String voiceId = (requestedVoiceId != null && SAFE_VOICE_ID.matcher(requestedVoiceId.trim()).matches())
-                ? requestedVoiceId.trim()
-                : defaultVoiceId;
-        String cacheKey = buildCacheKey(voiceId, modelId, text);
-
-        TeachingVoiceAlignedDto memHit = memoryCache.get(cacheKey);
-        if (memHit != null && memHit.getAudioBase64() != null && !memHit.getAudioBase64().isBlank()) {
-            return Optional.of(copyWithCachedFlag(memHit, true));
-        }
-
-        Optional<TeachingVoiceAlignedDto> diskHit = readFromDiskCache(cacheKey);
-        if (diskHit.isPresent()) {
-            memoryCache.put(cacheKey, diskHit.get());
-            return Optional.of(copyWithCachedFlag(diskHit.get(), true));
-        }
-
-        if (!isConfigured()) {
+        String text = normalizeNarrationText(request.getText());
+        if (text.isEmpty()) {
             return Optional.empty();
         }
+        double speed = clampSpeed(request.getSpeed());
+        List<TtsProvider> candidates = resolveCandidateProviders(request.getProvider());
 
-        try {
-            ObjectNode payload = objectMapper.createObjectNode();
-            payload.put("text", text);
-            payload.put("model_id", modelId);
-            ObjectNode settings = payload.putObject("voice_settings");
-            settings.put("stability", 0.45);
-            settings.put("similarity_boost", 0.78);
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("https://api.elevenlabs.io/v1/text-to-speech/" + voiceId + "/with-timestamps"))
-                    .timeout(Duration.ofSeconds(25))
-                    .header("xi-api-key", apiKey)
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload), StandardCharsets.UTF_8))
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() == 200 && response.body() != null && !response.body().isBlank()) {
-                JsonNode root = objectMapper.readTree(response.body());
-                String audioBase64 = root.path("audio_base64").asText("");
-                if (!audioBase64.isBlank()) {
-                    JsonNode alignment = root.hasNonNull("alignment")
-                            ? root.get("alignment")
-                            : root.get("normalized_alignment");
-                    List<VoiceWordTimingDto> words = extractWordTimings(alignment);
-                    int durationMs = computeDurationMs(words, text);
-
-                    TeachingVoiceAlignedDto dto = new TeachingVoiceAlignedDto(
-                            audioBase64, "audio/mpeg", durationMs, false, words);
-                    memoryCache.put(cacheKey, dto);
-                    writeToDiskCache(cacheKey, dto);
-                    return Optional.of(dto);
-                }
+        // Fast-path cache lookup across ordered candidate providers before running live inference
+        for (TtsProvider provider : candidates) {
+            String resolvedVoice = provider.resolveVoice(request.getVoiceId());
+            String cacheKey = buildCacheKey(provider.id(), resolvedVoice, provider.modelId(), speed, text);
+            Optional<TeachingVoiceAlignedDto> cachedHit = lookupCache(cacheKey, provider.id(), resolvedVoice);
+            if (cachedHit.isPresent()) {
+                return cachedHit;
             }
-            log.warn("ElevenLabs /with-timestamps returned HTTP {}", response.statusCode());
-        } catch (Exception e) {
-            log.warn("ElevenLabs TTS request failed: {}", e.getMessage());
+        }
+
+        // Live synthesis fallback chain with in-flight singleflight deduplication
+        for (TtsProvider provider : candidates) {
+            if (!provider.isConfigured()) {
+                continue;
+            }
+            String resolvedVoice = provider.resolveVoice(request.getVoiceId());
+            String cacheKey = buildCacheKey(provider.id(), resolvedVoice, provider.modelId(), speed, text);
+            Optional<TeachingVoiceAlignedDto> synthesized = synthesizeSingleflight(provider, text, resolvedVoice, speed, cacheKey);
+            if (synthesized.isPresent()) {
+                return synthesized;
+            }
         }
         return Optional.empty();
     }
 
+    private Optional<TeachingVoiceAlignedDto> lookupCache(String cacheKey, String providerId, String voiceId) {
+        TeachingVoiceAlignedDto memHit = memoryCache.get(cacheKey);
+        if (memHit != null && memHit.getAudioBase64() != null && !memHit.getAudioBase64().isBlank()) {
+            return Optional.of(copyWithMetadata(memHit, true, providerId, voiceId));
+        }
+        Optional<TeachingVoiceAlignedDto> diskHit = readFromDiskCache(cacheKey);
+        if (diskHit.isPresent()) {
+            TeachingVoiceAlignedDto normalized = copyWithMetadata(diskHit.get(), false, providerId, voiceId);
+            memoryCache.put(cacheKey, normalized);
+            return Optional.of(copyWithMetadata(normalized, true, providerId, voiceId));
+        }
+        return Optional.empty();
+    }
+
+    private Optional<TeachingVoiceAlignedDto> synthesizeSingleflight(
+            TtsProvider provider, String text, String voiceId, double speed, String cacheKey) {
+        CompletableFuture<Optional<TeachingVoiceAlignedDto>> created = new CompletableFuture<>();
+        CompletableFuture<Optional<TeachingVoiceAlignedDto>> existing = inFlight.putIfAbsent(cacheKey, created);
+        if (existing != null) {
+            return existing.join().map(dto -> copyWithMetadata(dto, true, provider.id(), voiceId));
+        }
+        try {
+            Optional<TeachingVoiceAlignedDto> fresh = provider.synthesize(text, voiceId, speed);
+            if (fresh.isPresent()) {
+                TeachingVoiceAlignedDto stored = copyWithMetadata(fresh.get(), false, provider.id(), voiceId);
+                memoryCache.put(cacheKey, stored);
+                writeToDiskCache(cacheKey, stored);
+                created.complete(Optional.of(stored));
+                return Optional.of(stored);
+            }
+            created.complete(Optional.empty());
+            return Optional.empty();
+        } catch (Throwable t) {
+            created.complete(Optional.empty());
+            return Optional.empty();
+        } finally {
+            inFlight.remove(cacheKey, created);
+        }
+    }
+
+    private List<TtsProvider> resolveCandidateProviders(String requestedProvider) {
+        if (requestedProvider != null && !requestedProvider.isBlank()) {
+            String normalized = requestedProvider.trim().toLowerCase(Locale.ROOT);
+            if (!"auto".equals(normalized)) {
+                TtsProvider match = providerById.get(normalized);
+                return match != null ? List.of(match) : List.of();
+            }
+        }
+        return providers;
+    }
+
+    static String normalizeNarrationText(String rawText) {
+        if (rawText == null) {
+            return "";
+        }
+        String collapsed = rawText.trim().replaceAll("[ \\t\\x0B\\f\\r]+", " ");
+        if (collapsed.length() > MAX_TEXT_CHARS) {
+            collapsed = collapsed.substring(0, MAX_TEXT_CHARS).trim();
+        }
+        return collapsed;
+    }
+
+    static double clampSpeed(Double requestedSpeed) {
+        if (requestedSpeed == null || !Double.isFinite(requestedSpeed)) {
+            return 1.0;
+        }
+        return Math.round(Math.max(0.5, Math.min(2.0, requestedSpeed)) * 100.0) / 100.0;
+    }
+
     String buildCacheKey(String voiceId, String activeModelId, String text) {
         return sha256(voiceId + ":" + activeModelId + ":" + text);
+    }
+
+    String buildCacheKey(String providerId, String voiceId, String activeModelId, double speed, String text) {
+        if ("elevenlabs".equals(providerId) && Math.abs(speed - 1.0) < 0.001) {
+            return buildCacheKey(voiceId, activeModelId, text);
+        }
+        String speedToken = String.format(Locale.ROOT, "%.2f", speed);
+        return sha256(providerId + ":" + voiceId + ":" + activeModelId + ":" + speedToken + ":" + text);
     }
 
     /** Converts ElevenLabs per-character alignment arrays into compact word-level timing spans. */
@@ -213,15 +341,15 @@ public class VoiceSynthesisService {
         return words;
     }
 
-    private static int computeDurationMs(List<VoiceWordTimingDto> words, String text) {
-        if (!words.isEmpty()) {
+    static int computeDurationMs(List<VoiceWordTimingDto> words, String text, double speed) {
+        if (words != null && !words.isEmpty()) {
             int lastEnd = words.get(words.size() - 1).getEndMs();
             if (lastEnd > 0) {
                 return lastEnd;
             }
         }
         int wordCount = Math.max(1, text.split("\\s+").length);
-        return wordCount * 420;
+        return (int) Math.round((wordCount * 420.0) / Math.max(0.5, speed));
     }
 
     Optional<TeachingVoiceAlignedDto> readFromDiskCache(String cacheKey) {
@@ -246,7 +374,7 @@ public class VoiceSynthesisService {
             Path target = cacheDir.resolve(cacheKey + ".json");
             Path tmp = Files.createTempFile(cacheDir, cacheKey + ".", ".tmp");
             try {
-                objectMapper.writeValue(tmp.toFile(), copyWithCachedFlag(dto, false));
+                objectMapper.writeValue(tmp.toFile(), copyWithMetadata(dto, false, dto.getProvider(), dto.getVoiceId()));
                 Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
             } finally {
                 Files.deleteIfExists(tmp);
@@ -256,12 +384,21 @@ public class VoiceSynthesisService {
         }
     }
 
-    private static TeachingVoiceAlignedDto copyWithCachedFlag(TeachingVoiceAlignedDto src, boolean cached) {
+    private static TeachingVoiceAlignedDto copyWithMetadata(
+            TeachingVoiceAlignedDto src, boolean cached, String fallbackProvider, String fallbackVoiceId) {
+        String resolvedProvider = (src.getProvider() != null && !src.getProvider().isBlank())
+                ? src.getProvider()
+                : fallbackProvider;
+        String resolvedVoice = (src.getVoiceId() != null && !src.getVoiceId().isBlank())
+                ? src.getVoiceId()
+                : fallbackVoiceId;
         return new TeachingVoiceAlignedDto(
                 src.getAudioBase64(),
                 src.getMimeType(),
                 src.getDurationMs(),
                 cached,
+                resolvedProvider,
+                resolvedVoice,
                 src.getWords()
         );
     }

@@ -20,7 +20,7 @@ import { mapValues } from '../runtime';
  */
 export interface TeachingBoardElementDto {
     /**
-     * Primitive kind: heading | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | callout | box | arrow | code | highlight | bullet
+     * Primitive kind: heading | sketch | handwrite | table | flow | plot | network_graph | brace | worked_array | code_spotlight | pdf_excerpt | pen_circle | pen_underline | strike_out | erase_rect | pointer_move | callout | box | arrow | code | highlight | bullet
      * @type {string}
      * @memberof TeachingBoardElementDto
      */
@@ -86,11 +86,29 @@ export interface TeachingBoardElementDto {
      */
     triggerWord?: string;
     /**
-     * Studio tablet animation gesture: reveal | write | sketch | circle | underline | spotlight | trace
+     * Studio tablet animation gesture: reveal | write | sketch | circle | underline | strike | erase | move | spotlight | trace
      * @type {string}
      * @memberof TeachingBoardElementDto
      */
     gesture?: string;
+    /**
+     * Semantic board region hint: header | left_visual | right_notes | bottom_code | overlay
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    zone?: string;
+    /**
+     * Semantic action intent: draw | mutate | highlight | cross_out | erase | move_pointer | summarize
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    action?: string;
+    /**
+     * Optional hand-drawn SVG sketch preset: lightbulb | warning | balance | stack | pointer | tree | pipeline | cache | cpu | lock
+     * @type {string}
+     * @memberof TeachingBoardElementDto
+     */
+    icon?: string;
     /**
      * Active 0-based indices for worked_array cells or code_spotlight lines
      * @type {Array<number>}
@@ -170,6 +188,9 @@ export function TeachingBoardElementDtoFromJSONTyped(json: any, ignoreDiscrimina
         'items': json['items'] == null ? undefined : json['items'],
         'triggerWord': json['triggerWord'] == null ? undefined : json['triggerWord'],
         'gesture': json['gesture'] == null ? undefined : json['gesture'],
+        'zone': json['zone'] == null ? undefined : json['zone'],
+        'action': json['action'] == null ? undefined : json['action'],
+        'icon': json['icon'] == null ? undefined : json['icon'],
         'activeIndices': json['activeIndices'] == null ? undefined : json['activeIndices'],
         'id': json['id'] == null ? undefined : json['id'],
         'targetId': json['targetId'] == null ? undefined : json['targetId'],
@@ -204,6 +225,9 @@ export function TeachingBoardElementDtoToJSONTyped(value?: TeachingBoardElementD
         'items': value['items'],
         'triggerWord': value['triggerWord'],
         'gesture': value['gesture'],
+        'zone': value['zone'],
+        'action': value['action'],
+        'icon': value['icon'],
         'activeIndices': value['activeIndices'],
         'id': value['id'],
         'targetId': value['targetId'],

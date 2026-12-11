@@ -24,7 +24,7 @@ export interface TrackSidebarItem {
   id: string;
   title: string;
   category?: string;
-  difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | string;
+  difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | 'SUPER_HARD' | string;
   isSolved?: boolean;
   tags?: string[];
   metaBadge?: string;
@@ -51,7 +51,7 @@ export interface TrackSidebarProps {
   solvedCount?: number;
   totalCount?: number;
   showProgressBar?: boolean;
-  stats?: { solved?: number; total?: number; easy?: number; medium?: number; hard?: number };
+  stats?: { solved?: number; total?: number; easy?: number; medium?: number; hard?: number; superHard?: number };
   ingestButtonText?: string;
   ingestButtonIcon?: React.ReactNode;
   onIngestClick?: () => void;

@@ -129,7 +129,8 @@ public class ProblemService {
                         }
                     }
                     if (difficulty != null && !difficulty.isBlank()) {
-                        if (p.getDifficulty() == null || !p.getDifficulty().name().equalsIgnoreCase(difficulty.trim())) {
+                        Difficulty expectedDifficulty = Difficulty.fromString(difficulty);
+                        if (p.getDifficulty() == null || expectedDifficulty == null || p.getDifficulty() != expectedDifficulty) {
                             return false;
                         }
                     }

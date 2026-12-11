@@ -414,6 +414,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
             {activeTab === 'teach' && (
               <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
                 <TeachingWhiteboard
+                  courseId={doc.courseId}
                   documentId={doc.id}
                   documentTitle={doc.title}
                   extractedText={doc.extractedText || ''}
@@ -498,6 +499,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
 
           {mindsEyeTarget && (
             <MindsEyeModal
+              courseId={doc.courseId}
               documentId={doc.id}
               selectedContent={mindsEyeTarget.content}
               contextText={mindsEyeTarget.context}

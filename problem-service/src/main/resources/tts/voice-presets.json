@@ -1,0 +1,51 @@
+[
+  {
+    "id": "af_heart",
+    "label": "Heart — Studio Female",
+    "provider": "kokoro",
+    "accent": "US",
+    "tone": "Warm & clear"
+  },
+  {
+    "id": "af_bella",
+    "label": "Bella — Expressive Female",
+    "provider": "kokoro",
+    "accent": "US",
+    "tone": "Engaging"
+  },
+  {
+    "id": "af_nova",
+    "label": "Nova — Crisp Explainer",
+    "provider": "kokoro",
+    "accent": "US",
+    "tone": "Brisk & sharp"
+  },
+  {
+    "id": "am_michael",
+    "label": "Michael — Studio Male",
+    "provider": "kokoro",
+    "accent": "US",
+    "tone": "Deep & steady"
+  },
+  {
+    "id": "am_adam",
+    "label": "Adam — Calm Mentor",
+    "provider": "kokoro",
+    "accent": "US",
+    "tone": "Balanced"
+  },
+  {
+    "id": "bf_emma",
+    "label": "Emma — British Lecturer",
+    "provider": "kokoro",
+    "accent": "UK",
+    "tone": "Articulate"
+  },
+  {
+    "id": "bm_george",
+    "label": "George — British Narrator",
+    "provider": "kokoro",
+    "accent": "UK",
+    "tone": "Classic"
+  }
+]

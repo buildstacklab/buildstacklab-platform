@@ -38,6 +38,7 @@ export function useUnifiedIngestion({
   const [algoEasyCount, setAlgoEasyCount] = useState<number>(1);
   const [algoMediumCount, setAlgoMediumCount] = useState<number>(2);
   const [algoHardCount, setAlgoHardCount] = useState<number>(1);
+  const [algoSuperHardCount, setAlgoSuperHardCount] = useState<number>(0);
   const [isAlgoIngesting, setIsAlgoIngesting] = useState<boolean>(false);
   const [algoIngestStatusText, setAlgoIngestStatusText] = useState<string>('');
   const algoFileInputRef = useRef<HTMLInputElement>(null);
@@ -108,6 +109,7 @@ export function useUnifiedIngestion({
           easyCount: algoEasyCount,
           mediumCount: algoMediumCount,
           hardCount: algoHardCount,
+          superHardCount: algoSuperHardCount,
           track: ingestTrack,
         });
 
@@ -144,6 +146,7 @@ export function useUnifiedIngestion({
       algoEasyCount,
       algoMediumCount,
       algoHardCount,
+      algoSuperHardCount,
       fetchProblemsCatalog,
       fetchCourseDocuments,
       fetchUserStats,
@@ -167,6 +170,8 @@ export function useUnifiedIngestion({
     setAlgoMediumCount,
     algoHardCount,
     setAlgoHardCount,
+    algoSuperHardCount,
+    setAlgoSuperHardCount,
     isAlgoIngesting,
     algoIngestStatusText,
     algoFileInputRef,

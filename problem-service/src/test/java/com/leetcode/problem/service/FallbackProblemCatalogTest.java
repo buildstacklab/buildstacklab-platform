@@ -2,6 +2,7 @@ package com.leetcode.problem.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leetcode.problem.model.Difficulty;
 import com.leetcode.problem.model.Problem;
 import com.leetcode.problem.model.TrackType;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ class FallbackProblemCatalogTest {
                 totalPresets++;
             }
         }
-        assertEquals(34, totalPresets);
+        assertEquals(38, totalPresets);
 
         AiProblemGeneratorService generator = new AiProblemGeneratorService(null, null);
         for (TrackType track : TrackType.values()) {
@@ -69,5 +70,16 @@ class FallbackProblemCatalogTest {
         List<Problem> sysDesign = catalog.generateProblems(TrackType.SYS_DESIGN, "c1", "d1", "Payments", "idempotent webhook ledger", 1, 1, 1);
         assertEquals(3, sysDesign.size());
         assertTrue(sysDesign.stream().allMatch(p -> p.getTrack() == TrackType.SYS_DESIGN));
+
+        for (TrackType track : TrackType.values()) {
+            List<Problem> superHardOnly = catalog.generateProblems(track, "c1", "d1", "Advanced Spec", "consensus", 0, 0, 0, 1, java.util.Set.of());
+            assertEquals(1, superHardOnly.size(), "Expected 1 SUPER_HARD preset for " + track);
+            assertEquals(Difficulty.SUPER_HARD, superHardOnly.get(0).getDifficulty(), "Expected SUPER_HARD difficulty for " + track);
+        }
+
+        assertEquals(Difficulty.SUPER_HARD, Difficulty.fromString("SUPER_HARD"));
+        assertEquals(Difficulty.SUPER_HARD, Difficulty.fromString("super hard"));
+        assertEquals(Difficulty.SUPER_HARD, Difficulty.fromString("super-hard"));
+        assertNull(Difficulty.fromString("invalid_tier"));
     }
 }

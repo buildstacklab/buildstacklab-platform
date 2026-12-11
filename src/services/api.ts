@@ -23,6 +23,9 @@ import type {
   ProblemIllustrationDto,
   ResearchPaperGenerationOptions,
   RunCodeResponseDto,
+  SaveWhiteboardRequest,
+  SavedWhiteboardDetailDto,
+  SavedWhiteboardSummaryDto,
   SpatialMentalModelDto,
   SpatialMentalModelRequest,
   SubmissionRecordDto,
@@ -30,6 +33,7 @@ import type {
   TeachingBoardLessonDto,
   TeachingBoardRequest,
   TeachingVoiceAlignedDto,
+  TeachingVoiceCatalogDto,
   TeachingVoiceRequest,
   TestCaseDto,
   UserDto,
@@ -205,6 +209,7 @@ export const api = {
         easyCount: options?.easyCount,
         mediumCount: options?.mediumCount,
         hardCount: options?.hardCount,
+        superHardCount: options?.superHardCount,
       })
     ),
 
@@ -227,6 +232,7 @@ export const api = {
         easyCount: options.easyCount ?? 0,
         mediumCount: options.mediumCount ?? 0,
         hardCount: options.hardCount ?? 0,
+        superHardCount: options.superHardCount ?? 0,
       })
     );
   },
@@ -245,6 +251,7 @@ export const api = {
           easyCount: options.easyCount ?? 0,
           mediumCount: options.mediumCount ?? 0,
           hardCount: options.hardCount ?? 0,
+          superHardCount: options.superHardCount ?? 0,
           focusHint: options.focusHint?.trim() ? options.focusHint.trim() : undefined,
         },
       })
@@ -380,6 +387,12 @@ export const api = {
   generateTeachingBoardLesson: (req: TeachingBoardRequest): Promise<TeachingBoardLessonDto | null> =>
     sdkClient.tryCall(async () => await sdkClient.teachingBoard.generateTeachingBoardLesson({ teachingBoardRequest: req }), null),
 
+  getTeachingVoiceCatalog: (): Promise<TeachingVoiceCatalogDto | null> =>
+    sdkClient.tryCall(async () => {
+      const res = await sdkClient.teachingBoard.getTeachingVoiceCatalog();
+      return res ? normalizeDto<TeachingVoiceCatalogDto>(res) : null;
+    }, null),
+
   synthesizeTeachingVoice: (req: TeachingVoiceRequest): Promise<Blob | null> =>
     sdkClient.tryCall(async () => (await sdkClient.teachingBoard.synthesizeTeachingVoice({ teachingVoiceRequest: req })) ?? null, null),
 
@@ -388,6 +401,55 @@ export const api = {
       const res = await sdkClient.teachingBoard.synthesizeAlignedTeachingVoice({ teachingVoiceRequest: req });
       return res ? normalizeDto<TeachingVoiceAlignedDto>(res) : null;
     }, null),
+
+  // Saved AI Whiteboards
+  listSavedWhiteboards: (filters?: {
+    documentId?: string;
+    problemId?: string;
+    sourceType?: string;
+  }): Promise<SavedWhiteboardSummaryDto[]> =>
+    tryNormalize(
+      () =>
+        sdkClient.teachingBoard.listSavedWhiteboards({
+          documentId: filters?.documentId,
+          problemId: filters?.problemId,
+          sourceType: filters?.sourceType,
+        }),
+      []
+    ),
+
+  getSavedWhiteboard: (id: string): Promise<SavedWhiteboardDetailDto | null> =>
+    tryNormalize(() => sdkClient.teachingBoard.getSavedWhiteboard({ id }), null),
+
+  saveWhiteboardLesson: (req: SaveWhiteboardRequest): Promise<SavedWhiteboardSummaryDto> =>
+    callNormalized<SavedWhiteboardSummaryDto>(
+      sdkClient.teachingBoard.saveWhiteboardLesson({ saveWhiteboardRequest: req })
+    ),
+
+  deleteSavedWhiteboard: (id: string): Promise<boolean> =>
+    sdkClient.tryCall(async () => {
+      await sdkClient.teachingBoard.deleteSavedWhiteboard({ id });
+      return true;
+    }, false),
+
+  exportWhiteboardPdf: (req: {
+    title?: string;
+    lesson: TeachingBoardLessonDto;
+    sceneImages?: string[];
+  }): Promise<Blob | null> =>
+    sdkClient.tryCall(
+      async () =>
+        (await sdkClient.teachingBoard.exportWhiteboardPdf({
+          exportWhiteboardPdfRequest: req,
+        })) ?? null,
+      null
+    ),
+
+  getSavedWhiteboardPdf: (id: string): Promise<Blob | null> =>
+    sdkClient.tryCall(
+      async () => (await sdkClient.teachingBoard.getSavedWhiteboardPdf({ id })) ?? null,
+      null
+    ),
 
   // OpenAPI Contract Spec
   getOpenApiSpec: (): Promise<Record<string, unknown> | null> => sdkClient.getOpenApiSpec(),

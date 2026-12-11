@@ -451,6 +451,15 @@ class CourseControllerTest {
         CourseDocument multiDoc = objectMapper.readValue(multiRes.getResponse().getContentAsString(), CourseDocument.class);
         assertTrue(multiDoc.getExtractedText().contains("Part 1"));
         assertTrue(multiDoc.getExtractedText().contains("Part 2"));
+
+        // Generating SUPER_HARD problems via regenerate & research-paper superHardCount
+        mockMvc.perform(post("/api/courses/" + course.getId() + "/documents/" + multiDoc.getId() + "/problems")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"track\":\"ALGORITHMS\",\"easyCount\":0,\"mediumCount\":0,\"hardCount\":0,\"superHardCount\":1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.problems[0].difficulty", is("SUPER_HARD")));
+
         courseDocumentRepository.deleteById(multiDoc.getId());
     }
 

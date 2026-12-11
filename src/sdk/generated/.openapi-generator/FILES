@@ -30,6 +30,7 @@ models/Course.ts
 models/CourseDocument.ts
 models/CoursePageDto.ts
 models/Edge.ts
+models/ExportWhiteboardPdfRequest.ts
 models/GameIntuitionDto.ts
 models/GenerateMoreProblemsRequest.ts
 models/LoginRequest.ts
@@ -45,6 +46,9 @@ models/RevelationInfo.ts
 models/RoleUpdateRequest.ts
 models/RunCodeRequest.ts
 models/RunCodeResponse.ts
+models/SaveWhiteboardRequest.ts
+models/SavedWhiteboardDetailDto.ts
+models/SavedWhiteboardSummaryDto.ts
 models/SignUpRequest.ts
 models/SimulationConfig.ts
 models/SpatialAudioScriptDto.ts
@@ -65,6 +69,8 @@ models/TeachingBoardLessonDto.ts
 models/TeachingBoardRequest.ts
 models/TeachingBoardStepDto.ts
 models/TeachingVoiceAlignedDto.ts
+models/TeachingVoiceCatalogDto.ts
+models/TeachingVoiceOptionDto.ts
 models/TeachingVoiceRequest.ts
 models/TestCase.ts
 models/TestCaseResultDto.ts

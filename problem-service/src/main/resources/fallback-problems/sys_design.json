@@ -88,5 +88,34 @@
       "Python3" : "class IdempotentWebhookProcessor:\n    def process_payment_event(self, event_id: str, payload: str) -> bool:\n        return True\n"
     },
     "testCases" : [ ]
+  },
+  "distributed-consensus-kv" : {
+    "title": "Strongly Consistent Sharded Consensus KV Store (Raft)",
+    "slugPrefix": "distributed-consensus-kv",
+    "difficulty": "SUPER_HARD",
+    "track": "SYS_DESIGN",
+    "category": "Consensus & Replication",
+    "description": "Architect a partitioned, linearizable key-value storage engine backed by **Multi-Raft replication**, snapshot compaction, and leader-lease linearizable reads.\n\n### Core Requirements:\n- Handle split-brain partitions without violating linearizability using quorum terms and Raft ReadIndex.\n- Compact replicated Write-Ahead Logs via asynchronous RocksDB snapshots.",
+    "constraints": [
+      "Strict linearizability under minority node failures",
+      "Tail latency < 15ms p99 for quorum writes"
+    ],
+    "invariants": [
+      "Log Matching & Leader Completeness preserve committed entries across term transitions",
+      "Split-brain stale leaders cannot serve stale reads once quorum lease expires"
+    ],
+    "tags": [
+      "Raft Consensus",
+      "Linearizability",
+      "Distributed Storage",
+      "Multi-Raft"
+    ],
+    "testHarnessCode": "{\n  \"scale\": \"100,000 Ops/sec | Linearizable Multi-Raft Shards\",\n  \"defaultDau\": 2000000,\n  \"defaultReadsPerUser\": 40,\n  \"defaultWritesPerUser\": 10,\n  \"defaultPayloadKb\": 2.0,\n  \"retentionYears\": 3,\n  \"architectureNodes\": [\n    {\n      \"name\": \"Routing Gateway\",\n      \"role\": \"Shard range lookup and ReadIndex forwarding\",\n      \"tech\": \"Envoy / Go Router\",\n      \"icon\": \"Server\"\n    },\n    {\n      \"name\": \"Multi-Raft Coordinator\",\n      \"role\": \"Leader election and log replication\",\n      \"tech\": \"Raft Consensus Group\",\n      \"icon\": \"Cpu\"\n    },\n    {\n      \"name\": \"Storage Engine\",\n      \"role\": \"Persistent WAL and snapshot compaction\",\n      \"tech\": \"RocksDB / LSM\",\n      \"icon\": \"Database\"\n    },\n    {\n      \"name\": \"Lease Verifier\",\n      \"role\": \"Quorum heartbeat lease validation\",\n      \"tech\": \"Quorum Clock\",\n      \"icon\": \"Zap\"\n    }\n  ],\n  \"keyTradeoffs\": [\n    {\n      \"dimension\": \"Leader Lease vs ReadIndex Quorum\",\n      \"decision\": \"ReadIndex Heartbeat Quorum with bounded clock skew fallback\",\n      \"rationale\": \"Preserves strict linearizability even across asymmetric network pauses.\"\n    }\n  ],\n  \"interviewChecklist\": [\n    \"Split-brain stale leader prevention\",\n    \"Snapshot installation & WAL log compaction\",\n    \"Dynamic shard split and range rebalancing\"\n  ]\n}",
+    "starterTemplates": {
+      "Java": "public class RaftConsensusKvNode {\n    public boolean proposePut(String key, String value, long term) {\n        return true;\n    }\n}\n",
+      "C++": "#include <string>\n\nclass RaftConsensusKvNode {\npublic:\n    bool proposePut(const std::string& key, const std::string& value, long term) {\n        return true;\n    }\n};\n",
+      "Python3": "class RaftConsensusKvNode:\n    def propose_put(self, key: str, value: str, term: int) -> bool:\n        return True\n"
+    },
+    "testCases": []
   }
 }

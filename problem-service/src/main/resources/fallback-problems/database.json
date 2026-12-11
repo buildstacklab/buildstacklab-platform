@@ -141,5 +141,40 @@
       "sample" : true,
       "explanation" : "Index scan preferred for low selectivity queries."
     } ]
+  },
+  "ssi-lock-manager" : {
+    "title": "Serializable Snapshot Isolation & Wait-Die Lock Manager",
+    "slugPrefix": "ssi-wait-die-lock-manager",
+    "difficulty": "SUPER_HARD",
+    "track": "DATABASE",
+    "category": "Transactions & Isolation",
+    "description": "Implement a transactional concurrency controller enforcing **Serializability** using Wait-Die deadlock prevention alongside Shared (`S`) and Exclusive (`X`) lock upgrades.\n\n### Core Operations:\n- `acquireShared(txId, resourceId)`: Grants compatible shared locks and rejects cycles violating Wait-Die ordering.\n- `acquireExclusive(txId, resourceId)`: Upgrades existing shared locks or grants exclusive ownership while aborting younger conflicting transactions.\n- `commit(txId)` / `abort(txId)`: Releases all held locks atomically.",
+    "constraints": [
+      "Zero cyclic deadlocks permitted",
+      "Older transactions wait or abort younger holders deterministically"
+    ],
+    "invariants": [
+      "Exclusive holders are strictly mutually exclusive with all other shared/exclusive holders",
+      "Commit and abort atomically release every resource lock held by the transaction"
+    ],
+    "tags": [
+      "Serializable Isolation",
+      "MVCC",
+      "Wait-Die",
+      "Database Internals"
+    ],
+    "testHarnessCode": "Transactions: 32\nContention: HIGH\nDeadlock cycles: 0\nResult: ACID_VERIFIED (PASSED)",
+    "starterTemplates": {
+      "Java": "import java.util.*;\n\npublic class SerializableLockManager {\n    public SerializableLockManager() {\n    }\n\n    public synchronized boolean acquireShared(int txId, int resourceId) {\n        return false;\n    }\n\n    public synchronized boolean acquireExclusive(int txId, int resourceId) {\n        return false;\n    }\n\n    public synchronized void commit(int txId) {\n    }\n\n    public synchronized void abort(int txId) {\n    }\n}",
+      "Python3": "class SerializableLockManager:\n    def acquire_shared(self, tx_id: int, resource_id: int) -> bool:\n        return False\n\n    def acquire_exclusive(self, tx_id: int, resource_id: int) -> bool:\n        return False\n\n    def commit(self, tx_id: int) -> None:\n        pass\n\n    def abort(self, tx_id: int) -> None:\n        pass\n"
+    },
+    "testCases": [
+      {
+        "input": "transactions = 32, contention = HIGH",
+        "expectedOutput": "Result: ACID_VERIFIED (PASSED)",
+        "sample": true,
+        "explanation": "Contended upgrade and Wait-Die deadlock prevention verification."
+      }
+    ]
   }
 }

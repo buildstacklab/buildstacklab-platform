@@ -72,6 +72,7 @@ export interface GenerateResearchPaperRequest {
     easyCount?: number;
     mediumCount?: number;
     hardCount?: number;
+    superHardCount?: number;
     files?: Array<Blob>;
     file?: Blob;
 }
@@ -123,6 +124,7 @@ export interface RegenerateProblemsRequest {
     easyCount?: number;
     mediumCount?: number;
     hardCount?: number;
+    superHardCount?: number;
 }
 
 export interface SaveDocumentWhiteboardRequest {
@@ -143,6 +145,7 @@ export interface UploadDocumentRequest {
     easyCount?: number;
     mediumCount?: number;
     hardCount?: number;
+    superHardCount?: number;
 }
 
 /**
@@ -230,6 +233,7 @@ export interface CourseControllerApiInterface {
      * @param {number} [easyCount] 
      * @param {number} [mediumCount] 
      * @param {number} [hardCount] 
+     * @param {number} [superHardCount] 
      * @param {Array<Blob>} [files] 
      * @param {Blob} [file] 
      * @param {*} [options] Override http request option.
@@ -374,6 +378,7 @@ export interface CourseControllerApiInterface {
      * @param {number} [easyCount] 
      * @param {number} [mediumCount] 
      * @param {number} [hardCount] 
+     * @param {number} [superHardCount] 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof CourseControllerApiInterface
@@ -421,6 +426,7 @@ export interface CourseControllerApiInterface {
      * @param {number} [easyCount] 
      * @param {number} [mediumCount] 
      * @param {number} [hardCount] 
+     * @param {number} [superHardCount] 
      * @param {*} [options] Override http request option.
      * @throws {RequiredError}
      * @memberof CourseControllerApiInterface
@@ -688,6 +694,10 @@ export class CourseControllerApi extends runtime.BaseAPI implements CourseContro
 
         if (requestParameters['hardCount'] != null) {
             queryParameters['hardCount'] = requestParameters['hardCount'];
+        }
+
+        if (requestParameters['superHardCount'] != null) {
+            queryParameters['superHardCount'] = requestParameters['superHardCount'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -1084,10 +1094,10 @@ export class CourseControllerApi extends runtime.BaseAPI implements CourseContro
     async getDocumentWhiteboard(requestParameters: GetDocumentWhiteboardRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProblemWhiteboardDto | null | undefined > {
         const response = await this.getDocumentWhiteboardRaw(requestParameters, initOverrides);
         switch (response.raw.status) {
-            case 200:
-                return await response.value();
             case 204:
                 return null;
+            case 200:
+                return await response.value();
             default:
                 return await response.value();
         }
@@ -1175,6 +1185,10 @@ export class CourseControllerApi extends runtime.BaseAPI implements CourseContro
 
         if (requestParameters['hardCount'] != null) {
             queryParameters['hardCount'] = requestParameters['hardCount'];
+        }
+
+        if (requestParameters['superHardCount'] != null) {
+            queryParameters['superHardCount'] = requestParameters['superHardCount'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -1339,6 +1353,10 @@ export class CourseControllerApi extends runtime.BaseAPI implements CourseContro
 
         if (requestParameters['hardCount'] != null) {
             queryParameters['hardCount'] = requestParameters['hardCount'];
+        }
+
+        if (requestParameters['superHardCount'] != null) {
+            queryParameters['superHardCount'] = requestParameters['superHardCount'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};

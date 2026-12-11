@@ -23,7 +23,7 @@ export interface SystemsChallenge {
   id: string;
   title: string;
   slug?: string;
-  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'SUPER_HARD';
   category: 'Concurrency' | 'Memory Management' | 'Kernel Primitives' | 'I/O & Scheduling' | string;
   description: string;
   invariants: string[];

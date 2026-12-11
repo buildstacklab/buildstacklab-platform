@@ -34,6 +34,8 @@ interface DocumentIngestModalProps {
   setMediumCount: (n: number) => void;
   hardCount: number;
   setHardCount: (n: number) => void;
+  superHardCount?: number;
+  setSuperHardCount?: (n: number) => void;
   isIngesting: boolean;
   ingestStatusText: string;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
@@ -71,6 +73,8 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
   setMediumCount,
   hardCount,
   setHardCount,
+  superHardCount,
+  setSuperHardCount,
   isIngesting,
   ingestStatusText,
   fileInputRef,
@@ -165,6 +169,8 @@ export const DocumentIngestModal: React.FC<DocumentIngestModalProps> = ({
           setMediumCount={setMediumCount}
           hardCount={hardCount}
           setHardCount={setHardCount}
+          superHardCount={superHardCount}
+          setSuperHardCount={setSuperHardCount}
         />
       </div>
 

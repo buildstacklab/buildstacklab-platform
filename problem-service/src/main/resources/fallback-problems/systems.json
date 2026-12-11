@@ -171,5 +171,40 @@
       "sample" : true,
       "explanation" : "Multi-core work-stealing scheduler evaluation."
     } ]
+  },
+  "lock-free-ring" : {
+    "title": "Bounded Multi-Producer Multi-Consumer Ring Buffer (Disruptor)",
+    "slugPrefix": "lock-free-ring-buffer",
+    "difficulty": "SUPER_HARD",
+    "track": "SYSTEMS",
+    "category": "Kernel Primitives",
+    "description": "Design and implement a bounded, thread-safe **Ring Buffer** supporting high-contention concurrent `enqueue` and `dequeue` operations without ABA hazards or missed wakeup signals.\n\n### Architecture Requirements:\n- Maintain deterministic circular slot indexing across capacities.\n- Guarantee zero lost updates, zero duplicate consumption, and bounded memory under heavy producer/consumer starvation scenarios.",
+    "constraints": [
+      "1 <= capacity <= 65536",
+      "Zero deadlock or missed signal under 32+ threads"
+    ],
+    "invariants": [
+      "Sequence claims are strictly monotonic; producers never overwrite unconsumed tail slots",
+      "Consumers never observe partially initialized element slots"
+    ],
+    "tags": [
+      "Ring Buffer",
+      "Disruptor",
+      "Memory Barriers",
+      "Concurrency"
+    ],
+    "testHarnessCode": "Producers: 16, Consumers: 16\nContention: EXTREME\nMissed wakeups: 0\nData races: 0\nResult: THREAD_SAFE (PASSED)",
+    "starterTemplates": {
+      "Java": "import java.util.concurrent.locks.*;\n\npublic class LockFreeRingBuffer<T> {\n    private final int capacity;\n\n    public LockFreeRingBuffer(int capacity) {\n        this.capacity = capacity;\n    }\n\n    public void enqueue(T item) throws InterruptedException {\n        // TODO: Claim next sequence slot safely under contention\n    }\n\n    public T dequeue() throws InterruptedException {\n        // TODO: Consume committed sequence slot in FIFO order\n        return null;\n    }\n\n    public int size() {\n        return 0;\n    }\n}",
+      "Python3": "import threading\n\nclass LockFreeRingBuffer:\n    def __init__(self, capacity: int):\n        self.capacity = capacity\n\n    def enqueue(self, item):\n        pass\n\n    def dequeue(self):\n        return None\n\n    def size(self) -> int:\n        return 0\n"
+    },
+    "testCases": [
+      {
+        "input": "producers = 16, consumers = 16, capacity = 8",
+        "expectedOutput": "Result: THREAD_SAFE (PASSED)",
+        "sample": true,
+        "explanation": "High-contention MPMC bounded ring buffer stress verification."
+      }
+    ]
   }
 }

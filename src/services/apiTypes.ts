@@ -1,4 +1,4 @@
-export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD';
+export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'SUPER_HARD';
 
 export interface ProblemDto {
   id: string;
@@ -370,6 +370,7 @@ export interface ProblemGenerationOptions {
   easyCount?: number;
   mediumCount?: number;
   hardCount?: number;
+  superHardCount?: number;
   track?: string;
 }
 
@@ -409,6 +410,8 @@ export interface UserStatsDto {
   totalMedium: number;
   hardSolved: number;
   totalHard: number;
+  superHardSolved?: number;
+  totalSuperHard?: number;
   solvedProblemIds: string[];
   attemptedProblemIds: string[];
   totalSubmissions: number;
@@ -522,7 +525,24 @@ export interface TeachingVoiceAlignedDto {
   mimeType: string;
   durationMs: number;
   cached: boolean;
+  provider?: string;
+  voiceId?: string;
   words: VoiceWordTimingDto[];
+}
+
+export interface TeachingVoiceOptionDto {
+  id: string;
+  label: string;
+  provider: string;
+  accent?: string;
+  tone?: string;
+}
+
+export interface TeachingVoiceCatalogDto {
+  available: boolean;
+  activeProvider: string;
+  defaultVoiceId: string;
+  voices: TeachingVoiceOptionDto[];
 }
 
 export interface TeachingBoardRequest {
@@ -545,6 +565,9 @@ export interface TeachingBoardElementDto {
   items?: string[];
   triggerWord?: string;
   gesture?: string;
+  zone?: string;
+  action?: string;
+  icon?: string;
   activeIndices?: number[];
   id?: string;
   targetId?: string;
@@ -582,4 +605,39 @@ export interface TeachingBoardLessonDto {
 export interface TeachingVoiceRequest {
   text: string;
   voiceId?: string;
+  provider?: string;
+  speed?: number;
+}
+
+export type SavedWhiteboardSourceType = 'PDF_LESSON' | 'MINDS_EYE' | 'CUSTOM' | (string & {});
+
+export interface SavedWhiteboardSummaryDto {
+  id: string;
+  courseId?: string;
+  documentId?: string;
+  problemId?: string;
+  sourceType: SavedWhiteboardSourceType;
+  title: string;
+  topic?: string;
+  stepCount: number;
+  estimatedMinutes: number;
+  thumbnailDataUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavedWhiteboardDetailDto extends SavedWhiteboardSummaryDto {
+  lesson: TeachingBoardLessonDto;
+}
+
+export interface SaveWhiteboardRequest {
+  id?: string;
+  courseId?: string;
+  documentId?: string;
+  problemId?: string;
+  sourceType?: SavedWhiteboardSourceType;
+  title: string;
+  topic?: string;
+  thumbnailDataUrl?: string;
+  lesson: TeachingBoardLessonDto;
 }

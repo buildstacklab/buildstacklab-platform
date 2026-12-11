@@ -144,7 +144,7 @@ const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
           title={fw.isMaximized ? undefined : 'Click and drag header to reposition'}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <PenTool size={13} color="#38BDF8" />
+            <PenTool size={13} color="#F4F4F5" />
             <span style={{ fontSize: '12px', fontWeight: 700, color: '#F8FAFC' }}>{floatingTitle}</span>
             {!fw.isMaximized && (
               <span style={{ fontSize: '10px', fontWeight: 600, padding: '1px 5px', borderRadius: '3px', backgroundColor: '#334155', color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
@@ -498,17 +498,17 @@ const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
       <>
         {!hidePlaceholder && (
           <div className="wb-placeholder">
-            <div style={{ width: '44px', height: '44px', borderRadius: '50%', backgroundColor: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '12px', color: '#2563EB' }}>
+            <div style={{ width: '44px', height: '44px', borderRadius: '50%', backgroundColor: '#F0EEEB', border: '1px solid #E3E1DE', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '12px', color: '#000000' }}>
               <PenTool size={20} />
             </div>
-            <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#0F172A', margin: '0 0 6px 0' }}>Whiteboard is Floating</h3>
-            <p style={{ fontSize: '12px', color: '#64748B', margin: '0 0 16px 0', maxWidth: '280px', lineHeight: 1.5 }}>
+            <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#000000', margin: '0 0 6px 0' }}>Whiteboard is Floating</h3>
+            <p style={{ fontSize: '12px', color: '#6B6966', margin: '0 0 16px 0', maxWidth: '280px', lineHeight: 1.5 }}>
               {placeholderDescription}
             </p>
             <button
               type="button"
               onClick={() => fw.setFloating(false)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '7px 14px', borderRadius: '5px', backgroundColor: '#2563EB', color: '#FFFFFF', border: 'none', fontSize: '12px', fontWeight: 600, cursor: 'pointer', boxShadow: '0 1px 3px rgba(37, 99, 235, 0.2)' }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '7px 14px', borderRadius: '6px', backgroundColor: '#000000', color: '#FFFFFF', border: '1px solid #000000', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
             >
               <Minimize2 size={13} />
               <span>Dock Back Into Panel</span>

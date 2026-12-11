@@ -46,7 +46,7 @@ export interface DynamicSystemDesignBlueprint {
   title: string;
   scale: string;
   category: string;
-  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'SUPER_HARD';
   description: string;
   defaultDau: number;
   defaultReadsPerUser: number;
@@ -124,7 +124,7 @@ function mapProblemToBlueprint(p: ProblemDto): DynamicSystemDesignBlueprint {
     title: cleanLatexMath(p.title),
     scale,
     category: p.category || 'Distributed Systems',
-    difficulty: (p.difficulty as 'EASY' | 'MEDIUM' | 'HARD') || 'MEDIUM',
+    difficulty: (p.difficulty as 'EASY' | 'MEDIUM' | 'HARD' | 'SUPER_HARD') || 'MEDIUM',
     description: cleanLatexMath(p.description || ''),
     defaultDau,
     defaultReadsPerUser,

@@ -62,6 +62,7 @@ const ResearchPaperModalBody: React.FC<Omit<ResearchPaperModalProps, 'isOpen'>> 
   const [easyCount, setEasyCount] = useState<number>(1);
   const [mediumCount, setMediumCount] = useState<number>(1);
   const [hardCount, setHardCount] = useState<number>(0);
+  const [superHardCount, setSuperHardCount] = useState<number>(0);
   const [localError, setLocalError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -149,6 +150,7 @@ const ResearchPaperModalBody: React.FC<Omit<ResearchPaperModalProps, 'isOpen'>> 
       easyCount: alsoGenerateLabs ? easyCount : 0,
       mediumCount: alsoGenerateLabs ? mediumCount : 0,
       hardCount: alsoGenerateLabs ? hardCount : 0,
+      superHardCount: alsoGenerateLabs ? superHardCount : 0,
     });
   };
 
@@ -435,6 +437,8 @@ const ResearchPaperModalBody: React.FC<Omit<ResearchPaperModalProps, 'isOpen'>> 
               setMediumCount={setMediumCount}
               hardCount={hardCount}
               setHardCount={setHardCount}
+              superHardCount={superHardCount}
+              setSuperHardCount={setSuperHardCount}
             />
           )}
         </div>

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import {
   buildHandwrittenLayout,
+  computePenTravelTip,
+  defaultPenWidth,
   findTokenBoxInLayout,
   measureHandwrittenText,
+  resolveCompactInkDot,
 } from './handwritingInk';
 
 {
@@ -67,4 +70,40 @@ import {
   const phraseTok = findTokenBoxInLayout(multiWord, 'search range');
   assert.ok(phraseTok !== null && phraseTok.width > searchTok.width);
   assert.equal(findTokenBoxInLayout(multiWord, 'missing_word'), null);
+
+  // 9. Smooth pen-lift travel spline arcs upward mid-flight and reaches exact endpoints
+  const midTravel = computePenTravelTip({ x: 100, y: 200, angle: 0.1 }, { x: 300, y: 200, angle: -0.2 }, 0.5);
+  assert.equal(midTravel.lifted, true);
+  assert.ok(Math.abs(midTravel.x - 200) < 0.01);
+  assert.ok(midTravel.y < 190, `expected lifted arc above baseline y=200, got ${midTravel.y}`);
+  const endTravel = computePenTravelTip({ x: 100, y: 200 }, { x: 300, y: 250 }, 1);
+  assert.equal(endTravel.lifted, false);
+  assert.equal(endTravel.x, 300);
+  assert.equal(endTravel.y, 250);
+
+  // 10. Chisel ink pools slightly heavier at sharp corner turns and endpoints without NaN
+  const cornerL = buildHandwrittenLayout('L', 28, 680, 'print');
+  const lPts = cornerL.segments[0]?.points ?? [];
+  assert.ok(lPts.length >= 12);
+  const startP = lPts[0].p;
+  const midStraightP = lPts[Math.floor(lPts.length * 0.25)].p;
+  assert.ok(startP >= midStraightP - 0.12 && startP <= 0.96, `expected valid endpoint ink pressure (${startP})`);
+
+  // 11. Fine-nib proportional stroke width keeps small diagram labels razor-sharp instead of blobbing >= 2.55px
+  assert.ok(defaultPenWidth(13) <= 1.35 && defaultPenWidth(13) >= 1.1);
+  assert.ok(defaultPenWidth(22) > defaultPenWidth(13));
+
+  // 12. Compact punctuation dots (':', '.', 'i' dot) resolve to non-zero ink radius instead of collapsing
+  const colonLayout = buildHandwrittenLayout(':', 16, 200, 'print');
+  assert.equal(colonLayout.segments.length, 2);
+  for (const seg of colonLayout.segments) {
+    const dot = resolveCompactInkDot(seg.points.map((p) => [p.x, p.y, p.p]), defaultPenWidth(16), 16);
+    assert.ok(dot !== null && dot.r >= 0.95, 'colon dot must have visible ink radius');
+  }
+  const dashLayout = buildHandwrittenLayout('-', 20, 200, 'print');
+  assert.equal(
+    resolveCompactInkDot(dashLayout.segments[0].points.map((p) => [p.x, p.y, p.p]), defaultPenWidth(20), 20),
+    null,
+    'horizontal dash must remain a normal stroke rather than collapsing to a dot'
+  );
 }

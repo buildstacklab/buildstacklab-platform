@@ -34,6 +34,7 @@ export function useTrackDocuments({
   const [easyCount, setEasyCount] = useState<number>(1);
   const [mediumCount, setMediumCount] = useState<number>(2);
   const [hardCount, setHardCount] = useState<number>(1);
+  const [superHardCount, setSuperHardCount] = useState<number>(0);
   const [isIngesting, setIsIngesting] = useState<boolean>(false);
   const [ingestStatusText, setIngestStatusText] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -110,6 +111,7 @@ export function useTrackDocuments({
           easyCount,
           mediumCount,
           hardCount,
+          superHardCount,
         });
         setIngestStatusText('Generation complete! Refreshing syllabus...');
         await Promise.all([onProblemsRefresh(), fetchDocuments()]);
@@ -123,7 +125,7 @@ export function useTrackDocuments({
         setIngestStatusText('');
       }
     },
-    [courseId, track, stripExtension, ingestFile, easyCount, mediumCount, hardCount, onProblemsRefresh, fetchDocuments, onProblemCountChange]
+    [courseId, track, stripExtension, ingestFile, easyCount, mediumCount, hardCount, superHardCount, onProblemsRefresh, fetchDocuments, onProblemCountChange]
   );
 
   const handleGenerateMoreSuccess = useCallback(
@@ -201,6 +203,8 @@ export function useTrackDocuments({
     setMediumCount,
     hardCount,
     setHardCount,
+    superHardCount,
+    setSuperHardCount,
     isIngesting,
     ingestStatusText,
     fileInputRef,

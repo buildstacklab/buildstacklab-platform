@@ -142,7 +142,8 @@ export interface Problem {
 export const ProblemDifficultyEnum = {
     EASY: 'EASY',
     MEDIUM: 'MEDIUM',
-    HARD: 'HARD'
+    HARD: 'HARD',
+    SUPER_HARD: 'SUPER_HARD'
 } as const;
 export type ProblemDifficultyEnum = typeof ProblemDifficultyEnum[keyof typeof ProblemDifficultyEnum];
 

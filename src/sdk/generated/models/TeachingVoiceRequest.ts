@@ -26,11 +26,23 @@ export interface TeachingVoiceRequest {
      */
     text: string;
     /**
-     * Optional ElevenLabs voice ID override
+     * Optional voice ID override (e.g., af_heart for Kokoro or an ElevenLabs voice ID)
      * @type {string}
      * @memberof TeachingVoiceRequest
      */
     voiceId?: string;
+    /**
+     * Optional TTS provider override: auto, kokoro, or elevenlabs
+     * @type {string}
+     * @memberof TeachingVoiceRequest
+     */
+    provider?: string;
+    /**
+     * Optional base synthesis speech speed multiplier (0.5 - 2.0, default 1.0)
+     * @type {number}
+     * @memberof TeachingVoiceRequest
+     */
+    speed?: number;
 }
 
 /**
@@ -53,6 +65,8 @@ export function TeachingVoiceRequestFromJSONTyped(json: any, ignoreDiscriminator
         
         'text': json['text'],
         'voiceId': json['voiceId'] == null ? undefined : json['voiceId'],
+        'provider': json['provider'] == null ? undefined : json['provider'],
+        'speed': json['speed'] == null ? undefined : json['speed'],
     };
 }
 
@@ -69,6 +83,8 @@ export function TeachingVoiceRequestToJSONTyped(value?: TeachingVoiceRequest | n
         
         'text': value['text'],
         'voiceId': value['voiceId'],
+        'provider': value['provider'],
+        'speed': value['speed'],
     };
 }
 

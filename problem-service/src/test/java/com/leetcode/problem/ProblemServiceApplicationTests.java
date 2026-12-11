@@ -427,4 +427,35 @@ class ProblemServiceApplicationTests {
         // 4. Duplicate signup should fail
         assertThrows(IllegalArgumentException.class, () -> authService.signup(signupReq));
     }
+
+    @Test
+    void testSuperHardDifficultyFilterAndUserStats() {
+        Problem sh = new Problem();
+        sh.setTitle("Convex Hull Trick Query");
+        sh.setDifficulty(Difficulty.SUPER_HARD);
+        sh.setDescription("Maintain lower envelope lines for O(log n) minimum queries.");
+        sh.setStarterTemplates(java.util.Map.of(
+                "Java", "class Solution {\n    public int solve(int x) {\n        return x;\n    }\n}"
+        ));
+        Problem saved = problemService.createProblem(sh);
+        try {
+            testCaseService.addTestCase(saved.getId(), new TestCase("tc_" + saved.getId() + "_1", saved.getId(), "x = 7", "7", true, "Identity check"));
+
+            List<Problem> filtered = problemService.getAllProblems("Super Hard", null, null);
+            assertTrue(filtered.stream().anyMatch(p -> p.getId().equals(saved.getId())));
+
+            var statsBefore = submissionService.getUserStats("superhard_tester");
+            assertTrue(statsBefore.getTotalSuperHard() >= 1);
+            int prevSolved = statsBefore.getSuperHardSolved();
+
+            SubmitCodeRequest req = new SubmitCodeRequest(saved.getId(), "Java", "class Solution {\n    public int solve(int x) { return x; }\n}");
+            SubmissionResponse resp = submissionService.submitCode(req);
+            assertEquals(SubmissionStatus.ACCEPTED, resp.getStatus());
+
+            var statsAfter = submissionService.getUserStats(null);
+            assertTrue(statsAfter.getSuperHardSolved() >= prevSolved);
+        } finally {
+            problemService.deleteProblem(saved.getId());
+        }
+    }
 }

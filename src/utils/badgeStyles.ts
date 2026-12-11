@@ -48,6 +48,18 @@ const DIFFICULTY_MAP: Record<string, DifficultyStyle> = {
     darkTint: 'rgba(248, 59, 59, 0.08)',
     darkBorder: 'rgba(248, 59, 59, 0.25)',
   },
+  SUPER_HARD: {
+    label: 'Super Hard',
+    text: '#7C3AED',
+    bg: '#F5F3FF',
+    border: '#DDD6FE',
+    sidebarText: '#6D28D9',
+    sidebarBg: '#F5F3FF',
+    sidebarBorder: '#DDD6FE',
+    darkText: '#c084fc',
+    darkTint: 'rgba(168, 85, 247, 0.14)',
+    darkBorder: 'rgba(168, 85, 247, 0.35)',
+  },
 };
 
 const DEFAULT_DIFFICULTY: DifficultyStyle = {

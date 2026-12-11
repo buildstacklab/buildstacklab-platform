@@ -28,7 +28,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "jwt.verify-user-exists=false",
         "cors.allowed-origins=https://app.buildstacklab.com",
         "security.rate-limit.enabled=true",
-        "security.rate-limit.ai-per-minute=2"
+        "security.rate-limit.ai-per-minute=2",
+        "security.rate-limit.voice-per-minute=5"
 })
 class RateLimitAndProdProfileSecurityTest {
 
@@ -69,5 +70,13 @@ class RateLimitAndProdProfileSecurityTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("X-RateLimit-Remaining", "0"))
                 .andExpect(jsonPath("$.status").value(429));
+
+        // Voice synthesis uses a separate rate-limit bucket so multi-scene playback doesn't starve AI generation
+        mockMvc.perform(post("/api/teaching-board/voice-aligned")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Voice bucket check\"}"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("X-RateLimit-Remaining", "4"));
     }
 }

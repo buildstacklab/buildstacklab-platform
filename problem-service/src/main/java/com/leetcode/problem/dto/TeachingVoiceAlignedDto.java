@@ -12,16 +12,26 @@ public class TeachingVoiceAlignedDto {
     private String mimeType = "audio/mpeg";
     private int durationMs;
     private boolean cached;
+    private String provider;
+    private String voiceId;
     private List<VoiceWordTimingDto> words = new ArrayList<>();
 
     public TeachingVoiceAlignedDto() {}
 
     public TeachingVoiceAlignedDto(String audioBase64, String mimeType, int durationMs,
                                    boolean cached, List<VoiceWordTimingDto> words) {
+        this(audioBase64, mimeType, durationMs, cached, null, null, words);
+    }
+
+    public TeachingVoiceAlignedDto(String audioBase64, String mimeType, int durationMs,
+                                   boolean cached, String provider, String voiceId,
+                                   List<VoiceWordTimingDto> words) {
         this.audioBase64 = audioBase64;
         this.mimeType = mimeType;
         this.durationMs = durationMs;
         this.cached = cached;
+        this.provider = provider;
+        this.voiceId = voiceId;
         this.words = words != null ? words : new ArrayList<>();
     }
 
@@ -55,6 +65,22 @@ public class TeachingVoiceAlignedDto {
 
     public void setCached(boolean cached) {
         this.cached = cached;
+    }
+
+    public String getProvider() {
+        return provider;
+    }
+
+    public void setProvider(String provider) {
+        this.provider = provider;
+    }
+
+    public String getVoiceId() {
+        return voiceId;
+    }
+
+    public void setVoiceId(String voiceId) {
+        this.voiceId = voiceId;
     }
 
     public List<VoiceWordTimingDto> getWords() {

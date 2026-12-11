@@ -75,6 +75,18 @@ export interface UserStatsDto {
     totalHard?: number;
     /**
      * 
+     * @type {number}
+     * @memberof UserStatsDto
+     */
+    superHardSolved?: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof UserStatsDto
+     */
+    totalSuperHard?: number;
+    /**
+     * 
      * @type {Set<string>}
      * @memberof UserStatsDto
      */
@@ -131,6 +143,8 @@ export function UserStatsDtoFromJSONTyped(json: any, ignoreDiscriminator: boolea
         'totalMedium': json['totalMedium'] == null ? undefined : json['totalMedium'],
         'hardSolved': json['hardSolved'] == null ? undefined : json['hardSolved'],
         'totalHard': json['totalHard'] == null ? undefined : json['totalHard'],
+        'superHardSolved': json['superHardSolved'] == null ? undefined : json['superHardSolved'],
+        'totalSuperHard': json['totalSuperHard'] == null ? undefined : json['totalSuperHard'],
         'solvedProblemIds': json['solvedProblemIds'] == null ? undefined : new Set(json['solvedProblemIds']),
         'attemptedProblemIds': json['attemptedProblemIds'] == null ? undefined : new Set(json['attemptedProblemIds']),
         'totalSubmissions': json['totalSubmissions'] == null ? undefined : json['totalSubmissions'],
@@ -159,6 +173,8 @@ export function UserStatsDtoToJSONTyped(value?: UserStatsDto | null, ignoreDiscr
         'totalMedium': value['totalMedium'],
         'hardSolved': value['hardSolved'],
         'totalHard': value['totalHard'],
+        'superHardSolved': value['superHardSolved'],
+        'totalSuperHard': value['totalSuperHard'],
         'solvedProblemIds': value['solvedProblemIds'] == null ? undefined : Array.from(value['solvedProblemIds'] as Set<any>),
         'attemptedProblemIds': value['attemptedProblemIds'] == null ? undefined : Array.from(value['attemptedProblemIds'] as Set<any>),
         'totalSubmissions': value['totalSubmissions'],

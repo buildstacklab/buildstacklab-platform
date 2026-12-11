@@ -22,7 +22,7 @@ const STATUS_FILTERS: Array<{ id: 'ALL' | 'SOLVED' | 'ATTEMPTED' | 'TODO'; label
   { id: 'TODO', label: 'Todo', color: '#eff2f6' },
 ];
 
-const DIFFICULTY_FILTERS = ['ALL', 'EASY', 'MEDIUM', 'HARD'] as const;
+const DIFFICULTY_FILTERS = ['ALL', 'EASY', 'MEDIUM', 'HARD', 'SUPER_HARD'] as const;
 
 export const ProblemCatalogModal: React.FC<ProblemCatalogModalProps> = ({
   isOpen,
@@ -86,6 +86,7 @@ export const ProblemCatalogModal: React.FC<ProblemCatalogModalProps> = ({
         { key: 'EASY', solved: userStats.easySolved, total: userStats.totalEasy },
         { key: 'MEDIUM', solved: userStats.mediumSolved, total: userStats.totalMedium },
         { key: 'HARD', solved: userStats.hardSolved, total: userStats.totalHard },
+        { key: 'SUPER_HARD', solved: userStats.superHardSolved ?? 0, total: userStats.totalSuperHard ?? 0 },
       ]
     : [];
 
@@ -158,7 +159,7 @@ export const ProblemCatalogModal: React.FC<ProblemCatalogModalProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {statChips.map((chip) => {
               const style = getDifficultyStyle(chip.key);
               return (
@@ -200,7 +201,7 @@ export const ProblemCatalogModal: React.FC<ProblemCatalogModalProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '12px', color: '#8a8a8a', marginRight: '2px' }}>Status:</span>
             {STATUS_FILTERS.map((st) => {
               const active = selectedStatus === st.id;
@@ -220,7 +221,7 @@ export const ProblemCatalogModal: React.FC<ProblemCatalogModalProps> = ({
 
           <div style={{ width: '1px', height: '14px', backgroundColor: '#3a3a3a' }} />
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '12px', color: '#8a8a8a', marginRight: '2px' }}>Difficulty:</span>
             {DIFFICULTY_FILTERS.map((diff) => {
               const active = selectedDifficulty === diff;

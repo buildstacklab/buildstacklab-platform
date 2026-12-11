@@ -53,6 +53,18 @@ export interface TeachingVoiceAlignedDto {
     cached?: boolean;
     /**
      * 
+     * @type {string}
+     * @memberof TeachingVoiceAlignedDto
+     */
+    provider?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeachingVoiceAlignedDto
+     */
+    voiceId?: string;
+    /**
+     * 
      * @type {Array<VoiceWordTimingDto>}
      * @memberof TeachingVoiceAlignedDto
      */
@@ -80,6 +92,8 @@ export function TeachingVoiceAlignedDtoFromJSONTyped(json: any, ignoreDiscrimina
         'mimeType': json['mimeType'] == null ? undefined : json['mimeType'],
         'durationMs': json['durationMs'] == null ? undefined : json['durationMs'],
         'cached': json['cached'] == null ? undefined : json['cached'],
+        'provider': json['provider'] == null ? undefined : json['provider'],
+        'voiceId': json['voiceId'] == null ? undefined : json['voiceId'],
         'words': json['words'] == null ? undefined : ((json['words'] as Array<any>).map(VoiceWordTimingDtoFromJSON)),
     };
 }
@@ -99,6 +113,8 @@ export function TeachingVoiceAlignedDtoToJSONTyped(value?: TeachingVoiceAlignedD
         'mimeType': value['mimeType'],
         'durationMs': value['durationMs'],
         'cached': value['cached'],
+        'provider': value['provider'],
+        'voiceId': value['voiceId'],
         'words': value['words'] == null ? undefined : ((value['words'] as Array<any>).map(VoiceWordTimingDtoToJSON)),
     };
 }

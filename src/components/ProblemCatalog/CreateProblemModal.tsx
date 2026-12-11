@@ -155,6 +155,7 @@ export const CreateProblemModal: React.FC<CreateProblemModalProps> = ({
               <option value="EASY">Easy</option>
               <option value="MEDIUM">Medium</option>
               <option value="HARD">Hard</option>
+              <option value="SUPER_HARD">Super Hard</option>
             </select>
           </div>
 

@@ -18,6 +18,9 @@ public class GenerateMoreProblemsRequest {
     @Schema(description = "Number of additional HARD problems to generate", example = "0", minimum = "0", maximum = "5")
     private Integer hardCount;
 
+    @Schema(description = "Number of additional SUPER_HARD problems to generate", example = "0", minimum = "0", maximum = "5")
+    private Integer superHardCount;
+
     @Schema(description = "Optional topic or section focus hint to guide new problems", example = "Focus on B+ tree splits")
     private String focusHint;
 
@@ -25,10 +28,15 @@ public class GenerateMoreProblemsRequest {
     }
 
     public GenerateMoreProblemsRequest(String track, Integer easyCount, Integer mediumCount, Integer hardCount, String focusHint) {
+        this(track, easyCount, mediumCount, hardCount, 0, focusHint);
+    }
+
+    public GenerateMoreProblemsRequest(String track, Integer easyCount, Integer mediumCount, Integer hardCount, Integer superHardCount, String focusHint) {
         this.track = track;
         this.easyCount = easyCount;
         this.mediumCount = mediumCount;
         this.hardCount = hardCount;
+        this.superHardCount = superHardCount;
         this.focusHint = focusHint;
     }
 
@@ -62,6 +70,14 @@ public class GenerateMoreProblemsRequest {
 
     public void setHardCount(Integer hardCount) {
         this.hardCount = hardCount;
+    }
+
+    public Integer getSuperHardCount() {
+        return superHardCount;
+    }
+
+    public void setSuperHardCount(Integer superHardCount) {
+        this.superHardCount = superHardCount;
     }
 
     public String getFocusHint() {

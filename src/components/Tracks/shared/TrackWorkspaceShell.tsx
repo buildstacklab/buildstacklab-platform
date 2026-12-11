@@ -25,6 +25,8 @@ interface TrackDocsBinding {
   setMediumCount: (n: number) => void;
   hardCount: number;
   setHardCount: (n: number) => void;
+  superHardCount?: number;
+  setSuperHardCount?: (n: number) => void;
   isIngesting: boolean;
   ingestStatusText: string;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
@@ -221,6 +223,8 @@ export const TrackWorkspaceShell: React.FC<TrackWorkspaceShellProps> = ({
       setMediumCount={docsHook.setMediumCount}
       hardCount={docsHook.hardCount}
       setHardCount={docsHook.setHardCount}
+      superHardCount={docsHook.superHardCount}
+      setSuperHardCount={docsHook.setSuperHardCount}
       isIngesting={docsHook.isIngesting}
       ingestStatusText={docsHook.ingestStatusText}
       fileInputRef={docsHook.fileInputRef}

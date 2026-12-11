@@ -473,6 +473,10 @@ public class CourseService {
     }
 
     public CourseDocument uploadDocument(String courseId, MultipartFile file, String customTitle, String track, int easyCount, int mediumCount, int hardCount) throws IOException {
+        return uploadDocument(courseId, file, customTitle, track, easyCount, mediumCount, hardCount, 0);
+    }
+
+    public CourseDocument uploadDocument(String courseId, MultipartFile file, String customTitle, String track, int easyCount, int mediumCount, int hardCount, int superHardCount) throws IOException {
         Course course = getCourseById(courseId);
         accessPolicy.requireCanWriteCourse(course);
 
@@ -487,7 +491,7 @@ public class CourseService {
 
         return persistDocumentAndGenerateLabs(
                 course, title, filename, contentType, fileBytes, extractedText,
-                track, easyCount, mediumCount, hardCount, true);
+                track, easyCount, mediumCount, hardCount, superHardCount, true);
     }
 
     public CourseDocument generateAndUploadResearchPaper(
@@ -500,6 +504,20 @@ public class CourseService {
             int easyCount,
             int mediumCount,
             int hardCount) throws IOException {
+        return generateAndUploadResearchPaper(courseId, files, customTitle, author, track, notes, easyCount, mediumCount, hardCount, 0);
+    }
+
+    public CourseDocument generateAndUploadResearchPaper(
+            String courseId,
+            List<MultipartFile> files,
+            String customTitle,
+            String author,
+            String track,
+            String notes,
+            int easyCount,
+            int mediumCount,
+            int hardCount,
+            int superHardCount) throws IOException {
         if (researchPaperGeneratorService == null) {
             throw new IllegalStateException("ResearchPaperGeneratorService is not configured");
         }
@@ -513,7 +531,7 @@ public class CourseService {
         ResearchPaperGeneratorService.GeneratedPaperResult generated =
                 researchPaperGeneratorService.generatePaper(files, course.getTitle(), track, customTitle, author, notes);
 
-        boolean shouldGenerateLabs = Math.max(0, easyCount) + Math.max(0, mediumCount) + Math.max(0, hardCount) > 0;
+        boolean shouldGenerateLabs = Math.max(0, easyCount) + Math.max(0, mediumCount) + Math.max(0, hardCount) + Math.max(0, superHardCount) > 0;
         return persistDocumentAndGenerateLabs(
                 course,
                 generated.title(),
@@ -525,6 +543,7 @@ public class CourseService {
                 easyCount,
                 mediumCount,
                 hardCount,
+                superHardCount,
                 shouldGenerateLabs);
     }
 
@@ -539,6 +558,7 @@ public class CourseService {
             int easyCount,
             int mediumCount,
             int hardCount,
+            int superHardCount,
             boolean generateLabs) {
         String docId = "doc_" + System.currentTimeMillis() + "_" + (int) (Math.random() * 1000);
 
@@ -569,7 +589,10 @@ public class CourseService {
                     savedDoc.getTrack(),
                     easyCount,
                     mediumCount,
-                    hardCount
+                    hardCount,
+                    superHardCount,
+                    List.of(),
+                    null
             );
 
             List<String> problemIds = generatedProblems.stream().map(Problem::getId).collect(Collectors.toList());
@@ -593,7 +616,11 @@ public class CourseService {
     }
 
     public CourseDocument regenerateProblemsForDocument(String courseId, String docId, String track, int easyCount, int mediumCount, int hardCount) {
-        return synthesizeProblemsForDocument(courseId, docId, track, easyCount, mediumCount, hardCount, true, null);
+        return regenerateProblemsForDocument(courseId, docId, track, easyCount, mediumCount, hardCount, 0);
+    }
+
+    public CourseDocument regenerateProblemsForDocument(String courseId, String docId, String track, int easyCount, int mediumCount, int hardCount, int superHardCount) {
+        return synthesizeProblemsForDocument(courseId, docId, track, easyCount, mediumCount, hardCount, superHardCount, true, null);
     }
 
     public CourseDocument generateMoreProblemsForDocument(String courseId, String docId, GenerateMoreProblemsRequest request) {
@@ -601,6 +628,7 @@ public class CourseService {
         int easy = safeReq.getEasyCount() != null ? safeReq.getEasyCount() : 0;
         int medium = safeReq.getMediumCount() != null ? safeReq.getMediumCount() : 0;
         int hard = safeReq.getHardCount() != null ? safeReq.getHardCount() : 0;
+        int superHard = safeReq.getSuperHardCount() != null ? safeReq.getSuperHardCount() : 0;
         return synthesizeProblemsForDocument(
                 courseId,
                 docId,
@@ -608,6 +636,7 @@ public class CourseService {
                 easy,
                 medium,
                 hard,
+                superHard,
                 false,
                 safeReq.getFocusHint()
         );
@@ -615,7 +644,7 @@ public class CourseService {
 
     private CourseDocument synthesizeProblemsForDocument(String courseId, String docId, String track,
                                                          int easyCount, int mediumCount, int hardCount,
-                                                         boolean replaceExisting, String focusHint) {
+                                                         int superHardCount, boolean replaceExisting, String focusHint) {
         CourseDocument doc = getDocumentById(docId);
         if (courseId != null && !courseId.equals(doc.getCourseId())) {
             throw new NoSuchElementException("Document not found in course: " + courseId);
@@ -626,7 +655,8 @@ public class CourseService {
         int safeEasy = Math.max(0, easyCount);
         int safeMedium = Math.max(0, mediumCount);
         int safeHard = Math.max(0, hardCount);
-        int totalRequested = safeEasy + safeMedium + safeHard;
+        int safeSuperHard = Math.max(0, superHardCount);
+        int totalRequested = safeEasy + safeMedium + safeHard + safeSuperHard;
         if (!replaceExisting) {
             if (totalRequested <= 0) {
                 throw new IllegalArgumentException("Please select at least 1 problem to generate.");
@@ -663,6 +693,7 @@ public class CourseService {
                 safeEasy,
                 safeMedium,
                 safeHard,
+                safeSuperHard,
                 existing,
                 focusHint
         );

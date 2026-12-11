@@ -44,6 +44,12 @@ export interface GenerateMoreProblemsRequest {
      */
     hardCount?: number;
     /**
+     * Number of additional SUPER_HARD problems to generate
+     * @type {number}
+     * @memberof GenerateMoreProblemsRequest
+     */
+    superHardCount?: number;
+    /**
      * Optional topic or section focus hint to guide new problems
      * @type {string}
      * @memberof GenerateMoreProblemsRequest
@@ -72,6 +78,7 @@ export function GenerateMoreProblemsRequestFromJSONTyped(json: any, ignoreDiscri
         'easyCount': json['easyCount'] == null ? undefined : json['easyCount'],
         'mediumCount': json['mediumCount'] == null ? undefined : json['mediumCount'],
         'hardCount': json['hardCount'] == null ? undefined : json['hardCount'],
+        'superHardCount': json['superHardCount'] == null ? undefined : json['superHardCount'],
         'focusHint': json['focusHint'] == null ? undefined : json['focusHint'],
     };
 }
@@ -91,6 +98,7 @@ export function GenerateMoreProblemsRequestToJSONTyped(value?: GenerateMoreProbl
         'easyCount': value['easyCount'],
         'mediumCount': value['mediumCount'],
         'hardCount': value['hardCount'],
+        'superHardCount': value['superHardCount'],
         'focusHint': value['focusHint'],
     };
 }

@@ -13,8 +13,11 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  Video,
 } from 'lucide-react';
 import api, { CourseDto, CoursePageDto, UserStatsDto } from '../../services/api';
+import { useSavedWhiteboards } from '../../hooks/useSavedWhiteboards';
+import { SavedWhiteboardLibrary } from '../WhiteboardLibrary/SavedWhiteboardLibrary';
 import DeleteCourseModal from '../Modal/DeleteCourseModal';
 import CourseFormModal from '../Modal/CourseFormModal';
 import UserMenu from '../Common/UserMenu';
@@ -49,6 +52,8 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeQuery, setActiveQuery] = useState<string>('');
+  const [homeTab, setHomeTab] = useState<'courses' | 'whiteboards'>('courses');
+  const savedWhiteboards = useSavedWhiteboards();
   const latestRequestIdRef = useRef<number>(0);
   const searchTimerRef = useRef<number | null>(null);
   const activeQueryRef = useRef<string>('');
@@ -125,11 +130,14 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
     };
   }, [applyPageResult]);
 
-  const handleSearchChange = (nextValue: string) => {
+  const handleSearchChange = (nextValue: string, forceCourseSync = false) => {
     setSearchQuery(nextValue);
     if (searchTimerRef.current !== null) {
       window.clearTimeout(searchTimerRef.current);
       searchTimerRef.current = null;
+    }
+    if (homeTab === 'whiteboards' && !forceCourseSync) {
+      return;
     }
 
     const trimmed = nextValue.trim();
@@ -260,18 +268,56 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
           <nav style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               type="button"
+              onClick={() => {
+                setHomeTab('courses');
+                if (searchQuery.trim() !== activeQueryRef.current) {
+                  handleSearchChange(searchQuery, true);
+                }
+              }}
               style={{
                 background: 'none',
                 border: 'none',
-                borderBottom: '2px solid #000000',
-                color: '#000000',
+                borderBottom: homeTab === 'courses' ? '2px solid #000000' : '2px solid transparent',
+                color: homeTab === 'courses' ? '#000000' : '#6B6966',
                 padding: '18px 12px 16px',
                 fontSize: '13px',
-                fontWeight: 600,
+                fontWeight: homeTab === 'courses' ? 600 : 500,
                 cursor: 'pointer',
               }}
             >
               My Learning
+            </button>
+            <button
+              type="button"
+              onClick={() => setHomeTab('whiteboards')}
+              style={{
+                background: 'none',
+                border: 'none',
+                borderBottom: homeTab === 'whiteboards' ? '2px solid #000000' : '2px solid transparent',
+                color: homeTab === 'whiteboards' ? '#000000' : '#6B6966',
+                padding: '18px 12px 16px',
+                fontSize: '13px',
+                fontWeight: homeTab === 'whiteboards' ? 600 : 500,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <Video size={14} />
+              <span>Whiteboards</span>
+              {savedWhiteboards.items.length > 0 && (
+                <span style={{
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  backgroundColor: homeTab === 'whiteboards' ? '#000000' : '#F0EEEB',
+                  color: homeTab === 'whiteboards' ? '#FFFFFF' : '#191919',
+                  borderRadius: '99px',
+                  padding: '1px 6px',
+                }}>
+                  {savedWhiteboards.items.length}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -311,7 +357,7 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Search courses or topics..."
+              placeholder={homeTab === 'whiteboards' ? 'Search saved whiteboards...' : 'Search courses or topics...'}
               style={{
                 width: '100%',
                 backgroundColor: 'transparent',
@@ -339,6 +385,17 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
 
       {/* Main Home Container */}
       <main style={{ flex: '1 0 auto', padding: '24px 36px 28px', maxWidth: '1280px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
+        {homeTab === 'whiteboards' ? (
+          <SavedWhiteboardLibrary
+            externalSearch={searchQuery}
+            hideSearchBar
+            itemsOverride={savedWhiteboards.items}
+            isLoadingOverride={savedWhiteboards.isLoading}
+            onLoadDetailOverride={savedWhiteboards.loadDetail}
+            onRemoveOverride={savedWhiteboards.remove}
+          />
+        ) : (
+        <>
         {/* 2. Compact Learning Hub Progress Banner */}
         <section style={{
           backgroundColor: '#FFFFFF',
@@ -679,9 +736,11 @@ export const CourseraHomePage: React.FC<CourseraHomePageProps> = ({
             </div>
           )}
         </section>
+        </>
+        )}
       </main>
 
-      {(isLoading || totalItems > 0) && (() => {
+      {homeTab === 'courses' && (isLoading || totalItems > 0) && (() => {
         const safeTotalPages = Math.max(1, totalPages);
         const startItem = courses.length === 0 ? 0 : page * PAGE_SIZE + 1;
         const endItem = page * PAGE_SIZE + courses.length;

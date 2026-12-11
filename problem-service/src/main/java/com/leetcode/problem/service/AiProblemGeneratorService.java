@@ -32,6 +32,7 @@ public class AiProblemGeneratorService {
             String easyTierHint,
             String mediumTierHint,
             String hardTierHint,
+            String superHardTierHint,
             String titlePrefix,
             String category,
             List<String> invariants,
@@ -47,6 +48,7 @@ public class AiProblemGeneratorService {
                     "- Exactly %d EASY systems lab(s) (marked with \"difficulty\": \"EASY\") (e.g., thread-safe atomic counter, bounded barrier, single-lock token bucket rate limiter)\n",
                     "- Exactly %d MEDIUM systems lab(s) (marked with \"difficulty\": \"MEDIUM\") (e.g., bounded blocking queue with condition variables, fair read-write lock, virtual memory LRU page replacement cache)\n",
                     "- Exactly %d HARD systems lab(s) (marked with \"difficulty\": \"HARD\") (e.g., lock-free Treiber stack using CAS/atomic references, dining philosophers deadlock-free resource hierarchy, work-stealing deque)\n",
+                    "- Exactly %d SUPER_HARD systems lab(s) (marked with \"difficulty\": \"SUPER_HARD\") (e.g., wait-free MPMC Disruptor ring buffer, hazard-pointer reclamation, starvation-free priority RW scheduler under 32+ threads)\n",
                     "Systems Lab ", "Concurrency",
                     List.of("Capacity: 1 <= capacity <= 1000", "Thread safety: Up to 32 concurrent worker threads",
                             "Zero deadlock guarantee under high contention", "Strict race-condition free execution"),
@@ -65,6 +67,7 @@ public class AiProblemGeneratorService {
                     "- Exactly %d EASY database engine lab(s) (marked with \"difficulty\": \"EASY\") (e.g., in-memory page buffer pool with CLOCK eviction, row-to-columnar serialization, hash index scanner)\n",
                     "- Exactly %d MEDIUM database engine lab(s) (marked with \"difficulty\": \"MEDIUM\") (e.g., append-only Write-Ahead Logging (WAL) with ARIES crash recovery redo/undo, strict two-phase locking SS2PL concurrency manager, cost-based query access path optimizer)\n",
                     "- Exactly %d HARD database engine lab(s) (marked with \"difficulty\": \"HARD\") (e.g., B+ Tree page split & leaf range scan, LSM-tree MemTable to SSTable compaction with tombstones, MVCC snapshot isolation transaction engine)\n",
+                    "- Exactly %d SUPER_HARD database engine lab(s) (marked with \"difficulty\": \"SUPER_HARD\") (e.g., Serializable Snapshot Isolation anti-dependency cycle detector, ARIES CLR crash recovery with fuzzy checkpoints, latch-crabbing concurrent B+ Tree splits/merges)\n",
                     "Storage Engine Lab ", "Indexing & Storage",
                     List.of("Log Sequence Number (LSN) strictly monotonically increasing", "Storage efficiency: Optimal page/node utilization and layout",
                             "Zero dirty frames unwritten before commit", "Crash recovery guarantees zero corruption on replay"),
@@ -83,6 +86,7 @@ public class AiProblemGeneratorService {
                     "- Exactly %d EASY problem(s) on Low-Level Design (LLD) (marked with \"difficulty\": \"EASY\") (e.g., in-memory rate limiter, sliding window, LRU buffer, circuit breaker)\n",
                     "- Exactly %d MEDIUM problem(s) on High-Level Architecture (HLD) & Distributed Coordination (marked with \"difficulty\": \"MEDIUM\") (e.g., distributed ID generator, pub/sub dispatcher, sharded counter, idempotency gateway)\n",
                     "- Exactly %d HARD problem(s) on Global Scale Architecture (marked with \"difficulty\": \"HARD\") (e.g., global multi-region CDN, event-driven ledger, real-time telemetry streaming)\n",
+                    "- Exactly %d SUPER_HARD problem(s) on Principal Distributed Architecture (marked with \"difficulty\": \"SUPER_HARD\") (e.g., Multi-Raft linearizable sharded KV store, geo-distributed serializable SQL transaction coordinator, active-active financial settlement engine)\n",
                     "System Design Lab ", "Distributed Systems",
                     List.of("Clarify functional & non-functional requirements (SLAs, throughput, latency)",
                             "Estimate capacity: QPS, storage growth, ingress/egress bandwidth",
@@ -105,6 +109,7 @@ public class AiProblemGeneratorService {
                     "- Exactly %d EASY TypeScript SDK challenge(s) (\"difficulty\": \"EASY\") (e.g., URL/query builder, transport fetch wrapper, Bearer auth header injection, endpoint resource method)\n",
                     "- Exactly %d MEDIUM TypeScript SDK challenge(s) (\"difficulty\": \"MEDIUM\") (e.g., structured ApiError class, retry/backoff for 429/5xx with Idempotency-Key, multipart FormData upload wrapper)\n",
                     "- Exactly %d HARD TypeScript SDK challenge(s) (\"difficulty\": \"HARD\") (e.g., typed multi-resource SDK client facade, cursor pagination stream, in-flight GET deduplication, webhook signature verification)\n",
+                    "- Exactly %d SUPER_HARD TypeScript SDK challenge(s) (\"difficulty\": \"SUPER_HARD\") (e.g., adaptive token-bucket + circuit-breaker transport with jittered retries, abortable async pagination + offline conflict sync queue)\n",
                     "AI Problem ", null,
                     List.of("Single shared transport core with strict baseUrl and URL encoding",
                             "Propagate Bearer/API-key authorization cleanly without leaking on public routes",
@@ -123,6 +128,7 @@ public class AiProblemGeneratorService {
                     "- Exactly %d EASY problem(s) (marked with \"difficulty\": \"EASY\") (e.g., entity lookup, validation, neighbor counting, score calculation)\n",
                     "- Exactly %d MEDIUM problem(s) (marked with \"difficulty\": \"MEDIUM\") (e.g., multi-hop path traversal, pattern matching, cycle detection, optimization)\n",
                     "- Exactly %d HARD problem(s) (marked with \"difficulty\": \"HARD\") (e.g., dynamic programming, advanced graph algorithms, complex constraint optimization)\n",
+                    "- Exactly %d SUPER_HARD problem(s) (marked with \"difficulty\": \"SUPER_HARD\") (ICPC/Div1-level synthesis: e.g., DP + Segment Tree / Lazy Propagation, Convex Hull Trick, Binary Lifting + Tree Rerooting, Bitmask/SOS DP, Divide-and-Conquer on prefix sums, or Min-Cost Max-Flow with strict O(n log n) constraints)\n",
                     "AI Problem ", null,
                     List.of(),
                     List.of("1 <= input length <= 10^4"),
@@ -196,29 +202,37 @@ public class AiProblemGeneratorService {
     public List<Problem> generateProblemsForDocument(String courseId, String documentId, String documentTitle, String content,
                                                      String track, int easyCount, int mediumCount, int hardCount) {
         return generateProblemsForDocument(courseId, documentId, documentTitle, content,
-                track, easyCount, mediumCount, hardCount, List.of(), null);
+                track, easyCount, mediumCount, hardCount, 0, List.of(), null);
     }
 
     public List<Problem> generateProblemsForDocument(String courseId, String documentId, String documentTitle, String content,
                                                      String track, int easyCount, int mediumCount, int hardCount,
                                                      List<Problem> existingProblems, String focusHint) {
+        return generateProblemsForDocument(courseId, documentId, documentTitle, content,
+                track, easyCount, mediumCount, hardCount, 0, existingProblems, focusHint);
+    }
+
+    public List<Problem> generateProblemsForDocument(String courseId, String documentId, String documentTitle, String content,
+                                                     String track, int easyCount, int mediumCount, int hardCount, int superHardCount,
+                                                     List<Problem> existingProblems, String focusHint) {
         int safeEasy = Math.max(0, easyCount);
         int safeMedium = Math.max(0, mediumCount);
         int safeHard = Math.max(0, hardCount);
-        if (safeEasy + safeMedium + safeHard == 0) {
+        int safeSuperHard = Math.max(0, superHardCount);
+        if (safeEasy + safeMedium + safeHard + safeSuperHard == 0) {
             safeEasy = 1;
             safeMedium = 1;
         }
         List<Problem> safeExisting = existingProblems != null ? existingProblems : List.of();
 
         TrackType trackType = TrackType.fromString(track);
-        log.info("AI Problem Generator triggered for document: '{}' (courseId: {}, track: {}, existing: {}) with config: {} Easy, {} Medium, {} Hard",
-                documentTitle, courseId, trackType, safeExisting.size(), safeEasy, safeMedium, safeHard);
+        log.info("AI Problem Generator triggered for document: '{}' (courseId: {}, track: {}, existing: {}) with config: {} Easy, {} Medium, {} Hard, {} SuperHard",
+                documentTitle, courseId, trackType, safeExisting.size(), safeEasy, safeMedium, safeHard, safeSuperHard);
 
         if (groqChatClient.isConfigured()) {
             try {
                 List<Problem> groqProblems = invokeGroqLlm(courseId, documentId, documentTitle, content,
-                        trackType, safeEasy, safeMedium, safeHard, safeExisting, focusHint);
+                        trackType, safeEasy, safeMedium, safeHard, safeSuperHard, safeExisting, focusHint);
                 if (groqProblems != null && !groqProblems.isEmpty()) {
                     log.info("Generated {} AI problems via Groq ({}) for '{}' on track {}", groqProblems.size(), groqChatClient.primaryModel(), documentTitle, trackType);
                     return groqProblems;
@@ -232,7 +246,7 @@ public class AiProblemGeneratorService {
         if (agyCliEnabled && agyBin.exists() && agyBin.canExecute()) {
             try {
                 List<Problem> realAiProblems = invokeAgyLlm(courseId, documentId, documentTitle, content,
-                        trackType, safeEasy, safeMedium, safeHard, safeExisting, focusHint);
+                        trackType, safeEasy, safeMedium, safeHard, safeSuperHard, safeExisting, focusHint);
                 if (realAiProblems != null && !realAiProblems.isEmpty()) {
                     log.info("Generated {} AI problems via agy CLI for '{}' on track {}", realAiProblems.size(), documentTitle, trackType);
                     return realAiProblems;
@@ -245,40 +259,48 @@ public class AiProblemGeneratorService {
         }
 
         return generateFallbackForTrack(trackType, courseId, documentId, documentTitle, content,
-                safeEasy, safeMedium, safeHard, safeExisting);
+                safeEasy, safeMedium, safeHard, safeSuperHard, safeExisting);
     }
 
     private List<Problem> generateFallbackForTrack(TrackType trackType, String courseId, String documentId,
                                                    String documentTitle, String content,
-                                                   int easyCount, int mediumCount, int hardCount,
+                                                   int easyCount, int mediumCount, int hardCount, int superHardCount,
                                                    List<Problem> existingProblems) {
         LabTrackPlugin plugin = trackPlugins.get(trackType);
         if (plugin != null) {
-            return plugin.generateFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+            return plugin.generateFallbackProblems(courseId, documentId, documentTitle, content,
+                    easyCount, mediumCount, hardCount, superHardCount);
         }
         return fallbackCatalog.generateProblems(trackType, courseId, documentId, documentTitle, content,
-                easyCount, mediumCount, hardCount, buildTitleKeySet(existingProblems));
+                easyCount, mediumCount, hardCount, superHardCount, buildTitleKeySet(existingProblems));
     }
 
     List<Problem> generateSdkFallbackProblems(String courseId, String documentId, String documentTitle, String content,
                                               int easyCount, int mediumCount, int hardCount) {
-        return fallbackCatalog.generateSdkProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount);
+        return generateSdkFallbackProblems(courseId, documentId, documentTitle, content, easyCount, mediumCount, hardCount, 0);
+    }
+
+    List<Problem> generateSdkFallbackProblems(String courseId, String documentId, String documentTitle, String content,
+                                              int easyCount, int mediumCount, int hardCount, int superHardCount) {
+        return fallbackCatalog.generateSdkProblems(courseId, documentId, documentTitle, content,
+                easyCount, mediumCount, hardCount, superHardCount, new HashSet<>());
     }
 
     private List<Problem> invokeGroqLlm(String courseId, String documentId, String documentTitle, String content,
-                                         TrackType trackType, int easyCount, int mediumCount, int hardCount,
+                                         TrackType trackType, int easyCount, int mediumCount, int hardCount, int superHardCount,
                                          List<Problem> existingProblems, String focusHint) throws Exception {
         String prompt = buildPromptForTrack(trackType, documentTitle, content, 8000,
-                easyCount, mediumCount, hardCount, existingProblems, focusHint);
+                easyCount, mediumCount, hardCount, superHardCount, existingProblems, focusHint);
         double temperature = existingProblems.isEmpty() ? 0.2 : 0.45;
         Exception lastErr = null;
         for (String model : groqChatClient.modelChain()) {
             try {
-                log.info("Sending prompt to Groq API (model: {}) for '{}' (Track: {}, {} Easy, {} Med, {} Hard)...",
-                        model, documentTitle, trackType, easyCount, mediumCount, hardCount);
+                log.info("Sending prompt to Groq API (model: {}) for '{}' (Track: {}, {} Easy, {} Med, {} Hard, {} SuperHard)...",
+                        model, documentTitle, trackType, easyCount, mediumCount, hardCount, superHardCount);
                 String contentText = callGroqChatJson(model, prompt, temperature, 8192, 75);
                 return parseAndPersistGeneratedProblems(GroqChatClient.extractJsonObject(contentText),
-                        courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount, existingProblems);
+                        courseId, documentId, documentTitle, content, trackType,
+                        easyCount, mediumCount, hardCount, superHardCount, existingProblems);
             } catch (Exception e) {
                 lastErr = e;
                 log.warn("Groq model {} failed ({})", model, e.getMessage());
@@ -297,25 +319,34 @@ public class AiProblemGeneratorService {
 
     String buildPromptForTrack(TrackType trackType, String documentTitle, String content,
                                int maxChars, int easyCount, int mediumCount, int hardCount) {
-        return buildPromptForTrack(trackType, documentTitle, content, maxChars, easyCount, mediumCount, hardCount, List.of(), null);
+        return buildPromptForTrack(trackType, documentTitle, content, maxChars,
+                easyCount, mediumCount, hardCount, 0, List.of(), null);
     }
 
     String buildPromptForTrack(TrackType trackType, String documentTitle, String content,
                                int maxChars, int easyCount, int mediumCount, int hardCount,
+                               List<Problem> existingProblems, String focusHint) {
+        return buildPromptForTrack(trackType, documentTitle, content, maxChars,
+                easyCount, mediumCount, hardCount, 0, existingProblems, focusHint);
+    }
+
+    String buildPromptForTrack(TrackType trackType, String documentTitle, String content,
+                               int maxChars, int easyCount, int mediumCount, int hardCount, int superHardCount,
                                List<Problem> existingProblems, String focusHint) {
         int existingCount = existingProblems != null ? existingProblems.size() : 0;
         String excerpt = extractPromptExcerpt(content, trackType, maxChars, existingCount);
         LabTrackPlugin plugin = trackPlugins.get(trackType);
         String basePrompt;
         if (plugin != null) {
-            basePrompt = plugin.buildGenerationPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount);
+            basePrompt = plugin.buildGenerationPrompt(documentTitle, excerpt, easyCount, mediumCount, hardCount, superHardCount);
         } else {
             TrackDefaults spec = TRACK_DEFAULTS.getOrDefault(trackType, TRACK_DEFAULTS.get(TrackType.ALGORITHMS));
-            int total = easyCount + mediumCount + hardCount;
+            int total = easyCount + mediumCount + hardCount + superHardCount;
             StringBuilder diffReqs = new StringBuilder();
             if (easyCount > 0) diffReqs.append(String.format(spec.easyTierHint(), easyCount));
             if (mediumCount > 0) diffReqs.append(String.format(spec.mediumTierHint(), mediumCount));
             if (hardCount > 0) diffReqs.append(String.format(spec.hardTierHint(), hardCount));
+            if (superHardCount > 0) diffReqs.append(String.format(spec.superHardTierHint(), superHardCount));
 
             basePrompt = loadPromptResource(spec.promptResource())
                     .replace("{{DOCUMENT_TITLE}}", documentTitle != null ? documentTitle : "")
@@ -478,12 +509,12 @@ public class AiProblemGeneratorService {
     }
 
     private List<Problem> invokeAgyLlm(String courseId, String documentId, String documentTitle, String content,
-                                        TrackType trackType, int easyCount, int mediumCount, int hardCount,
+                                        TrackType trackType, int easyCount, int mediumCount, int hardCount, int superHardCount,
                                         List<Problem> existingProblems, String focusHint) throws Exception {
         String prompt = buildPromptForTrack(trackType, documentTitle, content, 4000,
-                easyCount, mediumCount, hardCount, existingProblems, focusHint);
-        log.info("Sending prompt to agy LLM agent for '{}' (Track: {}, {} Easy, {} Med, {} Hard)...",
-                documentTitle, trackType, easyCount, mediumCount, hardCount);
+                easyCount, mediumCount, hardCount, superHardCount, existingProblems, focusHint);
+        log.info("Sending prompt to agy LLM agent for '{}' (Track: {}, {} Easy, {} Med, {} Hard, {} SuperHard)...",
+                documentTitle, trackType, easyCount, mediumCount, hardCount, superHardCount);
         Process proc = new ProcessBuilder("/home/pavan/.local/bin/agy", "--effort", "low", "-p", prompt).start();
 
         ByteArrayOutputStream stdoutBaos = new ByteArrayOutputStream();
@@ -507,25 +538,33 @@ public class AiProblemGeneratorService {
             throw new RuntimeException("agy returned empty stdout. stderr: " + stderrBaos.toString(StandardCharsets.UTF_8).trim());
         }
         return parseAndPersistGeneratedProblems(GroqChatClient.extractJsonObject(stdout),
-                courseId, documentId, documentTitle, content, trackType, easyCount, mediumCount, hardCount, existingProblems);
+                courseId, documentId, documentTitle, content, trackType,
+                easyCount, mediumCount, hardCount, superHardCount, existingProblems);
     }
 
     List<Problem> parseAndPersistGeneratedProblems(String jsonStr, String courseId, String documentId, String documentTitle,
                                                    String content, TrackType trackType, int easyCount, int mediumCount, int hardCount) throws Exception {
         return parseAndPersistGeneratedProblems(jsonStr, courseId, documentId, documentTitle, content,
-                trackType, easyCount, mediumCount, hardCount, List.of());
+                trackType, easyCount, mediumCount, hardCount, 0, List.of());
     }
 
     List<Problem> parseAndPersistGeneratedProblems(String jsonStr, String courseId, String documentId, String documentTitle,
                                                    String content, TrackType trackType, int easyCount, int mediumCount, int hardCount,
                                                    List<Problem> existingProblems) throws Exception {
+        return parseAndPersistGeneratedProblems(jsonStr, courseId, documentId, documentTitle, content,
+                trackType, easyCount, mediumCount, hardCount, 0, existingProblems);
+    }
+
+    List<Problem> parseAndPersistGeneratedProblems(String jsonStr, String courseId, String documentId, String documentTitle,
+                                                   String content, TrackType trackType, int easyCount, int mediumCount, int hardCount,
+                                                   int superHardCount, List<Problem> existingProblems) throws Exception {
         JsonNode problemsNode = objectMapper.readTree(jsonStr).get("problems");
         if (problemsNode == null || !problemsNode.isArray() || problemsNode.isEmpty()) {
             throw new RuntimeException("Missing 'problems' array in JSON response");
         }
 
-        int totalExpected = easyCount + mediumCount + hardCount;
-        int[] remaining = {easyCount, mediumCount, hardCount};
+        int totalExpected = easyCount + mediumCount + hardCount + superHardCount;
+        int[] remaining = {easyCount, mediumCount, hardCount, superHardCount};
         LabTrackPlugin activePlugin = trackPlugins.get(trackType);
         TrackDefaults spec = TRACK_DEFAULTS.getOrDefault(trackType, TRACK_DEFAULTS.get(TrackType.ALGORITHMS));
 
@@ -594,14 +633,15 @@ public class AiProblemGeneratorService {
             result.add(saved);
         }
 
-        if (result.size() < totalExpected && (remaining[0] > 0 || remaining[1] > 0 || remaining[2] > 0)) {
-            log.warn("LLM yielded {} unique problems, expected {} (remaining E={}, M={}, H={}). Backfilling...",
-                    result.size(), totalExpected, remaining[0], remaining[1], remaining[2]);
+        if (result.size() < totalExpected && (remaining[0] > 0 || remaining[1] > 0 || remaining[2] > 0 || remaining[3] > 0)) {
+            log.warn("LLM yielded {} unique problems, expected {} (remaining E={}, M={}, H={}, SH={}). Backfilling...",
+                    result.size(), totalExpected, remaining[0], remaining[1], remaining[2], remaining[3]);
             List<Problem> combinedExisting = new ArrayList<>((existingProblems != null ? existingProblems.size() : 0) + result.size());
             if (existingProblems != null) combinedExisting.addAll(existingProblems);
             combinedExisting.addAll(result);
             List<Problem> backfilled = generateFallbackForTrack(
-                    trackType, courseId, documentId, documentTitle, content, remaining[0], remaining[1], remaining[2], combinedExisting);
+                    trackType, courseId, documentId, documentTitle, content,
+                    remaining[0], remaining[1], remaining[2], remaining[3], combinedExisting);
             if (backfilled != null) result.addAll(backfilled);
         }
         return result;
@@ -645,13 +685,16 @@ public class AiProblemGeneratorService {
     }
 
     private Difficulty allocateDifficulty(String diffStr, int[] remaining) {
-        if ("EASY".equals(diffStr) && remaining[0] > 0) { remaining[0]--; return Difficulty.EASY; }
-        if ("HARD".equals(diffStr) && remaining[2] > 0) { remaining[2]--; return Difficulty.HARD; }
-        if ("MEDIUM".equals(diffStr) && remaining[1] > 0) { remaining[1]--; return Difficulty.MEDIUM; }
+        Difficulty parsed = Difficulty.fromString(diffStr);
+        if (parsed == Difficulty.EASY && remaining[0] > 0) { remaining[0]--; return Difficulty.EASY; }
+        if (parsed == Difficulty.MEDIUM && remaining[1] > 0) { remaining[1]--; return Difficulty.MEDIUM; }
+        if (parsed == Difficulty.HARD && remaining[2] > 0) { remaining[2]--; return Difficulty.HARD; }
+        if (parsed == Difficulty.SUPER_HARD && remaining[3] > 0) { remaining[3]--; return Difficulty.SUPER_HARD; }
         if (remaining[1] > 0) { remaining[1]--; return Difficulty.MEDIUM; }
         if (remaining[0] > 0) { remaining[0]--; return Difficulty.EASY; }
         if (remaining[2] > 0) { remaining[2]--; return Difficulty.HARD; }
-        return "EASY".equals(diffStr) ? Difficulty.EASY : "HARD".equals(diffStr) ? Difficulty.HARD : Difficulty.MEDIUM;
+        if (remaining[3] > 0) { remaining[3]--; return Difficulty.SUPER_HARD; }
+        return parsed != null ? parsed : Difficulty.MEDIUM;
     }
 
     private Map<String, String> extractStarterTemplates(JsonNode pNode, TrackType trackType,

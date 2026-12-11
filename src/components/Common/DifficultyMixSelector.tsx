@@ -8,6 +8,8 @@ interface DifficultyMixSelectorProps {
   setMediumCount: (val: number | ((prev: number) => number)) => void;
   hardCount: number;
   setHardCount: (val: number | ((prev: number) => number)) => void;
+  superHardCount?: number;
+  setSuperHardCount?: (val: number | ((prev: number) => number)) => void;
   compact?: boolean;
   maxPerDifficulty?: number;
   minTotal?: number;
@@ -29,6 +31,11 @@ const TIER_CONFIGS = [
     pillBg: '#FEF2F2', pillBorder: '#FECACA', pillText: '#DC2626', pillCount: '#991B1B',
     cardBg: '#FEF2F2', cardBorder: '#FECACA', cardText: '#991B1B', cardBtnBorder: '#FCA5A5',
   },
+  {
+    key: 'superHard', label: 'Super Hard', short: 'S.Hard', title: 'Super Hard Problems (Div1 / Principal)',
+    pillBg: '#F5F3FF', pillBorder: '#DDD6FE', pillText: '#7C3AED', pillCount: '#5B21B6',
+    cardBg: '#F5F3FF', cardBorder: '#DDD6FE', cardText: '#6D28D9', cardBtnBorder: '#C4B5FD',
+  },
 ] as const;
 
 export const DifficultyMixSelector: React.FC<DifficultyMixSelectorProps> = ({
@@ -38,15 +45,19 @@ export const DifficultyMixSelector: React.FC<DifficultyMixSelectorProps> = ({
   setMediumCount,
   hardCount,
   setHardCount,
+  superHardCount = 0,
+  setSuperHardCount,
   compact = false,
   maxPerDifficulty = 5,
   minTotal = 1,
 }) => {
-  const total = easyCount + mediumCount + hardCount;
+  const effectiveSuperHard = setSuperHardCount ? superHardCount : 0;
+  const total = easyCount + mediumCount + hardCount + effectiveSuperHard;
   const tiers = [
     { ...TIER_CONFIGS[0], count: easyCount, setter: setEasyCount },
     { ...TIER_CONFIGS[1], count: mediumCount, setter: setMediumCount },
     { ...TIER_CONFIGS[2], count: hardCount, setter: setHardCount },
+    ...(setSuperHardCount ? [{ ...TIER_CONFIGS[3], count: superHardCount, setter: setSuperHardCount }] : []),
   ];
 
   const dec = (count: number, setter: DifficultyMixSelectorProps['setEasyCount']) => {
@@ -95,7 +106,7 @@ export const DifficultyMixSelector: React.FC<DifficultyMixSelectorProps> = ({
         </span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: tiers.length > 3 ? 'repeat(2, minmax(0, 1fr))' : 'repeat(3, 1fr)', gap: 8 }}>
         {tiers.map((t) => (
           <div key={t.key} className="bsl-mix-card" style={{ background: t.cardBg, border: `1px solid ${t.cardBorder}` }}>
             <span style={{ fontSize: 12, fontWeight: 800, color: t.cardText }}>{t.label}</span>

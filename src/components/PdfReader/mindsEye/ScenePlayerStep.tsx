@@ -1,6 +1,9 @@
-import React from 'react';
-import { Sparkles, Layers, Check, Copy, Play, Pause, ChevronLeft, ChevronRight, ShieldCheck, ArrowRight } from 'lucide-react';
-import type { SpatialMentalModelDto, SpatialStageDto } from '../../../services/api';
+import React, { useMemo, useState } from 'react';
+import { Sparkles, Layers, Check, Copy, Play, Pause, ChevronLeft, ChevronRight, ShieldCheck, ArrowRight, Video, Loader2, BookmarkCheck } from 'lucide-react';
+import api, { type SpatialMentalModelDto, type SpatialStageDto, type TeachingBoardLessonDto } from '../../../services/api';
+import { useSavedWhiteboards } from '../../../hooks/useSavedWhiteboards';
+import { buildMindsEyeDeepClassContext, spatialModelToTeachingLesson } from '../../../utils/spatialToWhiteboard';
+import { WhiteboardVideoPlayer } from '../../Common/WhiteboardVideoPlayer';
 import { SpatialDiagramRenderer } from '../SpatialDiagramRenderer';
 import { getStageMeta } from './mindsEyeTopics';
 import { SceneCard } from './SceneCard';
@@ -8,6 +11,9 @@ import { SceneCard } from './SceneCard';
 interface ScenePlayerStepProps {
   model: SpatialMentalModelDto;
   stages: SpatialStageDto[];
+  courseId?: string;
+  documentId?: string;
+  problemId?: string;
   activeStageIdx: number;
   showAllScenes: boolean;
   isAutoPlaying: boolean;
@@ -24,6 +30,9 @@ interface ScenePlayerStepProps {
 export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
   model,
   stages,
+  courseId,
+  documentId,
+  problemId,
   activeStageIdx,
   showAllScenes,
   isAutoPlaying,
@@ -36,13 +45,62 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
   onCopyAct,
   onGoToProbe,
 }) => {
+  const [whiteboardMovieMode, setWhiteboardMovieMode] = useState(false);
+  const [deepLessonOverride, setDeepLessonOverride] = useState<{ topicKey: string; lesson: TeachingBoardLessonDto; savedId?: string } | null>(null);
+  const [isGeneratingDeepClass, setIsGeneratingDeepClass] = useState(false);
+  const [isLoadingSaved, setIsLoadingSaved] = useState(false);
   const hasStages = stages.length > 0;
   const clampedStageIdx = hasStages ? Math.min(activeStageIdx, stages.length - 1) : 0;
   const activeStage = hasStages ? stages[clampedStageIdx] : null;
   const components = model.spatialPrime?.components || [];
+  const topicKey = `${model.topic || ''}::${stages.length}`;
+
+  const { items: savedMindsEyeBoards, loadDetail } = useSavedWhiteboards({
+    problemId,
+    documentId: problemId ? undefined : documentId,
+    sourceType: 'MINDS_EYE',
+    enabled: Boolean(problemId || documentId),
+  });
+
+  const baseWhiteboardLesson = useMemo(
+    () => (whiteboardMovieMode ? spatialModelToTeachingLesson(model) : null),
+    [whiteboardMovieMode, model]
+  );
+  const activeOverride =
+    deepLessonOverride && deepLessonOverride.topicKey === topicKey ? deepLessonOverride : null;
+  const whiteboardLesson = activeOverride ? activeOverride.lesson : baseWhiteboardLesson;
+
+  const handleOpenSavedBoard = async (savedId: string) => {
+    if (!savedId || isLoadingSaved) return;
+    setIsLoadingSaved(true);
+    try {
+      const detail = await loadDetail(savedId);
+      if (detail?.lesson?.steps?.length) {
+        if (isAutoPlaying) onToggleAutoPlay();
+        setWhiteboardMovieMode(true);
+        setDeepLessonOverride({ topicKey, lesson: detail.lesson, savedId: detail.id });
+      }
+    } finally {
+      setIsLoadingSaved(false);
+    }
+  };
+
+  const handleGenerateDeepClass = async () => {
+    setIsGeneratingDeepClass(true);
+    const res = await api.generateTeachingBoardLesson({
+      title: model.topic || 'Deep Concept Walkthrough',
+      topic: model.archetype ? model.archetype.replace(/_/g, ' ') : model.topic,
+      content: buildMindsEyeDeepClassContext(model),
+      targetMinutes: 6,
+    });
+    setIsGeneratingDeepClass(false);
+    if (res && res.steps && res.steps.length > 0) {
+      setDeepLessonOverride({ topicKey, lesson: res });
+    }
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', padding: '6px 0 24px 0', width: '100%', maxWidth: '820px', margin: '0 auto', gap: '14px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', padding: '6px 0 24px 0', width: '100%', maxWidth: whiteboardMovieMode ? '100%' : '820px', margin: '0 auto', gap: '14px' }}>
       <div style={{ width: '100%', backgroundColor: '#F7F6F5', border: '1px solid #E3E1DE', borderRadius: '10px', padding: '15px 18px', boxShadow: '0 1px 2px rgba(0,0,0,0.03)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -54,12 +112,60 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            {savedMindsEyeBoards.length > 0 && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: '#FFFFFF', border: '1px solid #E3E1DE', borderRadius: '6px', padding: '2px 6px' }}>
+                <BookmarkCheck size={12} color="#059669" />
+                <select
+                  value={activeOverride?.savedId || ''}
+                  disabled={isLoadingSaved}
+                  onChange={(e) => {
+                    if (e.target.value) void handleOpenSavedBoard(e.target.value);
+                  }}
+                  aria-label="Open saved Mind's Eye whiteboard"
+                  title="Open a saved whiteboard without regenerating"
+                  style={{ background: 'transparent', border: 'none', fontSize: '11.5px', fontWeight: 600, color: '#191919', cursor: 'pointer', outline: 'none', maxWidth: '170px' }}
+                >
+                  <option value="">Saved ({savedMindsEyeBoards.length})...</option>
+                  {savedMindsEyeBoards.map((sb) => (
+                    <option key={sb.id} value={sb.id}>
+                      {sb.title} ({sb.stepCount} scenes)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {hasStages && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!whiteboardMovieMode && isAutoPlaying) onToggleAutoPlay();
+                  setWhiteboardMovieMode((v) => !v);
+                }}
+                className="me-hdr-pill"
+                style={{
+                  padding: '5px 10px',
+                  fontSize: '11.5px',
+                  borderRadius: '6px',
+                  backgroundColor: whiteboardMovieMode ? '#000000' : '#FFFFFF',
+                  color: whiteboardMovieMode ? '#FFFFFF' : '#191919',
+                  borderColor: whiteboardMovieMode ? '#000000' : '#E3E1DE',
+                }}
+                title="Watch this mental model as an animated whiteboard video with voice"
+              >
+                <Video size={12} />
+                <span>{whiteboardMovieMode ? 'Diagram Cards' : 'Whiteboard Video'}</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onToggleAllScenes}
+              onClick={() => {
+                setWhiteboardMovieMode(false);
+                onToggleAllScenes();
+              }}
               className="me-hdr-pill"
-              style={{ padding: '5px 10px', fontSize: '11.5px', borderRadius: '6px', backgroundColor: showAllScenes ? '#EAE8E5' : '#FFFFFF', borderColor: '#D1CFCA' }}
+              style={{ padding: '5px 10px', fontSize: '11.5px', borderRadius: '6px', backgroundColor: !whiteboardMovieMode && showAllScenes ? '#EAE8E5' : '#FFFFFF', borderColor: '#D1CFCA' }}
               title="Switch between Scene Player and All Scenes view"
             >
               <Layers size={12} />
@@ -106,7 +212,44 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
         )}
       </div>
 
-      {hasStages ? (
+      {whiteboardMovieMode && whiteboardLesson ? (
+        <div style={{ width: '100%', height: 'clamp(440px, 66vh, 720px)', borderRadius: '10px', overflow: 'hidden', border: '1px solid #27272A', boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)' }}>
+          <WhiteboardVideoPlayer
+            lesson={whiteboardLesson}
+            title={model.topic || 'Minds Eye'}
+            headerLeft={(
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#F4F4F5', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>
+                  {whiteboardLesson.title || model.topic}
+                </span>
+                <button
+                  type="button"
+                  disabled={isGeneratingDeepClass}
+                  onClick={() => void handleGenerateDeepClass()}
+                  title="Generate a full 6-minute multi-step AI classroom lecture on this topic"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', backgroundColor: '#FFFFFF', color: '#000000', border: '1px solid #FFFFFF', borderRadius: '6px', padding: '4px 9px', fontSize: '11px', fontWeight: 600, cursor: isGeneratingDeepClass ? 'wait' : 'pointer', opacity: isGeneratingDeepClass ? 0.75 : 1 }}
+                >
+                  {isGeneratingDeepClass ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                  <span>{isGeneratingDeepClass ? 'Building Deep Class...' : 'Deep AI Class (6m)'}</span>
+                </button>
+              </div>
+            )}
+            defaultOutlineOpen={false}
+            saveContext={{
+              id: activeOverride?.savedId,
+              courseId,
+              documentId,
+              problemId,
+              sourceType: 'MINDS_EYE',
+              topic: model.topic || whiteboardLesson.topic,
+            }}
+            onSaved={(summary) => {
+              setDeepLessonOverride({ topicKey, lesson: whiteboardLesson, savedId: summary.id });
+            }}
+            autoPlayOnLessonChange
+          />
+        </div>
+      ) : hasStages ? (
         showAllScenes ? (
           <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '6px' }}>
             {stages.map((stage, sIdx) => (
