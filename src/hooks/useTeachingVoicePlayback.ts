@@ -60,6 +60,10 @@ export function useTeachingVoicePlayback({
     words: VoiceWordTimingDto[];
     cached: boolean;
   }>({ lessonKey: null, stepIdx: -1, words: [], cached: false });
+  const [stepTimingsState, setStepTimingsState] = useState<{
+    lessonKey: unknown;
+    byStep: Map<number, VoiceWordTimingDto[]>;
+  }>({ lessonKey: null, byStep: new Map() });
   const [synthesizingKey, setSynthesizingKey] = useState<string | null>(null);
 
   const userToggledStudioRef = useRef(false);
@@ -279,6 +283,15 @@ export function useTeachingVoicePlayback({
             words: clip.words,
             cached: clip.cached,
           });
+          if (clip.words.length > 0) {
+            setStepTimingsState((prev) => {
+              const base = prev.lessonKey === lessonKey ? prev.byStep : new Map<number, VoiceWordTimingDto[]>();
+              if (base.get(activeStepIdx) === clip.words) return prev;
+              const next = new Map(base);
+              next.set(activeStepIdx, clip.words);
+              return { lessonKey, byStep: next };
+            });
+          }
 
           const audio = new Audio(clip.url);
           audio.playbackRate = speed;
@@ -292,7 +305,7 @@ export function useTeachingVoicePlayback({
             const ms = audio.currentTime * 1000;
             const totalMs =
               Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration * 1000 : clip.durationMs;
-            onAudioTickRef.current(ms, Math.max(0.02, Math.min(1, ms / Math.max(1000, totalMs * 0.94))));
+            onAudioTickRef.current(ms, Math.max(0.02, Math.min(1, ms / Math.max(1000, totalMs))));
             if (!audio.paused && !audio.ended) {
               rafRef.current = requestAnimationFrame(tickAudio);
             }
@@ -366,6 +379,7 @@ export function useTeachingVoicePlayback({
     } catch {}
   }, []);
 
+  const stepWordTimingsMap = stepTimingsState.lessonKey === lessonKey ? stepTimingsState.byStep : undefined;
   const activeWordTimings =
     clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx ? clipMeta.words : [];
   const clipCached =
@@ -384,6 +398,7 @@ export function useTeachingVoicePlayback({
     selectVoicePreset,
     voiceEngineLabel,
     activeWordTimings,
+    stepWordTimingsMap,
     clipCached,
     isSynthesizingVoice,
     stopAudioPlayback,

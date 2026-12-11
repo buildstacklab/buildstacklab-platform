@@ -126,10 +126,105 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     foleyRef.current = new MarkerAudioFoley();
   }
 
-  const compiled = useMemo(() => compileLessonChoreography(lesson), [lesson]);
+  const rawSteps: TeachingBoardStepDto[] = useMemo(() => lesson?.steps ?? [], [lesson]);
+
+  const animateCameraTo = useCallback((targetRect: BoardRect, durationMs = 460) => {
+    const wrap = containerRef.current;
+    const cw = wrap ? wrap.clientWidth : 960;
+    const ch = wrap ? wrap.clientHeight : 600;
+    const goal = computeCameraForTarget(cw, ch, targetRect, 24);
+    if (cameraRafRef.current !== null) {
+      cancelAnimationFrame(cameraRafRef.current);
+      cameraRafRef.current = null;
+    }
+    if (durationMs <= 0) {
+      cameraRef.current = goal;
+      setZoom(goal.zoom);
+      setPan(goal.pan);
+      return;
+    }
+    const startCam = cameraRef.current;
+    const startTs = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTs) / durationMs);
+      const next = interpolateCamera(startCam, goal, t);
+      cameraRef.current = next;
+      setZoom(next.zoom);
+      setPan(next.pan);
+      if (t < 1) {
+        cameraRafRef.current = requestAnimationFrame(tick);
+      } else {
+        cameraRafRef.current = null;
+      }
+    };
+    cameraRafRef.current = requestAnimationFrame(tick);
+  }, []);
+
+  const focusStepCamera = useCallback((stepIndex = activeStepIdx, animate = true, totalOverride?: number) => {
+    const total = Math.max(1, totalOverride ?? rawSteps.length);
+    animateCameraTo(getBoardZoneRect(stepIndex, total), animate ? 480 : 0);
+  }, [activeStepIdx, rawSteps.length, animateCameraTo]);
+
+  const focusBoardOverview = useCallback((durationMs = 560) => {
+    animateCameraTo(getBoardOverviewRect(Math.max(1, rawSteps.length)), durationMs);
+  }, [rawSteps.length, animateCameraTo]);
+
+  const handleAudioTick = useCallback((ms: number, progress: number) => {
+    setCurrentAudioMs(ms);
+    setStepProgress(progress);
+  }, []);
+
+  const handleStepComplete = useCallback(() => {
+    if (activeStepIdx + 1 < rawSteps.length) {
+      setActiveStepIdx((i) => i + 1);
+    } else {
+      setStepProgress(1);
+      setIsPlaying(false);
+      if (rawSteps.length > 1) {
+        focusBoardOverview(850);
+      }
+    }
+  }, [activeStepIdx, rawSteps.length, focusBoardOverview]);
+
+  const getRecordingGraph = useCallback(
+    () => ({ ctx: recordAudioCtxRef.current, dest: recordAudioDestRef.current }),
+    []
+  );
+
+  const {
+    studioVoiceEnabled,
+    toggleStudioVoice,
+    voiceCatalogAvailable,
+    activeProvider,
+    voiceOptions,
+    selectedVoiceId,
+    selectVoicePreset,
+    voiceEngineLabel,
+    activeWordTimings,
+    stepWordTimingsMap,
+    clipCached,
+    isSynthesizingVoice,
+    stopAudioPlayback,
+    attachCurrentAudioToRecorder,
+  } = useTeachingVoicePlayback({
+    lessonKey: lesson,
+    steps: rawSteps,
+    activeStepIdx,
+    isPlaying,
+    speed,
+    voiceEnabled,
+    onAudioTick: handleAudioTick,
+    onStepComplete: handleStepComplete,
+    getRecordingGraph,
+  });
+
+  const compiled = useMemo(
+    () => compileLessonChoreography(lesson, stepWordTimingsMap),
+    [lesson, stepWordTimingsMap]
+  );
   const steps: TeachingBoardStepDto[] = useMemo(
-    () => (compiled.steps.length > 0 ? compiled.steps.map((cs) => cs.step) : lesson?.steps ?? []),
-    [compiled, lesson]
+    () => (compiled.steps.length > 0 ? compiled.steps.map((cs) => cs.step) : rawSteps),
+    [compiled, rawSteps]
   );
   const activeStep = steps[activeStepIdx] || null;
   const compiledActiveStep = compiled.steps[activeStepIdx];
@@ -170,94 +265,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
   useEffect(() => ensureWhiteboardHandSprites(() => setHandSpriteRev((v) => v + 1)), []);
 
-  const animateCameraTo = useCallback((targetRect: BoardRect, durationMs = 460) => {
-    const wrap = containerRef.current;
-    const cw = wrap ? wrap.clientWidth : 960;
-    const ch = wrap ? wrap.clientHeight : 600;
-    const goal = computeCameraForTarget(cw, ch, targetRect, 24);
-    if (cameraRafRef.current !== null) {
-      cancelAnimationFrame(cameraRafRef.current);
-      cameraRafRef.current = null;
-    }
-    if (durationMs <= 0) {
-      cameraRef.current = goal;
-      setZoom(goal.zoom);
-      setPan(goal.pan);
-      return;
-    }
-    const startCam = cameraRef.current;
-    const startTs = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - startTs) / durationMs);
-      const next = interpolateCamera(startCam, goal, t);
-      cameraRef.current = next;
-      setZoom(next.zoom);
-      setPan(next.pan);
-      if (t < 1) {
-        cameraRafRef.current = requestAnimationFrame(tick);
-      } else {
-        cameraRafRef.current = null;
-      }
-    };
-    cameraRafRef.current = requestAnimationFrame(tick);
-  }, []);
-
-  const focusStepCamera = useCallback((stepIndex = activeStepIdx, animate = true, totalOverride?: number) => {
-    const total = Math.max(1, totalOverride ?? steps.length);
-    animateCameraTo(getBoardZoneRect(stepIndex, total), animate ? 480 : 0);
-  }, [activeStepIdx, steps.length, animateCameraTo]);
-
-  const focusBoardOverview = useCallback((durationMs = 560) => {
-    animateCameraTo(getBoardOverviewRect(Math.max(1, steps.length)), durationMs);
-  }, [steps.length, animateCameraTo]);
-
-  const handleAudioTick = useCallback((ms: number, progress: number) => {
-    setCurrentAudioMs(ms);
-    setStepProgress(progress);
-  }, []);
-
-  const handleStepComplete = useCallback(() => {
-    if (activeStepIdx + 1 < steps.length) {
-      setActiveStepIdx((i) => i + 1);
-    } else {
-      setStepProgress(1);
-      setIsPlaying(false);
-      if (steps.length > 1) {
-        focusBoardOverview(850);
-      }
-    }
-  }, [activeStepIdx, steps.length, focusBoardOverview]);
-
-  const getRecordingGraph = useCallback(
-    () => ({ ctx: recordAudioCtxRef.current, dest: recordAudioDestRef.current }),
-    []
-  );
-
-  const {
-    studioVoiceEnabled,
-    toggleStudioVoice,
-    voiceCatalogAvailable,
-    activeProvider,
-    voiceOptions,
-    selectedVoiceId,
-    selectVoicePreset,
-    voiceEngineLabel,
-    activeWordTimings,
-    clipCached,
-    isSynthesizingVoice,
-    stopAudioPlayback,
-    attachCurrentAudioToRecorder,
-  } = useTeachingVoicePlayback({
-    lessonKey: lesson,
-    steps,
-    activeStepIdx,
-    isPlaying,
-    speed,
-    voiceEnabled,
-    onAudioTick: handleAudioTick,
-    onStepComplete: handleStepComplete,
-    getRecordingGraph,
-  });
+  // Camera, playback, and voice hooks declared cleanly above.
 
   useEffect(() => {
     const foley = foleyRef.current;
@@ -358,7 +366,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     const key = getCameraFocusKey(activeStepIdx, focusRect);
     if (key === lastCamKeyRef.current) return;
     lastCamKeyRef.current = key;
-    animateCameraTo(focusRect, 720);
+    animateCameraTo(focusRect, 950);
   }, [isPlaying, autoCamera, activeStepIdx, stepProgress, compiled, animateCameraTo]);
 
   // Audio synthesis & playback delegated to useTeachingVoicePlayback hook above.

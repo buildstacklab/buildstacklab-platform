@@ -38,4 +38,16 @@ import {
 
   // Dependent overlay (index 3) must always run after target base element (index 2)
   assert.ok(schedule[3].triggerRatio >= schedule[2].triggerRatio + schedule[2].animSpan - 1e-6);
+
+  // 3. Voice-anchored cues wait cleanly for spoken word ratios instead of cramming at t=0
+  const voiceTimed = computeStepElementSchedule(
+    [
+      { id: 'h1', type: 'heading', text: 'Title', triggerWord: 'intro' },
+      { id: 'n1', type: 'handwrite', text: 'Invariant check', triggerWord: 'invariant' },
+    ],
+    ['intro', 'wait', 'wait', 'wait', 'invariant'],
+    undefined,
+    (cue) => (cue === 'invariant' ? 0.65 : 0)
+  );
+  assert.ok(voiceTimed[1].triggerRatio >= 0.6, `expected voice-locked trigger >= 0.6, got ${voiceTimed[1].triggerRatio}`);
 }

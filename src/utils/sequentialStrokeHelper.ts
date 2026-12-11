@@ -108,22 +108,32 @@ export function computeStepElementSchedule(
     if (!usedOverlays.has(oIdx)) ordered.push(oIdx);
   }
 
-  const liftGap = count > 1 ? Math.min(0.016, 0.14 / count) : 0;
-  const totalBudget = 0.92;
-  const usableDrawBudget = Math.max(0.45, totalBudget - liftGap * Math.max(0, count - 1));
+  const liftGap = count > 1 ? Math.min(0.014, 0.12 / count) : 0;
+  const maxTimeline = 0.94;
+  const usableDrawBudget = Math.max(0.45, 0.88 - liftGap * Math.max(0, count - 1));
   const weights = ordered.map((idx) => estimateStrokeWeight(elements[idx]));
   const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1;
+  const weightDenominator = Math.max(totalWeight, 4.2);
+  const plannedSpans = ordered.map((_, seqPos) =>
+    Math.max(0.032, usableDrawBudget * (weights[seqPos] / weightDenominator))
+  );
+
+  // Suffix sums reserve guaranteed non-overlapping budget so later elements never clip
+  const remainingNeeded = new Array<number>(ordered.length).fill(0);
+  for (let s = ordered.length - 1; s >= 0; s--) {
+    const tail = s + 1 < ordered.length ? remainingNeeded[s + 1] + liftGap : 0;
+    remainingNeeded[s] = plannedSpans[s] + tail;
+  }
 
   const schedule = new Array<ScheduledElementWindow>(count);
   let cursor = 0;
   ordered.forEach((origIdx, seqPos) => {
-    const rawSpan = usableDrawBudget * (weights[seqPos] / totalWeight);
-    const animSpan = Math.max(0.032, rawSpan);
-    const triggerRatio = Math.min(0.95, cursor);
-    schedule[origIdx] = {
-      triggerRatio,
-      animSpan: Math.min(animSpan, Math.max(0.032, 0.96 - triggerRatio)),
-    };
+    const desired = Math.max(0, Math.min(0.86, desiredStarts[origIdx] ?? 0));
+    const maxSafeStart = Math.max(cursor, maxTimeline - remainingNeeded[seqPos]);
+    const triggerRatio = Math.min(maxSafeStart, Math.max(cursor, desired));
+    const maxAllowedSpan = Math.max(0.032, maxTimeline - triggerRatio - (remainingNeeded[seqPos] - plannedSpans[seqPos]));
+    const animSpan = Math.min(plannedSpans[seqPos], maxAllowedSpan);
+    schedule[origIdx] = { triggerRatio, animSpan };
     cursor = triggerRatio + animSpan + liftGap;
   });
 

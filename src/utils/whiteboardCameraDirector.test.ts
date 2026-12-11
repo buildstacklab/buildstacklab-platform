@@ -19,8 +19,9 @@ import { computeElementFocusRect, getCameraFocusKey } from './whiteboardCameraDi
     ],
   };
 
-  // 1. Opening and closing frames zoom out to frame full zone context
+  // 1. Opening, heading, and closing frames preserve full zone context without jittery zooms
   assert.deepEqual(computeElementFocusRect(zone, step, 0.02, 'h1'), zone);
+  assert.deepEqual(computeElementFocusRect(zone, step, 0.14, 'h1'), zone);
   assert.deepEqual(computeElementFocusRect(zone, step, 0.92, 'n2'), zone);
 
   // 2. Left visual zooms tighter toward left side of zone

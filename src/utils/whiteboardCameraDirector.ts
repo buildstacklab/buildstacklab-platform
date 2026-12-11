@@ -20,8 +20,8 @@ function findFocusElement(
 }
 
 /**
- * Computes a calm close-up virtual camera framing rect for the actively drawing element
- * inside a zone, pulling smoothly back to the full zone at the opening and closing beats.
+ * Computes a calm, stable macro-region camera framing rect (Zone Overview -> Left Visual ->
+ * Right Notes -> Bottom Code) to eliminate rapid per-element camera thrashing.
  */
 export function computeElementFocusRect(
   zoneRect: BoardRect,
@@ -30,7 +30,7 @@ export function computeElementFocusRect(
   activeElementId?: string
 ): BoardRect {
   const elements = step?.elements || [];
-  if (stepProgress <= 0.04 || stepProgress >= 0.88 || elements.length === 0) {
+  if (stepProgress <= 0.05 || stepProgress >= 0.87 || elements.length <= 2) {
     return zoneRect;
   }
 
@@ -45,43 +45,36 @@ export function computeElementFocusRect(
   const elW = targetEl.width ?? 340;
   const elH = targetEl.height ?? (type === 'heading' ? 42 : 130);
 
-  if (type === 'heading' || elY < 80) {
-    return {
-      x: zoneRect.x + 24,
-      y: zoneRect.y + 6,
-      width: Math.min(zoneRect.width - 40, 880),
-      height: Math.min(zoneRect.height - 20, 410),
-    };
+  // Keep full zone framed while writing heading so context never jumps prematurely
+  if (type === 'heading' || elY < 72) {
+    return zoneRect;
   }
 
   const isBottomOrWide = (targetEl.zone || '').toLowerCase() === 'bottom_code' || elW >= 560;
   if (isBottomOrWide) {
-    const closeW = Math.min(zoneRect.width - 32, 1020);
-    const closeH = Math.min(zoneRect.height - 24, 430);
+    const closeW = Math.min(zoneRect.width - 24, 1040);
+    const closeH = Math.min(zoneRect.height - 16, 460);
     const cy = zoneRect.y + 22 + elY + elH * 0.5;
     return {
       x: zoneRect.x + Math.round((zoneRect.width - closeW) * 0.5),
-      y: clamp(Math.round(cy - closeH * 0.48), zoneRect.y + 8, zoneRect.y + zoneRect.height - closeH - 8),
+      y: clamp(Math.round(cy - closeH * 0.5), zoneRect.y + 8, zoneRect.y + zoneRect.height - closeH - 8),
       width: closeW,
       height: closeH,
     };
   }
 
   const isRightColumn = (targetEl.zone || '').toLowerCase() === 'right_notes' || elX + elW * 0.5 >= 520;
-  const closeW = Math.min(zoneRect.width - 40, 720);
-  const closeH = Math.min(zoneRect.height - 24, 440);
-  const centerY = 22 + elY + elH * 0.5;
-  const upperY = zoneRect.y + 12;
-  const lowerY = zoneRect.y + Math.max(12, zoneRect.height - closeH - 12);
-  const focusY = centerY >= zoneRect.height * 0.55 ? lowerY : upperY;
+  const closeW = Math.min(zoneRect.width - 32, 760);
+  const closeH = Math.min(zoneRect.height - 16, 540);
+  const focusY = zoneRect.y + Math.round((zoneRect.height - closeH) * 0.5);
   const focusX = isRightColumn
-    ? zoneRect.x + zoneRect.width - closeW - 24
-    : zoneRect.x + 18;
+    ? zoneRect.x + zoneRect.width - closeW - 20
+    : zoneRect.x + 16;
 
   return { x: focusX, y: focusY, width: closeW, height: closeH };
 }
 
-/** Quantizes a close-up camera rectangle into coarse region buckets to eliminate micro-jitter. */
+/** Quantizes camera focus into coarse macro buckets (left / right / bottom / zone) to eliminate jitter. */
 export function getCameraFocusKey(stepIndex: number, rect: BoardRect): string {
-  return `s${stepIndex}_${Math.round(rect.x / 96)}_${Math.round(rect.y / 120)}_${Math.round(rect.width / 96)}`;
+  return `s${stepIndex}_${Math.round(rect.x / 180)}_${Math.round(rect.y / 160)}_${Math.round(rect.width / 160)}`;
 }
