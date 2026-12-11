@@ -137,7 +137,10 @@ import { compileLessonChoreography } from './whiteboardChoreography';
   assert.ok(codeEls.some((e) => e.type === 'code_spotlight' && e.zone === 'bottom_code'), 'code bridge step should include code_spotlight');
 
   const compiled = compileLessonChoreography(lesson);
-  assert.ok(compiled.allActions.length >= 60, `expected rich compiled micro-actions, got ${compiled.allActions.length}`);
+  assert.ok(
+    compiled.allActions.length >= 25 && compiled.allActions.length <= 65,
+    `expected calm milestone actions across 6 scenes, got ${compiled.allActions.length}`
+  );
 
   // Verify TREE, BALANCE, and TIMELINE frames preserve native diagram types instead of flattening
   const diagramModel: SpatialMentalModelDto = {

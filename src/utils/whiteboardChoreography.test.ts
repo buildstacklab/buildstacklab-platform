@@ -54,7 +54,10 @@ import {
 
   const compiled = compileLessonChoreography(lesson);
   assert.equal(compiled.steps.length, 5);
-  assert.ok(compiled.allActions.length >= 80, `expected >= 80 micro-actions, got ${compiled.allActions.length}`);
+  assert.ok(
+    compiled.allActions.length >= 25 && compiled.allActions.length <= 60,
+    `expected calm 25-60 milestone actions across 5 steps, got ${compiled.allActions.length}`
+  );
   assert.equal(compiled.totalDurationMs, 5 * 25000);
 
   for (let i = 1; i < compiled.allActions.length; i++) {

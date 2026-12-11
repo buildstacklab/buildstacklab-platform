@@ -4,7 +4,7 @@ import type {
   TeachingBoardStepDto,
   VoiceWordTimingDto,
 } from '../services/apiTypes';
-import { buildHandwrittenLayout, measureHandwrittenText } from './handwritingInk';
+import { measureHandwrittenText } from './handwritingInk';
 import {
   type BoardRect,
   STEP_BAND_HEIGHT,
@@ -278,99 +278,63 @@ function expandElementToMicroActions(
     return out;
   }
 
-  if (type === 'handwrite' || type === 'callout' || type === 'highlight') {
-    const text = el.text || '';
-    const fontSize = type === 'handwrite' ? 20 : 19;
-    const maxW = type === 'handwrite' ? (el.width ?? 320) : Math.max(120, (el.width ?? 320) - 20);
-    const layout = buildHandwrittenLayout(text, fontSize, maxW, chooseAnnotationInkStyle(text));
-    if (layout.words.length > 0 && layout.totalTime > 0) {
-      layout.words.forEach((w, wIdx) => {
-        pushSlice('handwrite_word', `write "${w.text}"`, w.tStart / layout.totalTime, w.tEnd / layout.totalTime, wIdx);
-      });
-      return out;
-    }
-    pushSlice('handwrite_word', `write "${text.slice(0, 24)}"`, 0, 1, 0);
+  if (type === 'handwrite' || type === 'callout' || type === 'highlight' || type === 'pdf_excerpt') {
+    const raw = (el.text || '').trim();
+    const short = raw.length > 32 ? `${raw.slice(0, 29)}...` : raw;
+    pushSlice('handwrite_word', short || 'note', 0, 1, 0);
     return out;
   }
 
   if (type === 'worked_array') {
-    const cells = el.items && el.items.length > 0 ? el.items : ['0', '1', '2', '3'];
-    const n = Math.min(8, cells.length);
-    for (let i = 0; i < n; i++) {
-      pushSlice('draw_cell', `cell [${i}] = ${cells[i]}`, (i / n) * 0.72, ((i + 0.9) / n) * 0.72, i);
+    const hasFocus = Boolean(el.activeIndices && el.activeIndices.length > 0);
+    pushSlice('draw_cell', `trace ${el.text || 'array'}`, 0, hasFocus ? 0.72 : 1, 0);
+    if (hasFocus) {
+      pushSlice('highlight_cell', `focus [${el.activeIndices!.join(',')}]`, 0.72, 1, 1);
     }
-    (el.activeIndices || []).forEach((ai, idx) => {
-      pushSlice('highlight_cell', `focus [${ai}]`, 0.74 + idx * 0.12, 0.85 + idx * 0.12, n + idx);
-    });
     return out;
   }
 
   if (type === 'table') {
-    const rows = Math.min(6, Math.max(2, el.items?.length || 3));
-    pushSlice('draw_table_line', 'table grid', 0, 0.34, 0);
-    for (let r = 0; r < rows; r++) {
-      pushSlice('draw_table_row', `row ${r + 1}`, 0.34 + (r / rows) * 0.66, 0.34 + ((r + 1) / rows) * 0.66, r + 1);
-    }
+    pushSlice('draw_table_row', `table: ${el.text || 'summary'}`, 0, 1, 0);
     return out;
   }
 
   if (type === 'flow') {
-    const stages = Math.min(4, Math.max(2, el.items?.length || 3));
-    for (let i = 0; i < stages; i++) {
-      pushSlice('draw_flow_stage', `stage ${el.items?.[i] || i + 1}`, i / stages, (i + 0.92) / stages, i);
-    }
+    pushSlice('draw_flow_stage', `flow: ${el.text || 'stages'}`, 0, 1, 0);
     return out;
   }
 
-  if (type === 'network_graph') {
-    const layers = el.layers && el.layers.length >= 2 ? el.layers.slice(0, 4) : ['x1,x2', 'h1,h2', 'y'];
-    layers.forEach((l, i) => {
-      pushSlice('draw_node', `layer ${i + 1}: ${l}`, (i / layers.length) * 0.5, ((i + 1) / layers.length) * 0.5, i);
-    });
-    pushSlice('draw_edge', 'connect layers', 0.5, 1.0, layers.length);
-    return out;
-  }
-
-  if (type === 'tree_graph') {
+  if (type === 'network_graph' || type === 'tree_graph') {
     pushSlice('draw_node', el.text || 'plot nodes', 0, 0.56, 0);
     pushSlice('draw_edge', 'connect edges', 0.56, 1.0, 1);
     return out;
   }
 
   if (type === 'balance_scale') {
-    pushSlice('draw_box', 'draw scale beam & pans', 0, 0.72, 0);
+    pushSlice('draw_box', 'draw scale & weights', 0, 0.72, 0);
     pushSlice('highlight_cell', el.text || 'balance verdict', 0.72, 1.0, 1);
     return out;
   }
 
   if (type === 'timeline_bars') {
-    const bars = Math.min(5, Math.max(2, el.items?.length || 3));
-    for (let i = 0; i < bars; i++) {
-      pushSlice('draw_flow_stage', `interval ${i + 1}`, i / bars, (i + 0.92) / bars, i);
-    }
+    pushSlice('draw_flow_stage', `timeline: ${el.text || 'intervals'}`, 0, 1, 0);
     return out;
   }
 
   if (type === 'plot') {
-    pushSlice('draw_plot_axes', 'sketch axes', 0, 0.35, 0);
-    pushSlice('draw_plot_point', 'plot sample points', 0.35, 0.62, 1);
-    pushSlice('draw_plot_curve', `draw ${el.curve || 'curve'}`, 0.62, 1, 2);
+    pushSlice('draw_plot_curve', `plot ${el.curve || 'curve'}`, 0, 1, 0);
     return out;
   }
 
   if (type === 'code_spotlight' || type === 'code') {
-    const lines = Math.min(6, Math.max(1, (el.text || '').split('\n').length));
-    for (let i = 0; i < lines; i++) {
-      pushSlice('type_code_line', `code line ${i + 1}`, i / lines, (i + 1) / lines, i);
-    }
+    const firstLine = (el.text || '').split('\n').find((l) => l.trim())?.trim() || 'snippet';
+    const label = firstLine.length > 28 ? `${firstLine.slice(0, 25)}...` : firstLine;
+    pushSlice('type_code_line', `code: ${label}`, 0, 1, 0);
     return out;
   }
 
   if (type === 'sketch') {
-    const iconName = el.icon || 'illustration';
-    pushSlice('draw_box', `sketch ${iconName} contour`, 0, 0.55, 0);
-    pushSlice('draw_box', `shade ${iconName}`, 0.55, 0.85, 1);
-    pushSlice('handwrite_word', `label ${iconName}`, 0.85, 1.0, 2);
+    pushSlice('draw_box', `sketch ${el.icon || 'illustration'}`, 0, 1, 0);
     return out;
   }
 
@@ -388,8 +352,8 @@ function expandElementToMicroActions(
 }
 
 /**
- * Compiles high-level lesson steps into a dense, deterministic, collision-free
- * 80-150 micro-action timeline mapped onto continuous virtual whiteboard zones.
+ * Compiles high-level lesson steps into a deterministic, calm milestone timeline (~25-55 beat actions)
+ * mapped onto continuous virtual whiteboard zones without noisy per-word HUD ticks.
  */
 export function compileLessonChoreography(
   lesson: TeachingBoardLessonDto | null | undefined,
@@ -444,12 +408,12 @@ export function compileLessonChoreography(
 
     let lastEndRatio = 0.04;
     for (const item of scheduled) {
-      if (item.triggerRatio > lastEndRatio + 0.025) {
+      if (item.triggerRatio > lastEndRatio + 0.14) {
         addAction({
           id: `s${stepIndex}_glide_${item.idx}`,
           stepIndex,
           kind: 'glide_pen',
-          label: 'move pen',
+          label: 'pause for emphasis',
           startRatio: lastEndRatio,
           endRatio: item.triggerRatio,
         });
