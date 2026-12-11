@@ -263,6 +263,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const handleStepComplete = useCallback(() => {
     if (activeStepIdx + 1 < rawSteps.length) {
       setActiveStepIdx((i) => i + 1);
+      setCurrentAudioMs(undefined);
+      setStepProgress(0.02);
     } else {
       setStepProgress(1);
       setIsPlaying(false);
@@ -296,6 +298,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     lessonKey: lesson,
     steps: rawSteps,
     activeStepIdx,
+    currentStepMs: currentAudioMs,
     isPlaying,
     speed,
     voiceEnabled,

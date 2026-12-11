@@ -45,6 +45,35 @@ export function buildVoiceClipCacheKey(stepIdx: number, voiceId: string, narrati
   return `${stepIdx}::${voiceId || 'default'}::${normalizedText}`;
 }
 
+/**
+ * Resolves the slide millisecond offset to resume from. Returns 0 when unset, invalid,
+ * or already within 250ms of the slide end so finished slides replay cleanly from start.
+ */
+export function resolveResumeStartMs(requestedMs: number | undefined, durationMs: number): number {
+  if (typeof requestedMs !== 'number' || !Number.isFinite(requestedMs) || requestedMs <= 0) {
+    return 0;
+  }
+  const safeDuration = Math.max(1000, durationMs);
+  if (requestedMs >= safeDuration - 250) {
+    return 0;
+  }
+  return Math.max(0, Math.min(safeDuration, requestedMs));
+}
+
+/**
+ * Slices spoken narration near the remaining slide offset so browser SpeechSynthesis
+ * resumes near the paused point rather than repeating finished opening words.
+ */
+export function sliceNarrationFromOffset(narration: string, startMs: number, durationMs: number): string {
+  const trimmed = narration.trim();
+  if (!trimmed || startMs <= 400 || durationMs <= 0) return trimmed;
+  const words = trimmed.split(/\s+/);
+  if (words.length <= 3) return trimmed;
+  const ratio = Math.max(0, Math.min(0.95, startMs / durationMs));
+  const startWordIdx = Math.min(words.length - 1, Math.floor(words.length * ratio));
+  return words.slice(startWordIdx).join(' ');
+}
+
 /** Decodes a base64 audio payload into an object URL for HTMLAudioElement playback. */
 export function decodeBase64ToBlobUrl(base64: string, mimeType: string): string {
   const binary = atob(base64);

@@ -10,9 +10,35 @@ import {
   buildVoiceClipCacheKey,
   decodeBase64ToBlobUrl,
   formatVoiceEngineLabel,
+  resolveResumeStartMs,
   resolveVoicePlaybackRoute,
+  sliceNarrationFromOffset,
   type CachedAlignedClip,
 } from '../utils/teachingVoiceClient';
+
+/** Waits for metadata so HTMLAudioElement seeks reliably to a paused/scrubbed slide offset. */
+async function seekAudioToResumeMs(audio: HTMLAudioElement, targetMs: number | undefined): Promise<number> {
+  if (audio.readyState < 1) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        audio.removeEventListener('loadedmetadata', done);
+        audio.removeEventListener('error', done);
+        resolve();
+      };
+      audio.addEventListener('loadedmetadata', done, { once: true });
+      audio.addEventListener('error', done, { once: true });
+    });
+  }
+  const durationMs =
+    Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration * 1000 : 0;
+  const startMs = durationMs > 0 ? resolveResumeStartMs(targetMs, durationMs) : Math.max(0, targetMs ?? 0);
+  if (startMs > 0) {
+    try {
+      audio.currentTime = startMs / 1000;
+    } catch {}
+  }
+  return durationMs;
+}
 
 const STORAGE_VOICE_KEY = 'learning_studio_voice_id';
 
@@ -28,6 +54,7 @@ interface UseTeachingVoicePlaybackOptions {
   lessonKey: unknown;
   steps: TeachingBoardStepDto[];
   activeStepIdx: number;
+  currentStepMs?: number;
   isPlaying: boolean;
   speed: number;
   voiceEnabled: boolean;
@@ -44,6 +71,7 @@ export function useTeachingVoicePlayback({
   lessonKey,
   steps,
   activeStepIdx,
+  currentStepMs,
   isPlaying,
   speed,
   voiceEnabled,
@@ -78,12 +106,17 @@ export function useTeachingVoicePlayback({
   const onAudioTickRef = useRef(onAudioTick);
   const onStepCompleteRef = useRef(onStepComplete);
   const getRecordingGraphRef = useRef(getRecordingGraph);
+  const resumeMsRef = useRef<number | undefined>(currentStepMs);
 
   useEffect(() => {
     onAudioTickRef.current = onAudioTick;
     onStepCompleteRef.current = onStepComplete;
     getRecordingGraphRef.current = getRecordingGraph;
   }, [onAudioTick, onStepComplete, getRecordingGraph]);
+
+  useEffect(() => {
+    resumeMsRef.current = currentStepMs;
+  }, [currentStepMs]);
 
   const getClipCache = useCallback((): VoiceClipCache => {
     if (!clipCacheRef.current) {
@@ -263,12 +296,12 @@ export function useTeachingVoicePlayback({
       return;
     }
 
-    const runTimedAnimation = (durationMs: number, usingSpeech: boolean) => {
+    const runTimedAnimation = (mediaDurationMs: number, usingSpeech: boolean, startOffsetMs = 0) => {
       const startTs = performance.now();
       const tick = (now: number) => {
         if (cancelled) return;
-        const elapsed = now - startTs;
-        const p = Math.max(0.02, Math.min(1, elapsed / durationMs));
+        const elapsed = Math.min(mediaDurationMs, startOffsetMs + (now - startTs) * speed);
+        const p = Math.max(0.02, Math.min(1, elapsed / mediaDurationMs));
         onAudioTickRef.current(elapsed, p);
         if (p < 1) {
           rafRef.current = requestAnimationFrame(tick);
@@ -282,13 +315,20 @@ export function useTeachingVoicePlayback({
     const startPlayback = async () => {
       await Promise.resolve();
       if (cancelled) return;
-      onAudioTickRef.current(0, 0.02);
-      setClipMeta({ lessonKey, stepIdx: activeStepIdx, words: [], cached: false });
-      const baseMs = Math.max(7500, (current.durationSec || 35) * 1000) / speed;
+      const mediaDurationMs = Math.max(7500, (current.durationSec || 35) * 1000);
+      const initialResumeMs = resolveResumeStartMs(resumeMsRef.current, mediaDurationMs);
+      if (initialResumeMs === 0) {
+        onAudioTickRef.current(0, 0.02);
+      }
+      setClipMeta((prev) =>
+        prev.lessonKey === lessonKey && prev.stepIdx === activeStepIdx
+          ? prev
+          : { lessonKey, stepIdx: activeStepIdx, words: [], cached: false }
+      );
 
       if (route === 'silent') {
         setVoiceEngineLabel(formatVoiceEngineLabel('silent'));
-        runTimedAnimation(baseMs, false);
+        runTimedAnimation(mediaDurationMs, false, initialResumeMs);
         return;
       }
 
@@ -322,12 +362,18 @@ export function useTeachingVoicePlayback({
 
           const { ctx, dest } = getRecordingGraphRef.current();
           await routeAudioElementToGraph(audio, ctx, dest);
+          const measuredDurationMs = await seekAudioToResumeMs(audio, resumeMsRef.current);
+          if (cancelled) return;
+
+          const totalMs = measuredDurationMs > 0 ? measuredDurationMs : clip.durationMs;
+          const startMs = resolveResumeStartMs(resumeMsRef.current, totalMs);
+          if (startMs > 0) {
+            onAudioTickRef.current(startMs, Math.max(0.02, Math.min(1, startMs / Math.max(1000, totalMs))));
+          }
 
           const tickAudio = () => {
             if (cancelled) return;
             const ms = audio.currentTime * 1000;
-            const totalMs =
-              Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration * 1000 : clip.durationMs;
             onAudioTickRef.current(ms, Math.max(0.02, Math.min(1, ms / Math.max(1000, totalMs))));
             if (!audio.paused && !audio.ended) {
               rafRef.current = requestAnimationFrame(tickAudio);
@@ -350,7 +396,8 @@ export function useTeachingVoicePlayback({
 
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
-        const utt = new SpeechSynthesisUtterance(current.narration);
+        const spokenText = sliceNarrationFromOffset(current.narration, initialResumeMs, mediaDurationMs);
+        const utt = new SpeechSynthesisUtterance(spokenText);
         utt.rate = speed;
         utt.onend = () => {
           if (!cancelled) onStepCompleteRef.current();
@@ -361,10 +408,10 @@ export function useTeachingVoicePlayback({
         utteranceRef.current = utt;
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(utt);
-        runTimedAnimation(baseMs, true);
+        runTimedAnimation(mediaDurationMs, true, initialResumeMs);
       } else {
         setVoiceEngineLabel(formatVoiceEngineLabel('silent'));
-        runTimedAnimation(baseMs, false);
+        runTimedAnimation(mediaDurationMs, false, initialResumeMs);
       }
     };
 
