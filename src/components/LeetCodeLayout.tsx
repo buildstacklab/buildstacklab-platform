@@ -47,6 +47,9 @@ interface LeetCodeWorkspaceProps {
 const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix }) => {
   const [viewMode, setViewMode] = useState<'home' | 'workspace' | 'whiteboard'>(() => {
     try {
+      if (sessionStorage.getItem('bsl_pending_upgrade') === 'pro') {
+        return 'whiteboard';
+      }
       const saved = localStorage.getItem('learning_view_mode');
       return saved === 'workspace' || saved === 'whiteboard' ? saved : 'home';
     } catch {

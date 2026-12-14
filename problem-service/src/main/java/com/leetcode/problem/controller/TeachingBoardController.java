@@ -11,6 +11,8 @@ import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
 import com.leetcode.problem.dto.TeachingVoiceCatalogDto;
 import com.leetcode.problem.dto.TeachingVoiceRequest;
 import com.leetcode.problem.dto.WhiteboardStreamBeatEvent;
+import com.leetcode.problem.security.SecurityUtils;
+import com.leetcode.problem.service.DodoBillingService;
 import com.leetcode.problem.service.SavedWhiteboardService;
 import com.leetcode.problem.service.TeachingBoardService;
 import com.leetcode.problem.service.VoiceSynthesisService;
@@ -52,21 +54,28 @@ public class TeachingBoardController {
     private final VoiceSynthesisService voiceSynthesisService;
     private final SavedWhiteboardService savedWhiteboardService;
     private final WhiteboardPdfService whiteboardPdfService;
+    private final DodoBillingService dodoBillingService;
 
     public TeachingBoardController(TeachingBoardService teachingBoardService,
                                    VoiceSynthesisService voiceSynthesisService,
                                    SavedWhiteboardService savedWhiteboardService,
-                                   WhiteboardPdfService whiteboardPdfService) {
+                                   WhiteboardPdfService whiteboardPdfService,
+                                   DodoBillingService dodoBillingService) {
         this.teachingBoardService = teachingBoardService;
         this.voiceSynthesisService = voiceSynthesisService;
         this.savedWhiteboardService = savedWhiteboardService;
         this.whiteboardPdfService = whiteboardPdfService;
+        this.dodoBillingService = dodoBillingService;
     }
 
     @PostMapping(value = "/lesson", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<TeachingBoardLessonDto> generateTeachingBoardLesson(
             @Valid @RequestBody TeachingBoardRequest request) {
-        return ResponseEntity.ok(teachingBoardService.generateLesson(request));
+        String userId = SecurityUtils.getCurrentUserId();
+        dodoBillingService.checkAiLessonQuota(userId);
+        TeachingBoardLessonDto lesson = teachingBoardService.generateLesson(request);
+        dodoBillingService.recordAiLessonUsage(userId);
+        return ResponseEntity.ok(lesson);
     }
 
     @ApiResponses({

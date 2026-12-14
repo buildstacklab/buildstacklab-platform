@@ -159,6 +159,7 @@ export const CoursePdfPickerModal: React.FC<CoursePdfPickerModalProps> = ({
         className="bsl-modal-card"
         style={{
           width: 'min(760px, 100%)',
+          maxWidth: '760px',
           maxHeight: '82vh',
           borderRadius: '14px',
           padding: '18px 20px',

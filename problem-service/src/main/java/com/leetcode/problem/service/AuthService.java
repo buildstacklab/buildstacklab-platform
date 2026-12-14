@@ -11,6 +11,7 @@ import com.leetcode.problem.security.JwtTokenProvider;
 import com.leetcode.problem.security.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -29,13 +30,16 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final int freeMonthlyAiLimit;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
-                       JwtTokenProvider jwtTokenProvider) {
+                       JwtTokenProvider jwtTokenProvider,
+                       @Value("${billing.free-monthly-ai-limit:20}") int freeMonthlyAiLimit) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
+        this.freeMonthlyAiLimit = freeMonthlyAiLimit;
     }
 
     public AuthResponse signup(SignUpRequest request) {
@@ -148,12 +152,17 @@ public class AuthService {
     }
 
     public UserDto toDto(User user) {
+        String plan = user.getPlan() != null ? user.getPlan() : "FREE";
+        int limit = "PRO".equalsIgnoreCase(plan) ? -1 : freeMonthlyAiLimit;
         return new UserDto(
                 user.getId(),
                 user.getEmail(),
                 user.getFullName(),
                 user.getRole().name(),
-                user.getAvatarUrl()
+                user.getAvatarUrl(),
+                plan,
+                user.getAiLessonsUsed(),
+                limit
         );
     }
 }

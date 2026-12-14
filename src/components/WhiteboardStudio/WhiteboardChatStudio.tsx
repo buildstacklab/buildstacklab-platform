@@ -5,6 +5,7 @@ import {
   BookOpen,
   Bookmark,
   BookmarkCheck,
+  Crown,
   Download,
   FileText,
   Image as ImageIcon,
@@ -19,7 +20,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import api, { type TeachingBoardLessonDto } from '../../services/api';
+import api, { type BillingStatusDto, type TeachingBoardLessonDto } from '../../services/api';
 import { useSavedWhiteboards } from '../../hooks/useSavedWhiteboards';
 import {
   buildWhiteboardRequestFromChat,
@@ -36,6 +37,7 @@ import { BuildStackLabLogo } from '../Brand/BuildStackLabLogo';
 import { Whiteboard } from '../Common/Whiteboard';
 import { WhiteboardVideoPlayer, type WhiteboardPlayerHandle } from '../Common/WhiteboardVideoPlayer';
 import { CoursePdfPickerModal } from './CoursePdfPickerModal';
+import { BillingModal } from './BillingModal';
 import { SlashCommandMenu, type SlashCommandItem } from './SlashCommandMenu';
 
 interface AttachedDoc {
@@ -89,6 +91,9 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [slashSubmenu, setSlashSubmenu] = useState<'root' | 'export'>('root');
   const [commandFeedback, setCommandFeedback] = useState<string | null>(null);
+  const [billingStatus, setBillingStatus] = useState<BillingStatusDto | null>(null);
+  const [isBillingOpen, setIsBillingOpen] = useState(false);
+  const [billingQuotaMsg, setBillingQuotaMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [sessionBoards, setSessionBoards] = useState<SessionBoardEntry[]>([]);
@@ -121,6 +126,46 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
         return merged;
       });
     });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let shouldAutoCheckout = false;
+    try {
+      shouldAutoCheckout = sessionStorage.getItem('bsl_pending_upgrade') === 'pro';
+      if (shouldAutoCheckout) sessionStorage.removeItem('bsl_pending_upgrade');
+    } catch {
+      // ignore storage errors
+    }
+
+    void api
+      .getBillingStatus()
+      .then(async (status) => {
+        if (cancelled) return;
+        setBillingStatus(status);
+        if (shouldAutoCheckout && status.plan?.toUpperCase() !== 'PRO') {
+          try {
+            const { url } = await api.createCheckoutSession(window.location.origin);
+            if (url) {
+              window.location.assign(url);
+              return;
+            }
+          } catch (err) {
+            if (!cancelled) {
+              setBillingQuotaMsg(err instanceof Error ? err.message : 'Unable to start Pro checkout.');
+              setIsBillingOpen(true);
+            }
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled && shouldAutoCheckout) {
+          setIsBillingOpen(true);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -285,8 +330,14 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
       setPromptText('');
       setAttachedDoc(null);
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      void api.getBillingStatus().then(setBillingStatus).catch(() => {});
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Whiteboard generation failed. Please retry.');
+      const msg = err instanceof Error ? err.message : 'Whiteboard generation failed. Please retry.';
+      setErrorMsg(msg);
+      if (/limit reached|402|upgrade to pro/i.test(msg)) {
+        setBillingQuotaMsg(msg);
+        setIsBillingOpen(true);
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -953,6 +1004,41 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
           </nav>
         </>
       )}
+      <div style={{ marginTop: 'auto', padding: '8px', borderTop: '1px solid rgba(55, 53, 47, 0.08)' }}>
+        <button
+          type="button"
+          className="wb-studio-item"
+          onClick={() => {
+            setBillingQuotaMsg(null);
+            setIsBillingOpen(true);
+          }}
+          style={{ width: '100%', flexDirection: 'column', alignItems: 'stretch', gap: '6px', padding: '8px 10px' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: 600, color: '#191919' }}>
+              <Crown size={13} color={billingStatus?.plan === 'PRO' ? '#D97706' : '#787774'} />
+              <span>{billingStatus?.plan === 'PRO' ? 'Pro Plan' : 'Free Plan'}</span>
+            </span>
+            <span style={{ fontSize: '11px', fontWeight: 500, color: '#787774' }}>
+              {billingStatus?.plan === 'PRO' || (billingStatus?.aiLessonsLimit ?? 20) < 0
+                ? 'Unlimited'
+                : `${billingStatus?.aiLessonsUsed ?? 0}/${billingStatus?.aiLessonsLimit ?? 20} AI`}
+            </span>
+          </div>
+          {billingStatus?.plan !== 'PRO' && (billingStatus?.aiLessonsLimit ?? 20) > 0 && (
+            <div style={{ width: '100%', height: '3px', borderRadius: '999px', background: 'rgba(55, 53, 47, 0.1)', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: `${Math.min(100, Math.round(((billingStatus?.aiLessonsUsed ?? 0) / (billingStatus?.aiLessonsLimit ?? 20)) * 100))}%`,
+                  height: '100%',
+                  background: (billingStatus?.aiLessonsUsed ?? 0) >= (billingStatus?.aiLessonsLimit ?? 20) ? '#DC2626' : '#191919',
+                  transition: 'width 0.25s ease',
+                }}
+              />
+            </div>
+          )}
+        </button>
+      </div>
     </aside>
   );
 
@@ -1242,6 +1328,16 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
           onSelectFile={handleFileSelected}
         />
       )}
+
+      <BillingModal
+        isOpen={isBillingOpen}
+        status={billingStatus}
+        quotaReason={billingQuotaMsg}
+        onClose={() => {
+          setIsBillingOpen(false);
+          setBillingQuotaMsg(null);
+        }}
+      />
 
       {(pendingDeleteCanvas || pendingDeleteBoard) && (
         <div

@@ -33,6 +33,21 @@ public class User {
     @Column(name = "token_version", nullable = false, columnDefinition = "INT DEFAULT 0")
     private int tokenVersion = 0;
 
+    @Column(name = "plan", nullable = false, length = 16)
+    private String plan = "FREE";
+
+    @Column(name = "stripe_customer_id", length = 128)
+    private String billingCustomerId;
+
+    @Column(name = "stripe_subscription_id", length = 128)
+    private String billingSubscriptionId;
+
+    @Column(name = "ai_lessons_used", nullable = false)
+    private int aiLessonsUsed = 0;
+
+    @Column(name = "usage_reset_at")
+    private Instant usageResetAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -144,6 +159,46 @@ public class User {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getPlan() {
+        return plan;
+    }
+
+    public void setPlan(String plan) {
+        this.plan = plan != null ? plan : "FREE";
+    }
+
+    public String getBillingCustomerId() {
+        return billingCustomerId;
+    }
+
+    public void setBillingCustomerId(String billingCustomerId) {
+        this.billingCustomerId = billingCustomerId;
+    }
+
+    public String getBillingSubscriptionId() {
+        return billingSubscriptionId;
+    }
+
+    public void setBillingSubscriptionId(String billingSubscriptionId) {
+        this.billingSubscriptionId = billingSubscriptionId;
+    }
+
+    public int getAiLessonsUsed() {
+        return aiLessonsUsed;
+    }
+
+    public void setAiLessonsUsed(int aiLessonsUsed) {
+        this.aiLessonsUsed = aiLessonsUsed;
+    }
+
+    public Instant getUsageResetAt() {
+        return usageResetAt;
+    }
+
+    public void setUsageResetAt(Instant usageResetAt) {
+        this.usageResetAt = usageResetAt;
     }
 
     @Override
