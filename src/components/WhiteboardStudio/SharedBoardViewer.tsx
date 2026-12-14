@@ -17,7 +17,7 @@ export const SharedBoardViewer: React.FC<SharedBoardViewerProps> = ({ token, onE
   const [board, setBoard] = useState<PublicSharedBoardDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [nightMode, setNightMode] = useState(false);
+  const [nightMode, setNightMode] = useState(true);
 
   useEffect(() => {
     let cancelled = false;

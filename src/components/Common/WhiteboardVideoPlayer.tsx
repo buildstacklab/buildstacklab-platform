@@ -218,7 +218,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
   const [speed, setSpeed] = useState(1);
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
-  const [isNightMode, setIsNightMode] = useState(false);
+  const [isNightMode, setIsNightMode] = useState(true);
   const [cursorStyle, setCursorStyle] = useState<BoardCursorStyle>('hand_marker');
   const [autoCamera, setAutoCamera] = useState(false);
 

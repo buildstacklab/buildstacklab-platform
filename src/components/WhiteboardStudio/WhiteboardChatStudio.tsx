@@ -112,7 +112,7 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
   const [freehandBoards, setFreehandBoards] = useState<FreehandBoardMeta[]>(() => loadFreehandBoardIndex());
   const [activeFreehandId, setActiveFreehandId] = useState<string | null>(null);
-  const [freehandNight, setFreehandNight] = useState(false);
+  const [freehandNight, setFreehandNight] = useState(true);
   const [pendingDeleteCanvas, setPendingDeleteCanvas] = useState<FreehandBoardMeta | null>(null);
   const [pendingDeleteBoard, setPendingDeleteBoard] = useState<SessionBoardEntry | null>(null);
   const [isDeletingCanvas, setIsDeletingCanvas] = useState(false);
