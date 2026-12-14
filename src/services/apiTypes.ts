@@ -425,6 +425,18 @@ export interface UserDto {
   fullName: string;
   role: 'LEARNER' | 'INSTRUCTOR' | 'ADMIN' | string;
   avatarUrl?: string | null;
+  plan?: 'FREE' | 'PRO' | string;
+  aiLessonsUsed?: number;
+  aiLessonsLimit?: number;
+}
+
+export interface BillingStatusDto {
+  plan: 'FREE' | 'PRO' | string;
+  aiLessonsUsed: number;
+  aiLessonsLimit: number;
+  providerConfigured: boolean;
+  demoMode?: boolean;
+  hasSubscription: boolean;
 }
 
 export interface AuthResponseDto {

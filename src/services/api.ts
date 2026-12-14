@@ -13,6 +13,7 @@ import type {
   AiWordExplanationRequest,
   AskWhiteboardRequest,
   AuthResponseDto,
+  BillingStatusDto,
   CodeDraftDto,
   CourseDocumentDto,
   CourseDto,
@@ -62,6 +63,27 @@ export const sdkClient = createBuildStackClient({
   baseUrl: ORIGIN_BASE,
   token: readAuthToken,
 });
+
+const billingFetch = async <T>(
+  path: string,
+  method: 'GET' | 'POST',
+  body?: Record<string, unknown>
+): Promise<T> => {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const token = readAuthToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${ORIGIN_BASE}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(typeof data.error === 'string' ? data.error : typeof data.message === 'string' ? data.message : `Billing request failed (${res.status})`);
+  }
+  return data as T;
+};
 
 /**
  * Recursively converts OpenAPI-decoded Date/Set instances back to JSON-compatible
@@ -521,6 +543,16 @@ export const api = {
       await sdkClient.illustrations.deleteIllustration({ problemId, illustrationId });
       return true;
     }, false),
+
+  // Billing & Stripe Subscriptions
+  getBillingStatus: (): Promise<BillingStatusDto> =>
+    billingFetch<BillingStatusDto>('/api/billing/status', 'GET'),
+
+  createCheckoutSession: (returnOrigin: string): Promise<{ url: string }> =>
+    billingFetch<{ url: string }>('/api/billing/checkout', 'POST', { returnOrigin }),
+
+  createBillingPortalSession: (returnOrigin: string): Promise<{ url: string }> =>
+    billingFetch<{ url: string }>('/api/billing/portal', 'POST', { returnOrigin }),
 };
 
 export default api;

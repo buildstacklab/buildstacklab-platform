@@ -18,6 +18,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leetcode.problem.service.QuotaExceededException;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -48,6 +49,11 @@ public class GlobalExceptionHandler {
 
     private ResponseEntity<ApiErrorResponse> buildError(HttpStatus status, String message) {
         return ResponseEntity.status(status).body(errorBody(status, message));
+    }
+
+    @ExceptionHandler(QuotaExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleQuotaExceeded(QuotaExceededException ex) {
+        return buildError(HttpStatus.PAYMENT_REQUIRED, ex.getMessage());
     }
 
     @ExceptionHandler({NoSuchElementException.class, NoResourceFoundException.class})

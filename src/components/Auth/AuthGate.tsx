@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowRight,
+  Check,
   ChevronRight,
   Download,
   FileText,
@@ -19,6 +20,7 @@ const NAV_LINKS = [
   { id: 'live-demo', label: 'Try Demo' },
   { id: 'slash-commands', label: 'How it works' },
   { id: 'whiteboard-suite', label: 'Whiteboard & AI' },
+  { id: 'pricing', label: 'Pricing' },
   { id: 'faq', label: 'FAQ' },
 ] as const;
 
@@ -98,11 +100,22 @@ const VALUE_PILLARS = [
 
 export const AuthGate: React.FC = () => {
   const [mode, setMode] = useState<'login' | 'signup'>('signup');
+  const [pendingUpgrade, setPendingUpgrade] = useState(false);
   const [activeSlash, setActiveSlash] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  const scrollToAuth = (targetMode: 'login' | 'signup') => {
+  const scrollToAuth = (targetMode: 'login' | 'signup', upgradeToPro = false) => {
     setMode(targetMode);
+    setPendingUpgrade(upgradeToPro);
+    try {
+      if (upgradeToPro) {
+        sessionStorage.setItem('bsl_pending_upgrade', 'pro');
+      } else {
+        sessionStorage.removeItem('bsl_pending_upgrade');
+      }
+    } catch {
+      // ignore storage errors
+    }
     document.getElementById('auth-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
@@ -521,7 +534,79 @@ export const AuthGate: React.FC = () => {
         </div>
       </section>
 
-      {/* 5. Notion Toggle FAQ */}
+      {/* 5. Simple Notion-style Pricing */}
+      <section id="pricing" style={{ padding: '32px 24px 72px', background: '#FFFFFF' }}>
+        <div style={{ maxWidth: 840, margin: '0 auto', width: '100%' }}>
+          <div style={{ textAlign: 'center', marginBottom: 34 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#8A8784', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 8 }}>
+              Pricing
+            </div>
+            <h2 style={{ fontSize: 'clamp(26px, 3.5vw, 36px)', fontWeight: 800, color: '#191919', letterSpacing: '-0.03em', margin: '0 0 8px' }}>
+              Start free. Upgrade when you need more.
+            </h2>
+            <p style={{ fontSize: 14.5, color: '#5C5A55', margin: 0 }}>
+              Unlimited freehand Whiteboards on every plan. Upgrade to Pro for unlimited AI Whiteboard lessons.
+            </p>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 18 }}>
+            <div className="mkt-bento-card" style={{ background: '#FFFFFF' }}>
+              <div>
+                <div style={{ fontSize: 16, fontWeight: 700, color: '#191919', marginBottom: 6 }}>Free</div>
+                <div style={{ marginBottom: 14 }}>
+                  <span style={{ fontSize: 34, fontWeight: 800, color: '#191919' }}>$0</span>
+                  <span style={{ fontSize: 13, color: '#6B6966' }}> / month</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {['20 AI Whiteboard lessons / month', 'Unlimited freehand Whiteboards', 'PDF & notes upload', 'All 8 export formats'].map((f) => (
+                    <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: '#37352F' }}>
+                      <Check size={14} color="#059669" />
+                      <span>{f}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <button type="button" onClick={() => scrollToAuth('signup')} className="mkt-cta-secondary" style={{ width: '100%' }}>
+                Get started free
+              </button>
+            </div>
+
+            <div className="mkt-bento-card" style={{ background: '#FBFBF9', borderColor: '#191919' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                  <span style={{ fontSize: 16, fontWeight: 700, color: '#191919' }}>Pro</span>
+                  <span className="mkt-pill-badge" style={{ background: '#191919', color: '#FFFFFF', borderColor: '#191919' }}>Popular</span>
+                </div>
+                <div style={{ marginBottom: 14 }}>
+                  <span style={{ fontSize: 34, fontWeight: 800, color: '#191919' }}>$12</span>
+                  <span style={{ fontSize: 13, color: '#6B6966' }}> / month</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {['Unlimited AI Whiteboard lessons', 'Unlimited freehand Whiteboards', 'PDF & course document upload', 'All 8 export formats + priority'].map((f) => (
+                    <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: '#37352F' }}>
+                      <Check size={14} color="#059669" />
+                      <span>{f}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled
+                className="mkt-cta-primary"
+                style={{ width: '100%', opacity: 0.55, cursor: 'not-allowed', transform: 'none', boxShadow: 'none' }}
+              >
+                <span>Pro Coming Soon</span>
+              </button>
+              <div style={{ fontSize: 11.5, color: '#6B6966', textAlign: 'center', marginTop: 8, lineHeight: 1.4 }}>
+                Pro upgrades are currently limited — we’ll notify you once it’s available.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Notion Toggle FAQ */}
       <section id="faq" style={{ padding: '32px 24px 84px', background: '#FFFFFF' }}>
         <div style={{ maxWidth: 720, margin: '0 auto', width: '100%' }}>
           <h2 style={{ fontSize: 28, fontWeight: 800, color: '#191919', letterSpacing: '-0.025em', margin: '0 0 20px' }}>
@@ -613,6 +698,22 @@ export const AuthGate: React.FC = () => {
             </div>
 
             <div style={{ flex: '1 1 52%', padding: '40px 36px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+              {pendingUpgrade && (
+                <div
+                  style={{
+                    marginBottom: 14,
+                    padding: '9px 12px',
+                    borderRadius: 8,
+                    background: '#F7F6F3',
+                    border: '1px solid rgba(55, 53, 47, 0.14)',
+                    fontSize: 12.5,
+                    color: '#191919',
+                    fontWeight: 500,
+                  }}
+                >
+                  Create your account or log in — we’ll take you straight to Pro checkout next.
+                </div>
+              )}
               <div style={{ display: 'flex', background: '#F7F6F3', borderRadius: 8, border: '1px solid rgba(55,53,47,0.1)', padding: 3, marginBottom: 18 }}>
                 {(['signup', 'login'] as const).map((tab) => (
                   <button

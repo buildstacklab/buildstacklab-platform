@@ -82,7 +82,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> {
                 auth.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                     .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                    .requestMatchers("/api/health", "/api/auth/login", "/api/auth/signup", "/api/auth/refresh").permitAll();
+                    .requestMatchers("/api/health", "/api/auth/login", "/api/auth/signup", "/api/auth/refresh", "/api/billing/webhook").permitAll();
                 if (apiDocsEnabled) {
                     auth.requestMatchers("/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**",
                             "/swagger-ui/**", "/swagger-ui.html").permitAll();
