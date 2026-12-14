@@ -175,7 +175,16 @@ const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
         </div>
       )}
 
-      <div className="wb-toolbar">
+      {wb.strokes.length === 0 && topBanner}
+
+      <div
+        ref={containerRef}
+        onPointerEnter={handleCanvasPointerEnter}
+        onPointerLeave={handleCanvasPointerLeave}
+        className="wb-canvas-area"
+        style={{ cursor: canvasCursor }}
+      >
+        <div className="wb-toolbar">
         <div className="wb-toolbar-group">
           {tools.map((t) => (
             <button
@@ -334,17 +343,8 @@ const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
             )}
           </div>
         </div>
-      </div>
+        </div>
 
-      {wb.strokes.length === 0 && topBanner}
-
-      <div
-        ref={containerRef}
-        onPointerEnter={handleCanvasPointerEnter}
-        onPointerLeave={handleCanvasPointerLeave}
-        className="wb-canvas-area"
-        style={{ cursor: canvasCursor }}
-      >
         <canvas ref={baseCanvasRef} className="wb-canvas-layer" />
         <canvas
           ref={liveCanvasRef}

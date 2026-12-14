@@ -4,60 +4,46 @@ import {
   VoiceClipCache,
   buildVoiceClipCacheKey,
   findQueuedSegmentAtMs,
-  formatVoiceEngineLabel,
   resolveResumeStartMs,
   resolveVoicePlaybackRoute,
-  sliceNarrationFromOffset,
   type CachedAlignedClip,
   type QueuedVoiceSegment,
-} from './teachingVoiceClient';
+} from './teachingVoiceClient.ts';
 
 {
-  // 1. Engine labels map backend providers & fallbacks cleanly
-  assert.equal(formatVoiceEngineLabel('kokoro'), 'Kokoro Studio');
-  assert.equal(formatVoiceEngineLabel('elevenlabs'), 'ElevenLabs HD');
-  assert.equal(formatVoiceEngineLabel('browser'), 'Browser Speech');
-  assert.equal(formatVoiceEngineLabel('silent'), 'Silent');
-  assert.equal(formatVoiceEngineLabel(undefined), 'Browser Speech');
-
-  // 2. Cache keys normalize whitespace and isolate per voice preset
+  // 1. Cache keys normalize whitespace and isolate per voice preset
   const k1 = buildVoiceClipCacheKey(0, 'af_heart', 'Hello   world');
   const k2 = buildVoiceClipCacheKey(0, 'af_heart', ' Hello world ');
   const k3 = buildVoiceClipCacheKey(0, 'am_michael', 'Hello world');
   assert.equal(k1, k2);
   assert.notEqual(k1, k3);
 
-  // 2b. Playback route holds off browser fallback until backend TTS catalog finishes loading
+  // 2a. Playback waits for catalog discovery and never falls back to browser speech
   assert.equal(
-    resolveVoicePlaybackRoute({ voiceEnabled: true, hasNarration: true, catalogResolved: false, studioVoiceEnabled: false }),
+    resolveVoicePlaybackRoute({ hasNarration: true, catalogResolved: false, studioVoiceEnabled: false }),
     'wait_catalog'
   );
   assert.equal(
-    resolveVoicePlaybackRoute({ voiceEnabled: true, hasNarration: true, catalogResolved: true, studioVoiceEnabled: true }),
+    resolveVoicePlaybackRoute({ hasNarration: true, catalogResolved: true, studioVoiceEnabled: true }),
     'studio'
   );
   assert.equal(
-    resolveVoicePlaybackRoute({ voiceEnabled: true, hasNarration: true, catalogResolved: true, studioVoiceEnabled: false }),
-    'browser'
+    resolveVoicePlaybackRoute({ hasNarration: true, catalogResolved: true, studioVoiceEnabled: false }),
+    'silent'
   );
   assert.equal(
-    resolveVoicePlaybackRoute({ voiceEnabled: false, hasNarration: true, catalogResolved: false, studioVoiceEnabled: false }),
+    resolveVoicePlaybackRoute({ hasNarration: false, catalogResolved: false, studioVoiceEnabled: false }),
     'silent'
   );
 
-  // 2c. Paused/scrubbed offsets preserve mid-slide timestamp and restart finished slides cleanly
+  // 2b. Paused/scrubbed offsets preserve mid-slide timestamp and restart finished slides cleanly
   assert.equal(resolveResumeStartMs(undefined, 35000), 0);
   assert.equal(resolveResumeStartMs(-100, 35000), 0);
   assert.equal(resolveResumeStartMs(14250, 35000), 14250);
   assert.equal(resolveResumeStartMs(34850, 35000), 0);
   assert.equal(resolveResumeStartMs(35000, 35000), 0);
 
-  // 2d. Browser speech resume slices narration proportionally past finished prefix
-  const text = 'one two three four five six seven eight';
-  assert.equal(sliceNarrationFromOffset(text, 0, 8000), text);
-  assert.equal(sliceNarrationFromOffset(text, 4000, 8000), 'five six seven eight');
-
-  // 2e. SSE decoder assembles multi-chunk frames and ignores comments cleanly
+  // 2c. SSE decoder assembles multi-chunk frames and ignores comments cleanly
   const decoder = new SseEventDecoder();
   const sseEvents: Array<{ eventType?: string; beatIndex?: number }> = [];
   decoder.feed(': keepalive\n\nevent: heading\ndata: {"eventType":"head', (ev) => sseEvents.push(ev));
@@ -68,7 +54,7 @@ import {
     ['heading:0', 'done:1']
   );
 
-  // 2f. Queued voice segment lookup matches resumed timestamps in O(log N)
+  // 2d. Queued voice segment lookup matches resumed timestamps in O(log N)
   const segments: QueuedVoiceSegment[] = [
     { beatIndex: 0, startMs: 0, endMs: 1800, speak: 'First sentence', audioUrl: null },
     { beatIndex: 1, startMs: 1800, endMs: 4200, speak: 'Second sentence', audioUrl: null },

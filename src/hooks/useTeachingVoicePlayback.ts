@@ -10,10 +10,8 @@ import {
   buildVoiceClipCacheKey,
   decodeBase64ToBlobUrl,
   findQueuedSegmentAtMs,
-  formatVoiceEngineLabel,
   resolveResumeStartMs,
   resolveVoicePlaybackRoute,
-  sliceNarrationFromOffset,
   type CachedAlignedClip,
   type QueuedVoiceSegment,
 } from '../utils/teachingVoiceClient';
@@ -59,7 +57,6 @@ interface UseTeachingVoicePlaybackOptions {
   currentStepMs?: number;
   isPlaying: boolean;
   speed: number;
-  voiceEnabled: boolean;
   liveQaSegments?: ReadonlyArray<QueuedVoiceSegment>;
   liveQaStreamComplete?: boolean;
   liveQaWordTimings?: VoiceWordTimingDto[];
@@ -79,7 +76,6 @@ export function useTeachingVoicePlayback({
   currentStepMs,
   isPlaying,
   speed,
-  voiceEnabled,
   liveQaSegments,
   liveQaStreamComplete = false,
   liveQaWordTimings,
@@ -91,23 +87,19 @@ export function useTeachingVoicePlayback({
   const [catalogResolved, setCatalogResolved] = useState(false);
   const [studioVoiceEnabled, setStudioVoiceEnabled] = useState(false);
   const [selectedVoiceId, setSelectedVoiceId] = useState<string>(() => readStoredVoiceId());
-  const [voiceEngineLabel, setVoiceEngineLabel] = useState('Connecting...');
   const [clipMeta, setClipMeta] = useState<{
     lessonKey: unknown;
     stepIdx: number;
     words: VoiceWordTimingDto[];
-    cached: boolean;
-  }>({ lessonKey: null, stepIdx: -1, words: [], cached: false });
+  }>({ lessonKey: null, stepIdx: -1, words: [] });
   const [stepTimingsState, setStepTimingsState] = useState<{
     lessonKey: unknown;
     byStep: Map<number, VoiceWordTimingDto[]>;
   }>({ lessonKey: null, byStep: new Map() });
-  const [synthesizingKey, setSynthesizingKey] = useState<string | null>(null);
 
   const userToggledStudioRef = useRef(false);
   const clipCacheRef = useRef<VoiceClipCache | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const routedAudioElsRef = useRef<WeakSet<HTMLAudioElement>>(new WeakSet());
   const rafRef = useRef<number | null>(null);
 
@@ -148,11 +140,6 @@ export function useTeachingVoicePlayback({
       audioRef.current.onended = null;
       audioRef.current.onerror = null;
       audioRef.current = null;
-    }
-    if (utteranceRef.current) {
-      utteranceRef.current.onend = null;
-      utteranceRef.current.onerror = null;
-      utteranceRef.current = null;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
@@ -199,22 +186,16 @@ export function useTeachingVoicePlayback({
           if (!userToggledStudioRef.current) {
             setStudioVoiceEnabled(true);
           }
-          setVoiceEngineLabel(formatVoiceEngineLabel(catalog.activeProvider));
           const presets = catalog.voices || [];
           setSelectedVoiceId((prev) => {
             if (prev && presets.some((v) => v.id === prev)) return prev;
             return catalog.defaultVoiceId || presets[0]?.id || '';
           });
-        } else {
-          setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
         }
-      } else {
-        setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
       }
       setCatalogResolved(true);
     }).catch(() => {
       if (!active) return;
-      setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
       setCatalogResolved(true);
     });
     return () => {
@@ -288,12 +269,12 @@ export function useTeachingVoicePlayback({
 
   // Look-ahead prefetch for next static scene (paused cleanly while live Q&A stream is synthesizing)
   useEffect(() => {
-    if (!isPlaying || !voiceEnabled || !studioVoiceEnabled || (isLiveQaStep && !liveQaStreamComplete)) return;
+    if (!isPlaying || !studioVoiceEnabled || (isLiveQaStep && !liveQaStreamComplete)) return;
     const nextIdx = activeStepIdx + 1;
     const nextStep = steps[nextIdx];
     if (!nextStep?.narration) return;
     void fetchStepClip(nextIdx, nextStep.narration);
-  }, [isPlaying, voiceEnabled, studioVoiceEnabled, isLiveQaStep, liveQaStreamComplete, activeStepIdx, steps, fetchStepClip]);
+  }, [isPlaying, studioVoiceEnabled, isLiveQaStep, liveQaStreamComplete, activeStepIdx, steps, fetchStepClip]);
 
   // Live queued sentence-clip scheduler (keeps playing beat 0 audio smoothly while beats 1..N arrive)
   useEffect(() => {
@@ -333,7 +314,7 @@ export function useTeachingVoicePlayback({
         }
       };
 
-      const startTimedBeat = (usingSpeech: boolean) => {
+      const startTimedBeat = () => {
         const startTs = performance.now();
         const tick = (now: number) => {
           if (cancelled) return;
@@ -342,7 +323,7 @@ export function useTeachingVoicePlayback({
           onAudioTickRef.current(elapsed, Math.max(0.02, Math.min(1, elapsed / totalMs)));
           if (elapsed < seg.endMs) {
             rafRef.current = requestAnimationFrame(tick);
-          } else if (!usingSpeech) {
+          } else {
             advanceFromSegmentEnd();
           }
         };
@@ -350,8 +331,7 @@ export function useTeachingVoicePlayback({
       };
 
       const tryStudioClip = async () => {
-        if (!voiceEnabled || !studioVoiceEnabled || !seg.audioUrl) return false;
-        setVoiceEngineLabel(formatVoiceEngineLabel(seg.provider || voiceCatalog?.activeProvider || 'kokoro'));
+        if (!studioVoiceEnabled || !seg.audioUrl) return false;
         const audio = new Audio(seg.audioUrl);
         audio.playbackRate = speed;
         audioRef.current = audio;
@@ -386,22 +366,7 @@ export function useTeachingVoicePlayback({
       void (async () => {
         const playedStudio = await tryStudioClip();
         if (cancelled || playedStudio) return;
-        if (voiceEnabled && seg.speak && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-          setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
-          const beatDur = Math.max(800, seg.endMs - seg.startMs);
-          const spokenText = sliceNarrationFromOffset(seg.speak, beatOffsetMs, beatDur);
-          const utt = new SpeechSynthesisUtterance(spokenText);
-          utt.rate = speed;
-          utt.onend = advanceFromSegmentEnd;
-          utt.onerror = advanceFromSegmentEnd;
-          utteranceRef.current = utt;
-          window.speechSynthesis.cancel();
-          window.speechSynthesis.speak(utt);
-          startTimedBeat(true);
-        } else {
-          setVoiceEngineLabel(formatVoiceEngineLabel(voiceEnabled ? 'browser' : 'silent'));
-          startTimedBeat(false);
-        }
+        startTimedBeat();
       })();
     };
 
@@ -424,14 +389,13 @@ export function useTeachingVoicePlayback({
     isLiveQaStep,
     activeStepIdx,
     speed,
-    voiceEnabled,
     studioVoiceEnabled,
     voiceCatalog,
     routeAudioElementToGraph,
     stopAudioPlayback,
   ]);
 
-  // Drive active static step playback (Studio Kokoro/ElevenLabs audio -> Browser Speech fallback -> timed)
+  // Drive active static step playback (Studio Kokoro/ElevenLabs audio -> timed animation)
   useEffect(() => {
     if (!isPlaying || isLiveQaStep || !staticNarration) {
       if (!isPlaying && !isLiveQaStep) {
@@ -442,7 +406,6 @@ export function useTeachingVoicePlayback({
 
     let cancelled = false;
     const route = resolveVoicePlaybackRoute({
-      voiceEnabled,
       hasNarration: Boolean(staticNarration),
       catalogResolved,
       studioVoiceEnabled,
@@ -451,7 +414,7 @@ export function useTeachingVoicePlayback({
       return;
     }
 
-    const runTimedAnimation = (mediaDurationMs: number, usingSpeech: boolean, startOffsetMs = 0) => {
+    const runTimedAnimation = (mediaDurationMs: number, startOffsetMs = 0) => {
       const startTs = performance.now();
       const tick = (now: number) => {
         if (cancelled) return;
@@ -460,7 +423,7 @@ export function useTeachingVoicePlayback({
         onAudioTickRef.current(elapsed, p);
         if (p < 1) {
           rafRef.current = requestAnimationFrame(tick);
-        } else if (!usingSpeech) {
+        } else {
           onStepCompleteRef.current();
         }
       };
@@ -478,28 +441,23 @@ export function useTeachingVoicePlayback({
       setClipMeta((prev) =>
         prev.lessonKey === lessonKey && prev.stepIdx === activeStepIdx
           ? prev
-          : { lessonKey, stepIdx: activeStepIdx, words: [], cached: false }
+          : { lessonKey, stepIdx: activeStepIdx, words: [] }
       );
 
       if (route === 'silent') {
-        setVoiceEngineLabel(formatVoiceEngineLabel('silent'));
-        runTimedAnimation(mediaDurationMs, false, initialResumeMs);
+        runTimedAnimation(mediaDurationMs, initialResumeMs);
         return;
       }
 
       if (route === 'studio') {
-        setSynthesizingKey(currentStepKey);
         const clip = await fetchStepClip(activeStepIdx, staticNarration);
-        setSynthesizingKey(null);
         if (cancelled) return;
 
         if (clip) {
-          setVoiceEngineLabel(formatVoiceEngineLabel(clip.provider || voiceCatalog?.activeProvider || 'kokoro'));
           setClipMeta({
             lessonKey,
             stepIdx: activeStepIdx,
             words: clip.words,
-            cached: clip.cached,
           });
           if (clip.words.length > 0) {
             setStepTimingsState((prev) => {
@@ -549,25 +507,7 @@ export function useTeachingVoicePlayback({
         }
       }
 
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        setVoiceEngineLabel(formatVoiceEngineLabel('browser'));
-        const spokenText = sliceNarrationFromOffset(staticNarration, initialResumeMs, mediaDurationMs);
-        const utt = new SpeechSynthesisUtterance(spokenText);
-        utt.rate = speed;
-        utt.onend = () => {
-          if (!cancelled) onStepCompleteRef.current();
-        };
-        utt.onerror = () => {
-          if (!cancelled) onStepCompleteRef.current();
-        };
-        utteranceRef.current = utt;
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(utt);
-        runTimedAnimation(mediaDurationMs, true, initialResumeMs);
-      } else {
-        setVoiceEngineLabel(formatVoiceEngineLabel('silent'));
-        runTimedAnimation(mediaDurationMs, false, initialResumeMs);
-      }
+      runTimedAnimation(mediaDurationMs, initialResumeMs);
     };
 
     void startPlayback();
@@ -584,7 +524,6 @@ export function useTeachingVoicePlayback({
     staticNarration,
     staticDurationSec,
     speed,
-    voiceEnabled,
     catalogResolved,
     studioVoiceEnabled,
     selectedVoiceId,
@@ -613,28 +552,18 @@ export function useTeachingVoicePlayback({
     : clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx
       ? clipMeta.words
       : [];
-  const clipCached =
-    clipMeta.lessonKey === lessonKey && clipMeta.stepIdx === activeStepIdx ? clipMeta.cached : false;
-  const isSynthesizingVoice = Boolean(
-    isPlaying &&
-      voiceEnabled &&
-      (!catalogResolved || (studioVoiceEnabled && currentStepKey && synthesizingKey === currentStepKey))
-  );
   const voiceOptions: TeachingVoiceOptionDto[] = voiceCatalog?.voices || [];
 
   return {
     studioVoiceEnabled,
     toggleStudioVoice,
     voiceCatalogAvailable: Boolean(voiceCatalog?.available),
-    activeProvider: voiceCatalog?.activeProvider || 'browser',
+    activeProvider: voiceCatalog?.activeProvider || 'kokoro',
     voiceOptions,
     selectedVoiceId,
     selectVoicePreset,
-    voiceEngineLabel,
     activeWordTimings,
     stepWordTimingsMap,
-    clipCached,
-    isSynthesizingVoice,
     stopAudioPlayback,
     attachCurrentAudioToRecorder,
   };

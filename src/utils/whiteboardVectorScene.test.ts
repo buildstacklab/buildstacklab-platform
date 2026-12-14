@@ -78,9 +78,11 @@ const TEST_PALETTE: DiagramPalette = {
 };
 
 {
-  // 1. scaleSvgPathD preserves relative segments and arc sweep flags
+  // 1. scaleSvgPathD preserves relative segments, leading lowercase m positioning, and arc sweep flags
   const scaled = scaleSvgPathD('M 10 20 l 10 0 A 15 15 0 0 1 40 20 Z', 0, 0, 2, 10, 5);
   assert.equal(scaled, 'M 30 45 l 20 0 A 30 30 0 0 1 90 45 Z');
+  const relStart = scaleSvgPathD('m 12 10 l -4 5 z', 0, 0, 2, 100, 50);
+  assert.equal(relStart, 'm 124 70 l -8 10 z');
 
   // 2. parseSvgToVectorOps converts Mind's Eye SVG shapes into normalized 400x300 ops
   const svg = `<svg viewBox="0 0 200 100">
@@ -171,6 +173,22 @@ const TEST_PALETTE: DiagramPalette = {
   const vecEl = setupStep?.elements?.find((e) => e.type === 'vector_scene');
   assert.ok(vecEl, 'setup step should emit vector_scene when svgVisual is present');
   assert.equal(vecEl?.vectorOps?.length, 2);
+
+  // 5. Defensive un-hydrated "subject" op, labeled 0-sized ellipse, curve(x2/y2), and bottom text render cleanly
+  const subjectMock = createMockCanvas();
+  const subjectScene: TeachingBoardElementDto = {
+    id: 'vs_subject_fallback',
+    type: 'vector_scene',
+    text: 'Green Frog',
+    vectorOps: [
+      { op: 'subject', text: 'frog', x: 20, y: 40, w: 96, h: 96, color: 'green', phase: 0 },
+      { op: 'ellipse', text: 'melanin', x: 160, y: 120, w: 0, h: 0, color: 'amber', phase: 1 },
+      { op: 'curve', x: 80, y: 80, x2: 180, y2: 120, text: 'detect', color: 'blue', phase: 1 },
+      { op: 'text', text: 'Chlorophyll vs keratin', x: 40, y: 999, color: 'slate', phase: 2 },
+    ],
+  };
+  drawVectorScenePrimitive(subjectMock.ctx, subjectScene, 48, 88, 440, 245, 1.0, TEST_PALETTE.accents.green, TEST_PALETTE);
+  assert.ok(subjectMock.strokeCount() >= 3, 'subject badge, 0-sized labeled ellipse, and x2/y2 curve must all stroke');
 }
 
 console.log('OK: whiteboardVectorScene');

@@ -700,7 +700,7 @@ class TeachingBoardServiceTest {
     }
 
     @Test
-    void buildsDomainAdaptiveFallbackAndNormalizesExtendedUnicodeForNonCodingTopics() {
+    void buildsDomainAdaptiveFallbackAndNormalizesExtendedUnicodeForNonCodingTopics() throws Exception {
         GroqChatClient disabledGroq = Mockito.mock(GroqChatClient.class);
         when(disabledGroq.isConfigured()).thenReturn(false);
 
@@ -723,5 +723,103 @@ class TeachingBoardServiceTest {
 
         String cleaned = TeachingBoardService.toInkSafeAscii("Brute\u2011force \u2208 set\u2081 \u2227 ok\u2705 48\u202fh \u0394");
         assertEquals("Brute-force in set1 & ok[ok] 48 h Delta", cleaned);
+
+        // Biology fallback must stay domain-neutral (no cybersecurity Discover/Remediate/stick-figure defaults)
+        TeachingBoardLessonDto bio = service.generateLesson(new TeachingBoardRequest(
+                "Why No Green Mammals",
+                "All over the animal kingdom, animals evolved green camouflage except mammals.",
+                "Biology & Evolution",
+                4
+        ));
+        String bioJson = objectMapper.writeValueAsString(bio);
+        assertFalse(bioJson.contains("Remediate"), "biology fallback must not emit cybersecurity labels");
+        assertFalse(bioJson.contains("|actor|"), "biology fallback must not draw animals as stick-figure actors");
+    }
+
+    @Test
+    void hydratesSubjectOpsInVectorSceneAndProtectsPass1IllustrationsFromPass2Downgrade() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("primary-model"));
+
+        SvgStrokeLibraryService.RemoteHttp fakeHttp = url -> {
+            if (url.contains("/search?query=frog")) return "{\"icons\":[\"iconoven:frog\"]}";
+            if (url.contains("/search?query=deer")) return "{\"icons\":[\"tabler:deer\"]}";
+            if (url.endsWith("/iconoven/frog.svg")) {
+                return "<svg viewBox=\"0 0 24 24\"><g fill=\"none\"><path d=\"M4 12 C8 4 16 4 20 12 Z\"/></g></svg>";
+            }
+            if (url.endsWith("/tabler/deer.svg")) {
+                return "<svg viewBox=\"0 0 24 24\"><g fill=\"none\"><path d=\"M6 18 L12 6 L18 18 Z\"/></g></svg>";
+            }
+            return "{\"icons\":[]}";
+        };
+        SvgStrokeLibraryService svgLib = new SvgStrokeLibraryService(fakeHttp, "", objectMapper);
+
+        String pass1Json = """
+                {
+                  "title": "Why No Green Mammals",
+                  "topic": "Mammal Camouflage",
+                  "summary": "Fur limits green reflectance.",
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "heading": "Nature Camouflage",
+                      "visualKind": "vector_scene",
+                      "workedState": "Frog vs Mammal",
+                      "vectorOps": [
+                        { "op": "subject", "text": "frog", "x": 20, "y": 80, "w": 90, "h": 90, "color": "green", "phase": 0 },
+                        { "op": "subject", "text": "deer", "x": 220, "y": 80, "w": 90, "h": 90, "color": "amber", "phase": 0 },
+                        { "op": "subject", "text": "missingnoun", "x": 120, "y": 20, "w": 80, "h": 60, "color": "blue", "phase": 1 }
+                      ],
+                      "narration": "Compare the green frog with the woodland deer.",
+                      "cueWords": ["frog", "deer"]
+                    }
+                  ]
+                }
+                """;
+        // Simulate Pass 2 mistakenly downgrading vector_scene back into a plain actor diagram
+        String pass2Downgrade = """
+                {
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "elements": [
+                        { "id": "h1", "type": "heading", "text": "Nature Camouflage" },
+                        { "id": "vis1", "type": "diagram", "items": ["f|Frog|actor", "d|Deer|actor"], "triggerWord": "frog" }
+                      ]
+                    }
+                  ]
+                }
+                """;
+        when(mockGroq.complete(anyString(), any(), any()))
+                .thenReturn(pass1Json)
+                .thenReturn(pass2Downgrade);
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper, null, svgLib);
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "Why No Green Mammals", "Green frogs vs brown mammals in forests.", "Biology", 4));
+
+        TeachingBoardElementDto vec = lesson.getSteps().get(0).getElements().get(1);
+        assertEquals("vector_scene", vec.getType(), "Pass 1 vector_scene must survive Pass 2 downgrade to diagram");
+        assertTrue(vec.getVectorOps().stream().noneMatch(op -> "subject".equals(op.getOp())),
+                "All subject ops must hydrate into concrete drawable paths or fallback badges");
+        assertTrue(vec.getVectorOps().stream().anyMatch(op -> "path".equals(op.getOp()) && "green".equals(op.getColor())),
+                "Frog SVG path must hydrate in green");
+        assertTrue(vec.getVectorOps().stream().anyMatch(op -> "path".equals(op.getOp()) && "amber".equals(op.getColor())),
+                "Deer SVG path must hydrate in amber");
+        assertTrue(vec.getVectorOps().stream().anyMatch(op -> "text".equals(op.getOp()) && op.getText().contains("Missingnoun")),
+                "Missing SVG noun must gracefully fall back to a labeled badge instead of vanishing");
+
+        // Empty table elements emitted by Pass 2 must derive real rows from sibling notes instead of "State | Detail"
+        TeachingBoardElementDto emptyTable = new TeachingBoardElementDto("table", "Trade-offs", 56, 102, 460, 210, 0, 0, "green", List.of());
+        TeachingBoardElementDto n1 = new TeachingBoardElementDto("handwrite", "Green: traps heat", 554, 120, 420, 40, 0, 0, "green", List.of());
+        TeachingBoardElementDto n2 = new TeachingBoardElementDto("handwrite", "Brown: sheds heat", 554, 170, 420, 40, 0, 0, "amber", List.of());
+        TeachingBoardStepDto tblStep = new TeachingBoardStepDto(1, "Trade-offs", "Compare green vs brown fur.", 20, List.of(emptyTable, n1, n2));
+        TeachingBoardLessonDto tblLesson = new TeachingBoardLessonDto("Trade-offs", "Heat", "Summary", 4, "AI", List.of(tblStep));
+        service.normalizeLesson(tblLesson, "Trade-offs", "Heat", 4, "AI");
+        List<String> tableItems = tblLesson.getSteps().get(0).getElements().get(0).getItems();
+        assertTrue(tableItems.size() >= 3);
+        assertEquals("Green | traps heat", tableItems.get(1));
+        assertEquals("Brown | sheds heat", tableItems.get(2));
     }
 }

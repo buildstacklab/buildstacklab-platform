@@ -203,11 +203,12 @@ export function getBoardZoneRect(stepIndex: number, totalSteps: number): BoardRe
 }
 
 /** Returns the tight world bounding rectangle enclosing all steps on the continuous whiteboard. */
-export function getBoardOverviewRect(totalSteps: number): BoardRect {
+export function getBoardOverviewRect(totalSteps: number, renderedSteps = totalSteps): BoardRect {
   const safeTotal = Math.max(1, totalSteps);
   const cols = safeTotal <= 1 ? 1 : safeTotal <= 4 ? 2 : 3;
-  const usedCols = Math.min(cols, safeTotal);
-  const rows = Math.ceil(safeTotal / cols);
+  const visibleSteps = Math.min(safeTotal, Math.max(1, renderedSteps));
+  const usedCols = Math.min(cols, visibleSteps);
+  const rows = Math.ceil(visibleSteps / cols);
   return {
     x: 0,
     y: 0,
@@ -227,7 +228,7 @@ export function computeCameraForTarget(
   const ch = Math.max(240, viewportH);
   const fitW = (cw - padding * 2) / Math.max(1, target.width);
   const fitH = (ch - padding * 2) / Math.max(1, target.height);
-  const zoom = Math.min(1.38, Math.max(0.22, Math.min(fitW, fitH)));
+  const zoom = Math.min(1.52, Math.max(0.22, Math.min(fitW, fitH)));
   return {
     zoom,
     pan: {
@@ -333,7 +334,7 @@ function createInkTokenResolver(
   };
 }
 
-/** Uses flowing cursive script for short plain-English margin notes, and crisp italic print for equations/code. */
+/** Uses flowing casual font script for short plain-English margin notes, and crisp casual print for equations/code. */
 export function chooseAnnotationInkStyle(text: string): HandwritingFontStyle {
   const trimmed = (text || '').trim();
   if (!trimmed || trimmed.length > 28) return 'print';
@@ -350,28 +351,30 @@ function drawHeading(
   palette: Palette
 ): { box: MeasuredBox; tip: InkTip | null } {
   const title = el.text || '';
+  const headingMaxW = 910;
   const weights = [0.74, 0.26] as const;
   const txtProg = allocWeightedSlot(p, 0, weights);
   const ulProg = allocWeightedSlot(p, 1, weights);
+  const fitted = fitHandwrittenTextToHeight(title, headingMaxW, 34, 21.5, 'print', 13.5);
   const inkRes = drawHandwrittenText(ctx, title, x, y, txtProg, {
     color: palette.isPaper ? palette.textPrimary : accent.text,
-    fontSize: 22,
-    maxWidth: 740,
+    fontSize: fitted.fontSize,
+    maxWidth: headingMaxW,
     style: 'print',
-    penWidth: 2.25,
+    penWidth: 2.15,
   });
-  const lineW = Math.min(640, Math.max(150, inkRes.width + 14));
-  const ulY = y + Math.max(30, inkRes.height + 2);
+  const lineW = Math.min(headingMaxW, Math.max(150, inkRes.width + 14));
+  const ulY = y + Math.min(35, Math.max(28, inkRes.height + 2));
 
   let ulTip: InkTip | null = null;
   if (ulProg > 0.005) {
     const gen = getSharedRoughGenerator();
-    const underline = getCachedDrawable(`hd_${x}_${y}_${lineW}`, () =>
+    const underline = getCachedDrawable(`hd_${x}_${y}_${lineW}_${ulY}`, () =>
       gen.line(x, ulY, x + lineW, ulY + 1, { stroke: accent.stroke, roughness: 0.9, seed: stableHash(title) })
     );
     ulTip = drawRoughDrawableProgressively(ctx, underline, ulProg, accent.stroke, 2.1);
   }
-  return { box: { x, y, width: lineW, height: Math.max(38, inkRes.height + 8) }, tip: ulTip || inkRes.tip };
+  return { box: { x, y, width: lineW, height: Math.max(36, Math.min(40, inkRes.height + 8)) }, tip: ulTip || inkRes.tip };
 }
 
 function samplePlotCurvePoints(
@@ -933,7 +936,17 @@ function drawFlowPrimitive(
   palette: Palette
 ): { box: MeasuredBox; tip: InkTip | null } {
   const gen = getSharedRoughGenerator();
-  const stages = (el.items && el.items.length > 0 ? el.items : el.layers && el.layers.length > 0 ? el.layers : ['Input', 'Transform', 'Output']).slice(0, 4);
+  const parsedTextStages = !el.items?.length && !el.layers?.length && el.text
+    ? el.text.split(/\s*(?:->|=>|\||,)\s*/).map((s) => s.trim()).filter(Boolean)
+    : [];
+  const rawStages = el.items && el.items.length > 0
+    ? el.items
+    : el.layers && el.layers.length > 0
+      ? el.layers
+      : parsedTextStages.length >= 2
+        ? parsedTextStages
+        : ['Step 1', 'Step 2', 'Step 3'];
+  const stages = rawStages.slice(0, 4);
   const topOffset = el.text ? 34 : 8;
   let tip: InkTip | null = null;
   const weights = [el.text ? 0.14 : 0.01, 0.86] as const;

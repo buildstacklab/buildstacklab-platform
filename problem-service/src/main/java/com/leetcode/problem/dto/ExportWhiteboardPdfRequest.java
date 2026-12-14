@@ -20,6 +20,10 @@ public class ExportWhiteboardPdfRequest {
     @Size(max = 30)
     private List<String> sceneImages;
 
+    @Schema(description = "Export mode: STUDY (default full study guide) or SCENES_ONLY (one landscape page per scene snapshot)")
+    @Size(max = 32)
+    private String mode;
+
     public String getTitle() {
         return title;
     }
@@ -42,5 +46,13 @@ public class ExportWhiteboardPdfRequest {
 
     public void setSceneImages(List<String> sceneImages) {
         this.sceneImages = sceneImages;
+    }
+
+    public String getMode() {
+        return mode;
+    }
+
+    public void setMode(String mode) {
+        this.mode = mode;
     }
 }

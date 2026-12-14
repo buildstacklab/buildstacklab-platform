@@ -21,7 +21,7 @@ import {
 
 const SCENE_W = 400;
 const SCENE_H = 300;
-const MAX_SVG_OPS = 48;
+const MAX_SVG_OPS = 72;
 
 const SVG_CMD_ARITY: Record<string, number> = {
   M: 2, L: 2, T: 2,
@@ -91,9 +91,13 @@ export function scaleSvgPathD(
   const out: string[] = [];
   let cmd = '';
   let argIdx = 0;
+  let seenCmd = false;
+  let isFirstMoveCmd = false;
 
   for (const tok of tokens) {
     if (/^[A-Za-z]$/.test(tok)) {
+      isFirstMoveCmd = !seenCmd && tok.toUpperCase() === 'M';
+      seenCmd = true;
       cmd = tok;
       argIdx = 0;
       out.push(tok);
@@ -102,7 +106,8 @@ export function scaleSvgPathD(
     const val = Number.parseFloat(tok);
     if (!Number.isFinite(val)) continue;
     const upper = cmd.toUpperCase();
-    const isRel = cmd !== upper;
+    // Per SVG spec, a leading lowercase 'm' at path start treats its first (x,y) pair as absolute
+    const isRel = cmd !== upper && !(isFirstMoveCmd && argIdx < 2);
     const arity = SVG_CMD_ARITY[upper] ?? 2;
     const mod = arity > 0 ? argIdx % arity : 0;
 
@@ -248,6 +253,27 @@ function toWorldPairs(raw: number[] | undefined, ox: number, oy: number, scale: 
   return pairs;
 }
 
+function resolveVectorShapeBox(
+  op: VectorOpDto,
+  ox: number,
+  oy: number,
+  scale: number,
+  defaultW: number,
+  defaultH: number
+): { cx: number; cy: number; sw: number; sh: number } {
+  const kind = (op.op || '').toLowerCase();
+  const label = (op.text || '').trim();
+  const minTextW = label ? Math.min(148, Math.max(48, label.length * 7.2 + 16)) * Math.max(0.75, scale) : 0;
+  const minTextH = label ? 26 * Math.max(0.75, scale) : 0;
+  const rawW = (op.w ?? 0) > 0 ? op.w! : kind === 'circle' && (op.h ?? 0) > 0 ? op.h! : defaultW;
+  const rawH = (op.h ?? 0) > 0 ? op.h! : kind === 'circle' && (op.w ?? 0) > 0 ? op.w! : defaultH;
+  const sw = Math.max(rawW * scale, minTextW);
+  const sh = Math.max(rawH * scale, minTextH);
+  const cx = kind === 'rect' ? ox + (op.x ?? 0) * scale + sw * 0.5 : ox + (op.x ?? 0) * scale;
+  const cy = kind === 'rect' ? oy + (op.y ?? 0) * scale + sh * 0.5 : oy + (op.y ?? 0) * scale;
+  return { cx, cy, sw, sh };
+}
+
 function buildScaledVectorDrawable(
   op: VectorOpDto,
   cacheKey: string,
@@ -260,8 +286,8 @@ function buildScaledVectorDrawable(
   const kind = (op.op || '').toLowerCase();
   const gen = getSharedRoughGenerator();
   const baseOpts: Record<string, unknown> = {
-    roughness: 0.72,
-    bowing: 0.55,
+    roughness: 0.15,
+    bowing: 0.18,
     seed,
     ...(fillColor
       ? { fill: fillColor, fillStyle: 'hachure', fillWeight: 1.5, hachureAngle: -38, hachureGap: 8.5, stroke: 'none', strokeWidth: 0 }
@@ -275,20 +301,16 @@ function buildScaledVectorDrawable(
         return gen.path(d || 'M 0 0', baseOpts);
       }
       if (kind === 'rect') {
-        const rx = ox + (op.x ?? 0) * scale;
-        const ry = oy + (op.y ?? 0) * scale;
-        const rw = Math.max(4, (op.w ?? 24) * scale);
-        const rh = Math.max(4, (op.h ?? 24) * scale);
-        return gen.rectangle(rx, ry, rw, rh, baseOpts);
+        const box = resolveVectorShapeBox(op, ox, oy, scale, 24, 24);
+        return gen.rectangle(box.cx - box.sw * 0.5, box.cy - box.sh * 0.5, box.sw, box.sh, baseOpts);
       }
       if (kind === 'circle') {
-        const diam = Math.max(6, (op.w || op.h || 28) * scale);
-        return gen.circle(ox + (op.x ?? 0) * scale, oy + (op.y ?? 0) * scale, diam, baseOpts);
+        const box = resolveVectorShapeBox(op, ox, oy, scale, 28, 28);
+        return gen.circle(box.cx, box.cy, Math.max(6, box.sw, box.sh), baseOpts);
       }
       if (kind === 'ellipse') {
-        const ew = Math.max(6, (op.w ?? 36) * scale);
-        const eh = Math.max(6, (op.h ?? 24) * scale);
-        return gen.ellipse(ox + (op.x ?? 0) * scale, oy + (op.y ?? 0) * scale, ew, eh, baseOpts);
+        const box = resolveVectorShapeBox(op, ox, oy, scale, 36, 24);
+        return gen.ellipse(box.cx, box.cy, Math.max(6, box.sw), Math.max(6, box.sh), baseOpts);
       }
       if (kind === 'line' || kind === 'arrow') {
         return gen.line(
@@ -296,10 +318,17 @@ function buildScaledVectorDrawable(
           oy + (op.y ?? 0) * scale,
           ox + (op.x2 ?? (op.x ?? 0) + 40) * scale,
           oy + (op.y2 ?? op.y ?? 0) * scale,
-          { roughness: 0.55, bowing: 0.4, seed }
+          { roughness: 0.15, bowing: 0.18, seed }
         );
       }
-      const pairs = toWorldPairs(op.points, ox, oy, scale);
+      let pairs = toWorldPairs(op.points, ox, oy, scale);
+      if (kind === 'curve' && pairs.length < 2 && (typeof op.x2 === 'number' || typeof op.y2 === 'number')) {
+        const sx = ox + (op.x ?? 0) * scale;
+        const sy = oy + (op.y ?? 0) * scale;
+        const ex = ox + (op.x2 ?? (op.x ?? 0) + 40) * scale;
+        const ey = oy + (op.y2 ?? op.y ?? 0) * scale;
+        pairs = [[sx, sy], [(sx + ex) * 0.5, Math.min(sy, ey) - 18 * scale], [ex, ey]];
+      }
       if (pairs.length < 2) return gen.line(0, 0, 0, 0, { seed });
       if (kind === 'curve') return gen.curve(pairs, baseOpts);
       if (fillColor && pairs.length >= 3) return gen.polygon(pairs, baseOpts);
@@ -319,7 +348,9 @@ function renderSingleVectorOp(
   oy: number,
   scale: number,
   boardX: number,
+  boardY: number,
   boardW: number,
+  boardH: number,
   seed: number,
   fallbackAccent: DiagramAccentStyle,
   palette: DiagramPalette
@@ -329,12 +360,34 @@ function renderSingleVectorOp(
   const opAccent = palette.accents[colorKey] || fallbackAccent;
   const strokeColor = colorKey === 'slate' ? palette.textPrimary : opAccent.stroke;
 
+  if (kind === 'subject') {
+    const label = (op.text || '').trim();
+    if (!label) return null;
+    const sw = Math.max(48, (op.w || 96) * scale);
+    const sh = Math.max(32, (op.h || 52) * scale);
+    const sx = clampDiagramValue(ox + (op.x ?? 0) * scale, boardX + 4, boardX + boardW - sw - 4);
+    const sy = clampDiagramValue(oy + (op.y ?? 0) * scale, boardY + 20, boardY + boardH - sh - 4);
+    const d = getCachedRoughDrawable(`vs_sub_${seed}_${idx}`, () =>
+      getSharedRoughGenerator().ellipse(sx + sw * 0.5, sy + sh * 0.5, sw * 0.9, sh * 0.65, { roughness: 0.45, seed: seed + idx })
+    );
+    const tip = drawRoughDrawableProgressively(ctx, d, Math.min(1, slot / 0.7), strokeColor, 1.85);
+    drawAlignedHandwrittenText(ctx, fitInkLabel(label, 12, sw - 8), sx + 4, sy + sh * 0.5 - 7, Math.max(0, (slot - 0.3) / 0.7), {
+      color: opAccent.text,
+      fontSize: 12,
+      maxWidth: sw - 8,
+      style: 'print',
+      penWidth: 1.25,
+      align: 'center',
+    });
+    return tip;
+  }
+
   if (kind === 'text') {
     const label = (op.text || '').trim();
     if (!label) return null;
     const fontSize = Math.max(10.5, Math.min(16, 13.5 * Math.max(0.78, scale)));
     const tx = clampDiagramValue(ox + (op.x ?? 0) * scale, boardX + 4, boardX + boardW - 36);
-    const ty = oy + (op.y ?? 0) * scale;
+    const ty = clampDiagramValue(oy + (op.y ?? 0) * scale, boardY + 4, boardY + Math.max(24, boardH - 18));
     const availW = Math.max(36, boardX + boardW - tx - 4);
     const res = drawAlignedHandwrittenText(ctx, fitInkLabel(label, fontSize, availW), tx, ty, slot, {
       color: colorKey === 'slate' ? palette.textPrimary : opAccent.text,
@@ -367,27 +420,43 @@ function renderSingleVectorOp(
   const tip = drawRoughDrawableProgressively(ctx, drawable, slot, strokeColor, 2.05);
   ctx.restore();
 
-  if (kind === 'arrow') {
+  if (kind === 'arrow' || kind === 'curve') {
     const x1 = ox + (op.x ?? 0) * scale;
     const y1 = oy + (op.y ?? 0) * scale;
     const x2 = ox + (op.x2 ?? (op.x ?? 0) + 40) * scale;
     const y2 = oy + (op.y2 ?? op.y ?? 0) * scale;
-    if (slot > 0.72) {
+    if (kind === 'arrow' && slot > 0.72) {
       drawInkArrowHead(ctx, x2, y2, Math.atan2(y2 - y1, x2 - x1), strokeColor, 7.5);
     }
     if (op.text && slot > 0.55) {
+      const lbl = fitInkLabel(op.text, 11.5, 68);
       const mostlyVertical = Math.abs(x2 - x1) < 18;
-      const mx = mostlyVertical ? (x1 + x2) * 0.5 + 8 : (x1 + x2) * 0.5 - 32;
-      const my = mostlyVertical ? (y1 + y2) * 0.5 - 8 : (y1 + y2) * 0.5 - 18;
-      drawAlignedHandwrittenText(ctx, fitInkLabel(op.text, 11.5, 64), mx, my, (slot - 0.55) / 0.45, {
+      const mx = mostlyVertical ? (x1 + x2) * 0.5 + 8 : (x1 + x2) * 0.5 - 34;
+      const my = mostlyVertical ? (y1 + y2) * 0.5 - 8 : (y1 + y2) * 0.5 - 21;
+      ctx.save();
+      ctx.fillStyle = palette.sectionBg;
+      ctx.fillRect(mostlyVertical ? mx - 2 : mx + 6, my - 1, mostlyVertical ? 58 : 56, 15);
+      ctx.restore();
+      drawAlignedHandwrittenText(ctx, lbl, mx, my, (slot - 0.55) / 0.45, {
         color: opAccent.text,
         fontSize: 11.5,
-        maxWidth: 64,
+        maxWidth: 68,
         style: 'print',
         penWidth: 1.2,
         align: mostlyVertical ? 'left' : 'center',
       });
     }
+  } else if ((kind === 'rect' || kind === 'circle' || kind === 'ellipse') && op.text && slot > 0.45) {
+    const box = resolveVectorShapeBox(op, ox, oy, scale, kind === 'ellipse' ? 36 : 24, 24);
+    const maxW = Math.max(40, box.sw - 8);
+    drawAlignedHandwrittenText(ctx, fitInkLabel(op.text, 11.5, maxW), box.cx - maxW * 0.5, box.cy - 7, (slot - 0.45) / 0.55, {
+      color: opAccent.text,
+      fontSize: 11.5,
+      maxWidth: maxW,
+      style: 'print',
+      penWidth: 1.2,
+      align: 'center',
+    });
   }
 
   return tip;
@@ -445,7 +514,7 @@ export function drawVectorScenePrimitive(
     group.b.forEach(({ op, origIdx }, itemIdx) => {
       const slot = allocSequentialSlot(phProg, itemIdx, group.b.length);
       if (slot <= 0.005) return;
-      const t = renderSingleVectorOp(ctx, op, slot, origIdx, ox, oy, scale, x, w, seed, accent, palette);
+      const t = renderSingleVectorOp(ctx, op, slot, origIdx, ox, oy, scale, x, y, w, h, seed, accent, palette);
       if (t) tip = t;
     });
   });

@@ -9,8 +9,8 @@ Line rules:
 {"kind":"beat","speak":"<1 clear sentence <=20 words>","element":{"id":"q1","type":"handwrite|worked_array|table|flow|tree_graph|balance_scale|timeline_bars|math_plot|grid_matrix|diagram|vector_scene|sketch|code_spotlight|callout","text":"...","items":[...],"activeIndices":[...],"layers":[...],"vectorOps":[...],"xLabel":"...","yLabel":"...","curve":"...","icon":"...","color":"slate|blue|green|amber|red|violet"}}
 
 Visual recipes when explaining non-text concepts:
-- Physical objects/optics/circuits/anatomy/geometry: use `vector_scene` with `vectorOps` in a 400x300 box (`op`: `path|curve|poly|line|rect|ellipse|circle|arrow|text`, `phase`: 0=outline, 1=detail, 2=labels).
-- Architectures/pipelines/state machines: use `diagram` with `items` (`"id|label|box|circle|cylinder|cloud|diamond|actor|stack|queue|group|state"`) and `layers` (`"from->to|label|style|state"`).
+- Physical objects/animals/biology/optics/circuits/anatomy/geometry: use `vector_scene` with `vectorOps` in a 400x300 box (`op`: `subject|path|curve|poly|line|rect|ellipse|circle|arrow|text`, `phase`: 0=outline, 1=detail, 2=labels). Use `op: "subject"` with concrete 1-word nouns (`frog`, `bird`, `deer`, `fox`, `leaf`, `feather`, `eye`, `sun`, `dna`, `brain`, `heart`, `atom`) placed cleanly at `[x, y, w, h]` plus arrows/curves/text!
+- Software architectures/pipelines/state machines: use `diagram` with `items` (`"id|label|box|circle|cylinder|cloud|diamond|actor|stack|queue|group|state"`) and `layers` (`"from->to|label|style|state"`). Never use `actor` stick-figures or `cylinder` DBs for animals or biology!
 - 2D DP / mazes / BFS grids: use `grid_matrix` with `items` (`"S@start | . | #@wall | G@goal"`) and `layers` (`"0,0->0,1|+1"`).
 - Calculus / functions / inequalities: use `math_plot` with `curve` (`"sin(x); cos(x)"`), `xLabel` (`"x | -4..4"`), and optional `items` (`"shade|0|3|Area"`, `"tangent|1|slope"`).
 

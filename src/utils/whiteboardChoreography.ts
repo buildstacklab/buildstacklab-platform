@@ -79,8 +79,8 @@ export interface ChoreographySample {
 }
 
 export const LEFT_ZONE_X = 48;
-export const LEFT_ZONE_MAX_W = 476;
-export const RIGHT_ZONE_X = 554;
+export const LEFT_ZONE_MAX_W = 516;
+export const RIGHT_ZONE_X = 588;
 export const SAFE_BOTTOM_Y = STEP_BAND_HEIGHT - 84;
 
 function cleanToken(w: string): string {
@@ -122,17 +122,19 @@ export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: num
     return Math.max(145, Math.min(240, explicitH ?? 68 + bars * 32));
   }
   if (type === 'vector_scene') {
-    return Math.max(200, Math.min(300, explicitH ?? 245));
+    return Math.max(220, Math.min(340, explicitH ?? 280));
   }
   if (type === 'grid_matrix') {
     const rows = Math.min(8, Math.max(2, el.items?.length || 3));
-    return Math.max(175, Math.min(300, explicitH ?? 74 + rows * 38));
+    return Math.max(195, Math.min(330, explicitH ?? 78 + rows * 40));
   }
   if (type === 'math_plot') {
-    return Math.max(205, Math.min(290, explicitH ?? 240));
+    return Math.max(220, Math.min(330, explicitH ?? 275));
   }
   if (type === 'diagram') {
-    return Math.max(200, Math.min(310, explicitH ?? 250));
+    const itemCount = el.items?.length ?? 0;
+    const denseH = itemCount >= 5 ? 360 : itemCount >= 4 ? 335 : 295;
+    return Math.max(220, Math.min(375, explicitH ?? denseH));
   }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = Math.min(6, Math.max(2, wrapCodeSnippetLines(el.text || '', 72, 6).length));
@@ -165,23 +167,32 @@ export function placeColumnElement(
   targetX: number,
   maxW: number,
   cursorY: number,
-  minW = 220
+  minW = 220,
+  bottomFloorY = SAFE_BOTTOM_Y
 ): number {
   const type = (el.type || '').toLowerCase();
   const isTextNote = type === 'handwrite' || type === 'callout' || type === 'highlight';
+  const isRichVisual =
+    type === 'diagram' ||
+    type === 'vector_scene' ||
+    type === 'grid_matrix' ||
+    type === 'math_plot' ||
+    type === 'table' ||
+    type === 'tree_graph' ||
+    type === 'timeline_bars';
   const explicitW = positiveDim(el.width);
-  let w = Math.min(maxW, Math.max(minW, explicitW ?? maxW));
+  let w = isRichVisual ? maxW : Math.min(maxW, Math.max(minW, explicitW ?? maxW));
   let h = estimateElementHeight({ ...el, width: w, height: undefined }, w);
   if (isTextNote && w < maxW && h > 72) {
     w = maxW;
     h = estimateElementHeight({ ...el, width: w, height: undefined }, w);
   }
 
-  // Strictly monotonic vertical cursor so stacked elements never inherit stale server gaps or overflow SAFE_BOTTOM_Y
+  // Strictly monotonic vertical cursor so stacked elements never inherit stale server gaps or overflow bottomFloorY
   const startFloor = cursorY;
   const y = startFloor;
-  if (y + h > SAFE_BOTTOM_Y && startFloor < SAFE_BOTTOM_Y - 36) {
-    const remainingH = Math.max(34, SAFE_BOTTOM_Y - y);
+  if (y + h > bottomFloorY && startFloor < bottomFloorY - 36) {
+    const remainingH = Math.max(34, bottomFloorY - y);
     if (isTextNote) {
       const text = el.text || '';
       const pad = type === 'handwrite' ? 0 : 24;
@@ -245,14 +256,15 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
     }
   }
 
+  const colBottomFloor = fullWidthElements.length > 0 ? SAFE_BOTTOM_Y - 126 : SAFE_BOTTOM_Y;
   const leftRightEdge = LEFT_ZONE_X + LEFT_ZONE_MAX_W;
   for (const el of columnElements) {
     if (isRightColumnNote(el)) {
       const targetX = hasLeftVisual ? Math.max(RIGHT_ZONE_X, el.x ?? RIGHT_ZONE_X) : Math.max(LEFT_ZONE_X, el.x ?? LEFT_ZONE_X);
-      rightCursorY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, rightCursorY);
+      rightCursorY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, rightCursorY, 220, colBottomFloor);
     } else {
       const targetX = Math.max(LEFT_ZONE_X, Math.min(96, el.x ?? LEFT_ZONE_X));
-      leftCursorY = placeColumnElement(el, targetX, Math.max(220, leftRightEdge - targetX), leftCursorY) + 2;
+      leftCursorY = placeColumnElement(el, targetX, Math.max(220, leftRightEdge - targetX), leftCursorY, 220, colBottomFloor) + 2;
     }
     if (el.id) byId.set(el.id, el);
   }
@@ -491,9 +503,16 @@ export function compileLessonChoreography(
     const durationMs = typeof liveMeta._liveStreamDurationMs === 'number'
       ? Math.max(500, liveMeta._liveStreamDurationMs)
       : Math.max(7500, timedMs || (rawStep.durationSec || 35) * 1000);
+    const rawElements = rawStep.elements || [];
+    const withHeading =
+      !liveMeta._liveQaLayout &&
+      rawStep.heading &&
+      !rawElements.some((e) => (e.type || '').toLowerCase() === 'heading')
+        ? [{ id: `auto_h_${stepIndex}`, type: 'heading', zone: 'header', text: rawStep.heading, color: 'slate' }, ...rawElements]
+        : rawElements;
     const resolvedElements = liveMeta._liveQaLayout
-      ? (rawStep.elements || [])
-      : resolveZoneLayout(rawStep.elements || []);
+      ? rawElements
+      : resolveZoneLayout(withHeading);
     const resolvedStep: TeachingBoardStepDto = { ...rawStep, elements: resolvedElements };
     const zoneRect = getBoardZoneRect(stepIndex, rawSteps.length);
     const tokens = timings && timings.length > 0

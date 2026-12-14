@@ -186,7 +186,7 @@ public class GroqChatClient {
                     + (finishReason.isEmpty() ? "unknown" : finishReason) + ")");
         }
         return rawContent;
-    }
+    } 
 
     /**
      * Parses one SSE line from Groq's chat/completions stream.

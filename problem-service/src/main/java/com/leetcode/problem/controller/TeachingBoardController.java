@@ -209,7 +209,8 @@ public class TeachingBoardController {
         byte[] pdfBytes = whiteboardPdfService.buildLessonPdf(
                 request.getTitle(),
                 request.getLesson(),
-                request.getSceneImages()
+                request.getSceneImages(),
+                request.getMode()
         );
         return pdfResponse(pdfBytes, request.getTitle(), request.getLesson().getTitle());
     }

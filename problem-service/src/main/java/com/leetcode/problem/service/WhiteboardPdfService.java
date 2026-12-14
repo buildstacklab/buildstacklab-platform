@@ -43,10 +43,15 @@ public class WhiteboardPdfService {
     private static final Color CALLOUT_BG = new Color(248, 250, 252);
 
     public byte[] buildLessonPdf(String titleOverride, TeachingBoardLessonDto lesson, List<String> sceneImages) throws IOException {
+        return buildLessonPdf(titleOverride, lesson, sceneImages, "STUDY");
+    }
+
+    public byte[] buildLessonPdf(String titleOverride, TeachingBoardLessonDto lesson, List<String> sceneImages, String mode) throws IOException {
         if (lesson == null || lesson.getSteps() == null || lesson.getSteps().isEmpty()) {
             throw new IllegalArgumentException("Lesson must contain at least one scene to export as PDF");
         }
 
+        boolean scenesOnly = mode != null && "SCENES_ONLY".equalsIgnoreCase(mode.trim());
         String docTitle = firstNonBlank(titleOverride, lesson.getTitle(), lesson.getTopic(), "Whiteboard Study Guide");
         List<TeachingBoardStepDto> steps = lesson.getSteps();
 
@@ -54,6 +59,10 @@ public class WhiteboardPdfService {
             PDType1Font fontBold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
             PDType1Font fontRegular = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
             PDType1Font fontMono = new PDType1Font(Standard14Fonts.FontName.COURIER);
+
+            if (scenesOnly) {
+                return buildScenesOnlyPdf(doc, baos, fontBold, fontRegular, docTitle, steps, sceneImages);
+            }
 
             PdfWriter writer = new PdfWriter(doc, fontBold, fontRegular);
             writer.writeCoverHeader(docTitle, lesson, steps.size());
@@ -151,6 +160,77 @@ public class WhiteboardPdfService {
                 cs.endText();
             }
         }
+    }
+
+    private byte[] buildScenesOnlyPdf(
+            PDDocument doc,
+            ByteArrayOutputStream baos,
+            PDType1Font fontBold,
+            PDType1Font fontRegular,
+            String docTitle,
+            List<TeachingBoardStepDto> steps,
+            List<String> sceneImages
+    ) throws IOException {
+        PDRectangle landscapeA4 = new PDRectangle(PDRectangle.A4.getHeight(), PDRectangle.A4.getWidth());
+        float pageW = landscapeA4.getWidth();
+        float pageH = landscapeA4.getHeight();
+        float marginX = 28f;
+        float marginY = 28f;
+        float headerH = 24f;
+        float maxW = pageW - marginX * 2f;
+        float maxH = pageH - marginY * 2f - headerH;
+
+        int totalImageBytes = 0;
+        for (int i = 0; i < steps.size(); i++) {
+            TeachingBoardStepDto step = steps.get(i);
+            PDPage page = new PDPage(landscapeA4);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                String heading = firstNonBlank(step.getHeading(), "Scene " + (i + 1));
+                String headerText = sanitizePdfText(
+                        docTitle + "  -  Scene " + (i + 1) + "/" + steps.size() + ": " + heading,
+                        false
+                );
+                cs.beginText();
+                cs.setFont(fontBold, 11f);
+                cs.setNonStrokingColor(INK_DARK);
+                cs.newLineAtOffset(marginX, pageH - marginY - 11f);
+                cs.showText(headerText.length() > 110 ? headerText.substring(0, 107) + "..." : headerText);
+                cs.endText();
+
+                String rawImg = (sceneImages != null && i < sceneImages.size()) ? sceneImages.get(i) : null;
+                byte[] imgBytes = decodeBase64Image(rawImg);
+                if (imgBytes != null && totalImageBytes + imgBytes.length <= MAX_TOTAL_IMAGE_BYTES) {
+                    totalImageBytes += imgBytes.length;
+                    PDImageXObject pdImg = PDImageXObject.createFromByteArray(doc, imgBytes, "scene-" + (i + 1));
+                    float naturalW = Math.max(1f, pdImg.getWidth());
+                    float naturalH = Math.max(1f, pdImg.getHeight());
+                    float scale = Math.min(maxW / naturalW, maxH / naturalH);
+                    float drawW = naturalW * scale;
+                    float drawH = naturalH * scale;
+                    float drawX = marginX + (maxW - drawW) / 2f;
+                    float drawY = marginY + (maxH - drawH) / 2f;
+
+                    cs.setNonStrokingColor(CALLOUT_BG);
+                    cs.addRect(drawX - 1f, drawY - 1f, drawW + 2f, drawH + 2f);
+                    cs.fill();
+                    cs.drawImage(pdImg, drawX, drawY, drawW, drawH);
+                    cs.setStrokingColor(BORDER_SLATE);
+                    cs.setLineWidth(0.75f);
+                    cs.addRect(drawX, drawY, drawW, drawH);
+                    cs.stroke();
+                } else {
+                    cs.beginText();
+                    cs.setFont(fontRegular, 10f);
+                    cs.setNonStrokingColor(INK_MUTED);
+                    cs.newLineAtOffset(marginX, pageH / 2f);
+                    cs.showText("Scene snapshot unavailable for Scene " + (i + 1));
+                    cs.endText();
+                }
+            }
+        }
+        doc.save(baos);
+        return baos.toByteArray();
     }
 
     private static List<String> extractReadableNotes(TeachingBoardStepDto step) {

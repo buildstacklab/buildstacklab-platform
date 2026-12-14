@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   buildHandwrittenLayout,
+  buildInkStrokeOutline,
   computePenTravelTip,
   defaultPenWidth,
   findTokenBoxInLayout,
@@ -106,4 +107,28 @@ import {
     null,
     'horizontal dash must remain a normal stroke rather than collapsing to a dot'
   );
+
+  // 13. Short punctuation strokes (apostrophes, quotes) render visible non-collapsed outlines (>= 0.8px)
+  const apostropheLayout = buildHandwrittenLayout("'", 16, 300, 'print');
+  assert.equal(apostropheLayout.segments.length, 1);
+  const apoOutline = buildInkStrokeOutline(
+    apostropheLayout.segments[0].points.map((p) => [p.x, p.y, p.p]),
+    defaultPenWidth(16),
+    16
+  );
+  const apoXs = apoOutline.map((pt) => pt[0]);
+  assert.ok(Math.max(...apoXs) - Math.min(...apoXs) >= 1.0, 'apostrophe outline must not collapse to 0.02px');
+
+  // 14. Small-font glyphs with sharp crossbars ('t' at 9.5px) preserve top stem and full crossbar width
+  const smallTLayout = buildHandwrittenLayout('t', 9.5, 160, 'print', 1.1);
+  assert.equal(smallTLayout.segments.length, 1);
+  const tOutline = buildInkStrokeOutline(
+    smallTLayout.segments[0].points.map((p) => [p.x, p.y, p.p]),
+    1.1,
+    9.5
+  );
+  const tXs = tOutline.map((pt) => pt[0]);
+  const tYs = tOutline.map((pt) => pt[1]);
+  assert.ok(Math.max(...tXs) - Math.min(...tXs) >= 4.0, 'small t crossbar width must not be chewed away');
+  assert.ok(Math.min(...tYs) <= 1.2, `small t ascender top must stay intact, got minY=${Math.min(...tYs)}`);
 }
