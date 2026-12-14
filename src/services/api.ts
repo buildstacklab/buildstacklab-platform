@@ -23,11 +23,13 @@ import type {
   ProblemDto,
   ProblemGenerationOptions,
   ProblemIllustrationDto,
+  PublicSharedBoardDto,
   ResearchPaperGenerationOptions,
   RunCodeResponseDto,
   SaveWhiteboardRequest,
   SavedWhiteboardDetailDto,
   SavedWhiteboardSummaryDto,
+  ShareStatusDto,
   SpatialMentalModelDto,
   SpatialMentalModelRequest,
   SubmissionRecordDto,
@@ -64,14 +66,17 @@ export const sdkClient = createBuildStackClient({
   token: readAuthToken,
 });
 
-const billingFetch = async <T>(
+const apiJsonFetch = async <T>(
   path: string,
-  method: 'GET' | 'POST',
-  body?: Record<string, unknown>
+  method: 'GET' | 'POST' | 'DELETE',
+  body?: Record<string, unknown>,
+  withAuth = true
 ): Promise<T> => {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  const token = readAuthToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (withAuth) {
+    const token = readAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
   if (body) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${ORIGIN_BASE}${path}`, {
     method,
@@ -80,7 +85,7 @@ const billingFetch = async <T>(
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
-    throw new Error(typeof data.error === 'string' ? data.error : typeof data.message === 'string' ? data.message : `Billing request failed (${res.status})`);
+    throw new Error(typeof data.error === 'string' ? data.error : typeof data.message === 'string' ? data.message : `Request failed (${res.status})`);
   }
   return data as T;
 };
@@ -544,15 +549,28 @@ export const api = {
       return true;
     }, false),
 
-  // Billing & Stripe Subscriptions
+  // Billing & Dodo Payments Subscriptions
   getBillingStatus: (): Promise<BillingStatusDto> =>
-    billingFetch<BillingStatusDto>('/api/billing/status', 'GET'),
+    apiJsonFetch<BillingStatusDto>('/api/billing/status', 'GET'),
 
   createCheckoutSession: (returnOrigin: string): Promise<{ url: string }> =>
-    billingFetch<{ url: string }>('/api/billing/checkout', 'POST', { returnOrigin }),
+    apiJsonFetch<{ url: string }>('/api/billing/checkout', 'POST', { returnOrigin }),
 
   createBillingPortalSession: (returnOrigin: string): Promise<{ url: string }> =>
-    billingFetch<{ url: string }>('/api/billing/portal', 'POST', { returnOrigin }),
+    apiJsonFetch<{ url: string }>('/api/billing/portal', 'POST', { returnOrigin }),
+
+  // Public Board Sharing
+  getShareStatus: (type: 'lesson' | 'canvas', id: string): Promise<ShareStatusDto> =>
+    apiJsonFetch<ShareStatusDto>(`/api/share/${type}/${encodeURIComponent(id)}/status`, 'GET'),
+
+  enableBoardShare: (type: 'lesson' | 'canvas', id: string): Promise<ShareStatusDto> =>
+    apiJsonFetch<ShareStatusDto>(`/api/share/${type}/${encodeURIComponent(id)}`, 'POST'),
+
+  revokeBoardShare: (type: 'lesson' | 'canvas', id: string): Promise<ShareStatusDto> =>
+    apiJsonFetch<ShareStatusDto>(`/api/share/${type}/${encodeURIComponent(id)}`, 'DELETE'),
+
+  getPublicSharedBoard: (token: string): Promise<PublicSharedBoardDto> =>
+    apiJsonFetch<PublicSharedBoardDto>(`/api/share/${encodeURIComponent(token)}`, 'GET', undefined, false),
 };
 
 export default api;

@@ -14,6 +14,7 @@ import {
   PenTool,
   Plus,
   Scan,
+  Share2,
   Sparkles,
   Trash2,
   UploadCloud,
@@ -38,6 +39,7 @@ import { Whiteboard } from '../Common/Whiteboard';
 import { WhiteboardVideoPlayer, type WhiteboardPlayerHandle } from '../Common/WhiteboardVideoPlayer';
 import { CoursePdfPickerModal } from './CoursePdfPickerModal';
 import { BillingModal } from './BillingModal';
+import { ShareBoardModal } from './ShareBoardModal';
 import { SlashCommandMenu, type SlashCommandItem } from './SlashCommandMenu';
 
 interface AttachedDoc {
@@ -94,6 +96,8 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
   const [billingStatus, setBillingStatus] = useState<BillingStatusDto | null>(null);
   const [isBillingOpen, setIsBillingOpen] = useState(false);
   const [billingQuotaMsg, setBillingQuotaMsg] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ type: 'lesson' | 'canvas'; id: string; title: string } | null>(null);
+  const [isPreparingShare, setIsPreparingShare] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [sessionBoards, setSessionBoards] = useState<SessionBoardEntry[]>([]);
@@ -632,6 +636,38 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
     return () => window.clearTimeout(timer);
   }, [commandFeedback]);
 
+  const handleOpenShareLesson = useCallback(async () => {
+    if (!activeBoard || isPreparingShare) return;
+    setErrorMsg(null);
+    const existingSavedId =
+      activeBoard.savedId || (savedBoards.some((s) => s.id === activeBoard.id) ? activeBoard.id : null);
+    if (existingSavedId) {
+      setShareTarget({ type: 'lesson', id: existingSavedId, title: activeBoard.title });
+      return;
+    }
+    setIsPreparingShare(true);
+    try {
+      const saved = await api.saveWhiteboardLesson({
+        sourceType: activeBoard.sourceLabel ? 'PDF_LESSON' : 'CUSTOM',
+        topic: activeBoard.topic,
+        title: activeBoard.title,
+        lesson: activeBoard.lesson,
+      });
+      if (!saved?.id) {
+        setErrorMsg('Please save this whiteboard first before sharing.');
+        return;
+      }
+      setSessionBoards((prev) =>
+        prev.map((b) => (b.id === activeBoard.id ? { ...b, savedId: saved.id } : b))
+      );
+      setShareTarget({ type: 'lesson', id: saved.id, title: activeBoard.title });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to prepare share link.');
+    } finally {
+      setIsPreparingShare(false);
+    }
+  }, [activeBoard, isPreparingShare, savedBoards]);
+
   const canSend = (Boolean(attachedDoc) || promptText.trim().length > 0) && !isExtractingFile && !isGenerating;
 
   const renderUploadControl = (label: string, menuPlacement: 'down' | 'up', compact?: boolean) => (
@@ -1148,6 +1184,16 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
                         <span>Draw</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="wb-studio-header-pill"
+                      disabled={isPreparingShare}
+                      onClick={() => void handleOpenShareLesson()}
+                      title="Share read-only link"
+                    >
+                      {isPreparingShare ? <Loader2 size={12} className="animate-spin" /> : <Share2 size={12} />}
+                      <span>Share</span>
+                    </button>
                   </div>
                 }
               />
@@ -1211,19 +1257,30 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
                   Auto-saved
                 </span>
               </div>
-              <button
-                type="button"
-                className="wb-studio-header-pill"
-                onClick={() => {
-                  setDeleteCanvasError(null);
-                  setPendingDeleteCanvas(activeFreehand);
-                }}
-                title="Delete this canvas"
-                style={{ color: '#B91C1C' }}
-              >
-                <Trash2 size={13} />
-                <span>Delete</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="wb-studio-header-pill"
+                  onClick={() => setShareTarget({ type: 'canvas', id: activeFreehand.id, title: activeFreehand.title })}
+                  title="Share read-only link"
+                >
+                  <Share2 size={13} />
+                  <span>Share</span>
+                </button>
+                <button
+                  type="button"
+                  className="wb-studio-header-pill"
+                  onClick={() => {
+                    setDeleteCanvasError(null);
+                    setPendingDeleteCanvas(activeFreehand);
+                  }}
+                  title="Delete this canvas"
+                  style={{ color: '#B91C1C' }}
+                >
+                  <Trash2 size={13} />
+                  <span>Delete</span>
+                </button>
+              </div>
             </div>
             <div style={{ flex: 1, minHeight: 0, borderRadius: '14px', overflow: 'hidden', border: '1px solid rgba(55, 53, 47, 0.1)', boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)', background: '#fff', display: 'flex', flexDirection: 'column' }}>
               <Whiteboard
@@ -1338,6 +1395,16 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
           setBillingQuotaMsg(null);
         }}
       />
+
+      {shareTarget && (
+        <ShareBoardModal
+          isOpen={true}
+          boardType={shareTarget.type}
+          boardId={shareTarget.id}
+          boardTitle={shareTarget.title}
+          onClose={() => setShareTarget(null)}
+        />
+      )}
 
       {(pendingDeleteCanvas || pendingDeleteBoard) && (
         <div

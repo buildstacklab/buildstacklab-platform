@@ -439,6 +439,21 @@ export interface BillingStatusDto {
   hasSubscription: boolean;
 }
 
+export interface ShareStatusDto {
+  type: 'lesson' | 'canvas' | string;
+  id: string;
+  shareToken: string | null;
+  isPublic: boolean;
+}
+
+export interface PublicSharedBoardDto {
+  type: 'lesson' | 'canvas' | string;
+  title: string;
+  topic?: string | null;
+  lesson?: TeachingBoardLessonDto | null;
+  canvasData?: string | null;
+}
+
 export interface AuthResponseDto {
   token: string;
   user: UserDto;

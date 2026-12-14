@@ -56,6 +56,7 @@ interface WhiteboardProps {
   isFloating?: boolean;
   onToggleFloating?: () => void;
   allowPopOut?: boolean;
+  readOnly?: boolean;
   hidePlaceholder?: boolean;
   placeholderDescription?: string;
 }
@@ -81,6 +82,7 @@ const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
   isFloating,
   onToggleFloating,
   allowPopOut = true,
+  readOnly = false,
   hidePlaceholder = false,
   placeholderDescription = 'The scratchpad is floating freely on your screen so you can sketch notes alongside your workspace.',
 }) => {
@@ -111,17 +113,25 @@ const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
 
   const palette = isNightMode ? NIGHT_COLORS : LIGHT_COLORS;
 
+  React.useEffect(() => {
+    if (readOnly && wb.activeTool !== 'pan') {
+      wb.setActiveTool('pan');
+    }
+  }, [readOnly, wb]);
+
   const tools: Array<{
     id: 'pen' | 'highlighter' | 'eraser' | 'pan';
     label: string;
     icon: React.ReactNode;
     title: string;
-  }> = [
-    { id: 'pen', label: 'Pen', icon: <PenTool size={12} />, title: 'Pen (P) - Write with touchpad or stylus' },
-    { id: 'highlighter', label: 'Highlighter', icon: <Highlighter size={12} />, title: 'Highlighter' },
-    { id: 'eraser', label: 'Eraser', icon: <Eraser size={12} />, title: 'Eraser (E) - Area brush or stroke delete' },
-    { id: 'pan', label: 'Pan', icon: <Hand size={12} />, title: 'Hand / Pan (H) - Drag to navigate (or Space+drag)' },
-  ];
+  }> = readOnly
+    ? [{ id: 'pan', label: 'Pan', icon: <Hand size={12} />, title: 'Hand / Pan (H) - Drag to navigate' }]
+    : [
+        { id: 'pen', label: 'Pen', icon: <PenTool size={12} />, title: 'Pen (P) - Write with touchpad or stylus' },
+        { id: 'highlighter', label: 'Highlighter', icon: <Highlighter size={12} />, title: 'Highlighter' },
+        { id: 'eraser', label: 'Eraser', icon: <Eraser size={12} />, title: 'Eraser (E) - Area brush or stroke delete' },
+        { id: 'pan', label: 'Pan', icon: <Hand size={12} />, title: 'Hand / Pan (H) - Drag to navigate (or Space+drag)' },
+      ];
 
   const handleToggleNight = () => {
     if (!onToggleNightMode) return;
@@ -274,30 +284,34 @@ const WhiteboardCanvas: React.FC<WhiteboardProps> = ({
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-          <button type="button" onClick={wb.handleUndo} disabled={!wb.canUndo} title="Undo (Ctrl+Z)" className="wb-icon-btn">
-            <RotateCcw size={12} />
-          </button>
-          <button type="button" onClick={wb.handleRedo} disabled={!wb.canRedo} title="Redo (Ctrl+Y)" className="wb-icon-btn">
-            <RotateCw size={12} />
-          </button>
-          <button
-            type="button"
-            onClick={wb.handleClearAll}
-            disabled={wb.strokes.length === 0}
-            title="Clear entire whiteboard"
-            className="wb-icon-btn wb-icon-btn--danger"
-          >
-            <Trash2 size={12} />
-          </button>
-          <button
-            type="button"
-            onClick={() => exportWhiteboardToPng(wb.strokes, exportFilename, isNightMode)}
-            disabled={wb.strokes.length === 0}
-            title="Download full whiteboard as PNG"
-            className="wb-icon-btn"
-          >
-            <Download size={12} />
-          </button>
+          {!readOnly && (
+            <>
+              <button type="button" onClick={wb.handleUndo} disabled={!wb.canUndo} title="Undo (Ctrl+Z)" className="wb-icon-btn">
+                <RotateCcw size={12} />
+              </button>
+              <button type="button" onClick={wb.handleRedo} disabled={!wb.canRedo} title="Redo (Ctrl+Y)" className="wb-icon-btn">
+                <RotateCw size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={wb.handleClearAll}
+                disabled={wb.strokes.length === 0}
+                title="Clear entire whiteboard"
+                className="wb-icon-btn wb-icon-btn--danger"
+              >
+                <Trash2 size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={() => exportWhiteboardToPng(wb.strokes, exportFilename, isNightMode)}
+                disabled={wb.strokes.length === 0}
+                title="Download full whiteboard as PNG"
+                className="wb-icon-btn"
+              >
+                <Download size={12} />
+              </button>
+            </>
+          )}
 
           {themeMode === 'toggleable' && (
             <button
