@@ -344,6 +344,12 @@ export const api = {
   getAllWhiteboards: (): Promise<WhiteboardDto[]> =>
     tryNormalize(() => sdkClient.problems.getAllWhiteboards(), []),
 
+  deleteProblemWhiteboard: (problemId: string): Promise<boolean> =>
+    sdkClient.tryCall(async () => {
+      await sdkClient.problems.deleteWhiteboard({ id: problemId });
+      return true;
+    }, false),
+
   saveDocumentWhiteboard: (docId: string, data: string): Promise<WhiteboardDto | null> =>
     tryNormalize(() => sdkClient.courses.saveDocumentWhiteboard({ docId, problemWhiteboardRequest: { data } }), null),
 
@@ -471,6 +477,7 @@ export const api = {
     title?: string;
     lesson: TeachingBoardLessonDto;
     sceneImages?: string[];
+    mode?: 'STUDY' | 'SCENES_ONLY';
   }): Promise<Blob | null> =>
     sdkClient.tryCall(
       async () =>

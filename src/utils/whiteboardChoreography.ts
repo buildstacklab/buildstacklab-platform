@@ -14,6 +14,7 @@ import {
   getBoardZoneRect,
 } from './teachingWhiteboard';
 import { computeStepElementSchedule, computeWorkedArrayGeometry, wrapCodeSnippetLines } from './sequentialStrokeHelper';
+import { computeBorderAnchorPair } from './whiteboardDiagramLayout';
 
 export type MicroActionKind =
   | 'pan_camera'
@@ -78,8 +79,8 @@ export interface ChoreographySample {
 }
 
 export const LEFT_ZONE_X = 48;
-export const LEFT_ZONE_MAX_W = 476;
-export const RIGHT_ZONE_X = 554;
+export const LEFT_ZONE_MAX_W = 516;
+export const RIGHT_ZONE_X = 588;
 export const SAFE_BOTTOM_Y = STEP_BAND_HEIGHT - 84;
 
 function cleanToken(w: string): string {
@@ -120,6 +121,21 @@ export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: num
     const bars = Math.min(5, Math.max(2, el.items?.length || 3));
     return Math.max(145, Math.min(240, explicitH ?? 68 + bars * 32));
   }
+  if (type === 'vector_scene') {
+    return Math.max(220, Math.min(340, explicitH ?? 280));
+  }
+  if (type === 'grid_matrix') {
+    const rows = Math.min(8, Math.max(2, el.items?.length || 3));
+    return Math.max(195, Math.min(330, explicitH ?? 78 + rows * 40));
+  }
+  if (type === 'math_plot') {
+    return Math.max(220, Math.min(330, explicitH ?? 275));
+  }
+  if (type === 'diagram') {
+    const itemCount = el.items?.length ?? 0;
+    const denseH = itemCount >= 5 ? 360 : itemCount >= 4 ? 335 : 295;
+    return Math.max(220, Math.min(375, explicitH ?? denseH));
+  }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = Math.min(6, Math.max(2, wrapCodeSnippetLines(el.text || '', 72, 6).length));
     return Math.max(108, Math.min(220, explicitH ?? 32 + lines * 26));
@@ -130,9 +146,11 @@ export function estimateElementHeight(el: TeachingBoardElementDto, maxWidth: num
 export function isFullWidthBand(el: TeachingBoardElementDto): boolean {
   const z = (el.zone || '').toLowerCase();
   if (z === 'bottom_code') return true;
-  if (z === 'left_visual' || z === 'right_notes') return false;
+  if (z === 'right_notes') return false;
   const type = (el.type || '').toLowerCase();
-  return (el.width ?? 0) >= 600 || type === 'code_spotlight';
+  if (type === 'code_spotlight') return true;
+  if ((el.width ?? 0) >= 600) return true;
+  return type === 'diagram' && (el.items?.length ?? 0) >= 6 && z !== 'left_visual';
 }
 
 export function isRightColumnNote(el: TeachingBoardElementDto): boolean {
@@ -149,42 +167,47 @@ export function placeColumnElement(
   targetX: number,
   maxW: number,
   cursorY: number,
-  minW = 220
+  minW = 220,
+  bottomFloorY = SAFE_BOTTOM_Y
 ): number {
   const type = (el.type || '').toLowerCase();
   const isTextNote = type === 'handwrite' || type === 'callout' || type === 'highlight';
+  const isRichVisual =
+    type === 'diagram' ||
+    type === 'vector_scene' ||
+    type === 'grid_matrix' ||
+    type === 'math_plot' ||
+    type === 'table' ||
+    type === 'tree_graph' ||
+    type === 'timeline_bars';
   const explicitW = positiveDim(el.width);
-  let w = Math.min(maxW, Math.max(minW, explicitW ?? maxW));
+  let w = isRichVisual ? maxW : Math.min(maxW, Math.max(minW, explicitW ?? maxW));
   let h = estimateElementHeight({ ...el, width: w, height: undefined }, w);
   if (isTextNote && w < maxW && h > 72) {
     w = maxW;
     h = estimateElementHeight({ ...el, width: w, height: undefined }, w);
   }
 
-  // Strictly monotonic vertical floor so stacked elements never clamp backwards onto prior ink
+  // Strictly monotonic vertical cursor so stacked elements never inherit stale server gaps or overflow bottomFloorY
   const startFloor = cursorY;
-  const desiredY = el.y && el.y >= 84 ? el.y : startFloor;
-  let y = Math.max(desiredY, startFloor);
-  if (y + h > SAFE_BOTTOM_Y && startFloor < SAFE_BOTTOM_Y - 36) {
-    y = Math.max(startFloor, SAFE_BOTTOM_Y - h);
-    const remainingH = Math.max(36, SAFE_BOTTOM_Y - y);
-    if (h > remainingH) {
-      if (isTextNote) {
-        const text = el.text || '';
-        const pad = type === 'handwrite' ? 0 : 24;
-        const baseFs = type === 'handwrite' ? 20 : 19;
-        const chromePad = type === 'handwrite' ? 8 : 20;
-        const fitted = fitHandwrittenTextToHeight(
-          text,
-          Math.max(120, w - pad),
-          Math.max(24, remainingH - chromePad),
-          baseFs,
-          chooseAnnotationInkStyle(text)
-        );
-        h = Math.max(34, fitted.height + chromePad);
-      } else {
-        h = Math.max(48, remainingH);
-      }
+  const y = startFloor;
+  if (y + h > bottomFloorY && startFloor < bottomFloorY - 36) {
+    const remainingH = Math.max(34, bottomFloorY - y);
+    if (isTextNote) {
+      const text = el.text || '';
+      const pad = type === 'handwrite' ? 0 : 24;
+      const baseFs = type === 'handwrite' ? 20 : 19;
+      const chromePad = type === 'handwrite' ? 8 : 20;
+      const fitted = fitHandwrittenTextToHeight(
+        text,
+        Math.max(120, w - pad),
+        Math.max(24, remainingH - chromePad),
+        baseFs,
+        chooseAnnotationInkStyle(text)
+      );
+      h = Math.max(34, Math.min(remainingH, fitted.height + chromePad));
+    } else {
+      h = Math.max(48, remainingH);
     }
   }
 
@@ -192,7 +215,7 @@ export function placeColumnElement(
   el.width = w;
   el.y = y;
   el.height = h;
-  return y + h + 12;
+  return y + h + 10;
 }
 
 /**
@@ -212,6 +235,9 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
     return t !== 'heading' && !el.targetId && !isFullWidthBand(el) && !isRightColumnNote(el);
   });
 
+  const columnElements: TeachingBoardElementDto[] = [];
+  const fullWidthElements: TeachingBoardElementDto[] = [];
+
   for (const el of resolved) {
     const type = (el.type || '').toLowerCase();
     if (el.targetId || type === 'arrow' || type === 'pointer_move') continue;
@@ -224,27 +250,37 @@ export function resolveZoneLayout(elements: TeachingBoardElementDto[]): Teaching
     }
 
     if (isFullWidthBand(el)) {
-      const targetX = Math.max(LEFT_ZONE_X, Math.min(80, el.x ?? LEFT_ZONE_X));
-      const nextY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, Math.max(leftCursorY, rightCursorY), 520) + 2;
-      leftCursorY = nextY;
-      rightCursorY = nextY;
-      if (el.id) byId.set(el.id, el);
-      continue;
+      fullWidthElements.push(el);
+    } else {
+      columnElements.push(el);
     }
+  }
 
+  const colBottomFloor = fullWidthElements.length > 0 ? SAFE_BOTTOM_Y - 126 : SAFE_BOTTOM_Y;
+  const leftRightEdge = LEFT_ZONE_X + LEFT_ZONE_MAX_W;
+  for (const el of columnElements) {
     if (isRightColumnNote(el)) {
       const targetX = hasLeftVisual ? Math.max(RIGHT_ZONE_X, el.x ?? RIGHT_ZONE_X) : Math.max(LEFT_ZONE_X, el.x ?? LEFT_ZONE_X);
-      rightCursorY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, rightCursorY);
+      rightCursorY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, rightCursorY, 220, colBottomFloor);
     } else {
-      const targetX = Math.max(LEFT_ZONE_X, Math.min(120, el.x ?? LEFT_ZONE_X));
-      leftCursorY = placeColumnElement(el, targetX, LEFT_ZONE_MAX_W, leftCursorY) + 2;
+      const targetX = Math.max(LEFT_ZONE_X, Math.min(96, el.x ?? LEFT_ZONE_X));
+      leftCursorY = placeColumnElement(el, targetX, Math.max(220, leftRightEdge - targetX), leftCursorY, 220, colBottomFloor) + 2;
     }
     if (el.id) byId.set(el.id, el);
   }
 
-  // Anchor pointer_move coordinates dynamically onto measured worked_array cell geometry
+  for (const el of fullWidthElements) {
+    const targetX = Math.max(LEFT_ZONE_X, Math.min(80, el.x ?? LEFT_ZONE_X));
+    const nextY = placeColumnElement(el, targetX, STUDIO_SLIDE_WIDTH - targetX - 52, Math.max(leftCursorY, rightCursorY), 520) + 2;
+    leftCursorY = nextY;
+    rightCursorY = nextY;
+    if (el.id) byId.set(el.id, el);
+  }
+
+  // Anchor pointer_move and ID-linked arrow coordinates dynamically onto laid-out boxes
   for (const el of resolved) {
     anchorWorkedArrayPointer(el, byId);
+    anchorLinkedArrow(el, byId);
   }
 
   return resolved;
@@ -278,6 +314,26 @@ export function anchorWorkedArrayPointer(
   el.x2 = geom.startX + toIdx * (geom.cellW + geom.gap) + geom.cellW * 0.5;
   el.y = anchorY;
   el.y2 = anchorY;
+}
+
+/** Shared fromId -> targetId arrow anchoring helper reused by static zone layout and live Q&A streams. */
+export function anchorLinkedArrow(
+  el: TeachingBoardElementDto,
+  byId: Map<string, TeachingBoardElementDto>
+): void {
+  if ((el.type || '').toLowerCase() !== 'arrow' || (!el.fromId && !el.targetId)) return;
+  const fromEl = el.fromId ? byId.get(el.fromId) : undefined;
+  const toEl = el.targetId ? byId.get(el.targetId) : undefined;
+  if (!fromEl || !toEl) return;
+  const pair = computeBorderAnchorPair(
+    { x: fromEl.x ?? 48, y: fromEl.y ?? 84, width: fromEl.width ?? 220, height: fromEl.height ?? 100 },
+    { x: toEl.x ?? 554, y: toEl.y ?? 92, width: toEl.width ?? 220, height: toEl.height ?? 100 },
+    5
+  );
+  el.x = Math.round(pair.x1);
+  el.y = Math.round(pair.y1);
+  el.x2 = Math.round(pair.x2);
+  el.y2 = Math.round(pair.y2);
 }
 
 function resolveWordTriggerRatio(
@@ -355,7 +411,7 @@ function expandElementToMicroActions(
     return out;
   }
 
-  if (type === 'network_graph' || type === 'tree_graph') {
+  if (type === 'network_graph' || type === 'tree_graph' || type === 'diagram') {
     pushSlice('draw_node', el.text || 'plot nodes', 0, 0.56, 0);
     pushSlice('draw_edge', 'connect edges', 0.56, 1.0, 1);
     return out;
@@ -372,8 +428,17 @@ function expandElementToMicroActions(
     return out;
   }
 
-  if (type === 'plot') {
+  if (type === 'plot' || type === 'math_plot') {
     pushSlice('draw_plot_curve', `plot ${el.curve || 'curve'}`, 0, 1, 0);
+    return out;
+  }
+
+  if (type === 'grid_matrix') {
+    const hasArrows = Boolean(el.layers && el.layers.length > 0);
+    pushSlice('draw_table_row', `grid: ${el.text || 'matrix'}`, 0, hasArrows ? 0.72 : 1, 0);
+    if (hasArrows) {
+      pushSlice('draw_edge', 'trace transitions', 0.72, 1, 1);
+    }
     return out;
   }
 
@@ -386,6 +451,15 @@ function expandElementToMicroActions(
 
   if (type === 'sketch') {
     pushSlice('draw_box', `sketch ${el.icon || 'illustration'}`, 0, 1, 0);
+    return out;
+  }
+
+  if (type === 'vector_scene') {
+    const hasDetails = (el.vectorOps || []).some((op) => (op.phase ?? 0) > 0);
+    pushSlice('draw_box', `sketch ${el.text || 'vector scene'}`, 0, hasDetails ? 0.62 : 1, 0);
+    if (hasDetails) {
+      pushSlice('highlight_cell', 'label & annotate scene', 0.62, 1, 1);
+    }
     return out;
   }
 
@@ -429,9 +503,16 @@ export function compileLessonChoreography(
     const durationMs = typeof liveMeta._liveStreamDurationMs === 'number'
       ? Math.max(500, liveMeta._liveStreamDurationMs)
       : Math.max(7500, timedMs || (rawStep.durationSec || 35) * 1000);
+    const rawElements = rawStep.elements || [];
+    const withHeading =
+      !liveMeta._liveQaLayout &&
+      rawStep.heading &&
+      !rawElements.some((e) => (e.type || '').toLowerCase() === 'heading')
+        ? [{ id: `auto_h_${stepIndex}`, type: 'heading', zone: 'header', text: rawStep.heading, color: 'slate' }, ...rawElements]
+        : rawElements;
     const resolvedElements = liveMeta._liveQaLayout
-      ? (rawStep.elements || [])
-      : resolveZoneLayout(rawStep.elements || []);
+      ? rawElements
+      : resolveZoneLayout(withHeading);
     const resolvedStep: TeachingBoardStepDto = { ...rawStep, elements: resolvedElements };
     const zoneRect = getBoardZoneRect(stepIndex, rawSteps.length);
     const tokens = timings && timings.length > 0

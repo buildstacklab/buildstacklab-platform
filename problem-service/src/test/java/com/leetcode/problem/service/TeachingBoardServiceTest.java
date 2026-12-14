@@ -624,4 +624,202 @@ class TeachingBoardServiceTest {
             assertEquals("done", events.get(events.size() - 1).getEventType());
         }
     }
+
+    @Test
+    void sanitizesUniversalVectorSceneGridDiagramMathPlotAndFromIdArrows() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("openai/gpt-oss-120b"));
+
+        doAnswer(inv -> {
+            @SuppressWarnings("unchecked")
+            Consumer<String> onLine = inv.getArgument(3);
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"Watch this pulley and sine curve.\",\"element\":{\"id\":\"v1\",\"type\":\"vector_scene\",\"text\":\"Pulley Mechanics\",\"vectorOps\":[{\"op\":\"path\",\"d\":\"M 20 80 C 60 10 <script> 140 10 180 80 Z\",\"color\":\"blue\",\"fill\":true,\"phase\":0},{\"op\":\"rect\",\"x\":-999,\"y\":999,\"w\":800,\"h\":500,\"phase\":9},{\"op\":\"evil_op\",\"x\":10,\"y\":10}]}}");
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"Plot any formula cleanly.\",\"element\":{\"id\":\"m1\",\"type\":\"math_plot\",\"curve\":\"sin(x); 0.5*x\",\"xLabel\":\"theta\"}}");
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"Maze grid and connected system diagram.\",\"element\":{\"id\":\"g1\",\"type\":\"grid_matrix\",\"items\":[\"S:start | .:normal | #:wall\",\"E:goal | .:visited | .:path\"]}}");
+            onLine.accept("{\"kind\":\"beat\",\"speak\":\"Connect components cleanly.\",\"element\":{\"id\":\"a1\",\"type\":\"arrow\",\"fromId\":\"v1\",\"targetId\":\"m1\",\"text\":\"drives\"}}");
+            onLine.accept("{\"kind\":\"done\",\"speak\":\"Done.\"}");
+            return null;
+        }).when(mockGroq).streamLines(anyString(), any(), any(), any(), any());
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+        AskWhiteboardRequest req = new AskWhiteboardRequest();
+        req.setQuestion("Explain pulley wave and maze");
+
+        List<WhiteboardStreamBeatEvent> events = new ArrayList<>();
+        service.streamAskResponse(req, events::add, () -> false);
+
+        assertEquals(5, events.size());
+        var vecEl = events.get(0).getElement();
+        assertEquals("vector_scene", vecEl.getType());
+        assertEquals(2, vecEl.getVectorOps().size(), "Unknown op should be filtered cleanly");
+        assertEquals("M 20 80 C 60 10 140 10 180 80 Z", vecEl.getVectorOps().get(0).getD());
+        assertEquals(-20.0, vecEl.getVectorOps().get(1).getX());
+        assertEquals(320.0, vecEl.getVectorOps().get(1).getY());
+        assertEquals(2, vecEl.getVectorOps().get(1).getPhase());
+
+        var mathEl = events.get(1).getElement();
+        assertEquals("math_plot", mathEl.getType());
+        assertEquals("sin(x); 0.5*x", mathEl.getCurve());
+
+        var gridEl = events.get(2).getElement();
+        assertEquals("grid_matrix", gridEl.getType());
+        assertEquals(2, gridEl.getItems().size());
+
+        var arrowEl = events.get(3).getElement();
+        assertEquals("arrow", arrowEl.getType());
+        assertEquals("v1", arrowEl.getFromId());
+        assertEquals("m1", arrowEl.getTargetId());
+    }
+
+    @Test
+    void synthesizesUniversalPrimitivesFromPedagogyPlanFallback() {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper);
+
+        TeachingBoardService.PedagogyStepPlan step = new TeachingBoardService.PedagogyStepPlan();
+        step.stepNumber = 1;
+        step.heading = "Microservice Flow";
+        step.visualKind = "diagram";
+        step.workedState = "Request Lifecycle";
+        step.xLabel = "LR";
+        step.traceItems = List.of(
+                "u|User|actor||normal", "cdn|Edge|cloud||active", "gw|API|box||active",
+                "svc|Worker|box||normal", "q|Queue|queue||warn", "db|PG|cylinder||goal"
+        );
+        step.networkLayers = List.of("u->cdn|TLS", "cdn->gw|route", "gw->q|pub", "q->svc|consume", "svc->db|write");
+        step.cueWords = List.of("route");
+        step.narration = "Watch the route from user to database.";
+
+        List<TeachingBoardElementDto> els = service.synthesizeStudioElementsFromPlan(step, "gateway");
+        TeachingBoardElementDto dgm = els.stream().filter(e -> "diagram".equals(e.getType())).findFirst().orElse(null);
+        assertNotNull(dgm);
+        assertEquals(6, dgm.getItems().size());
+        assertEquals(5, dgm.getLayers().size());
+        assertTrue(dgm.getWidth() >= 900, "6+ node diagrams should receive full-width band layout");
+    }
+
+    @Test
+    void buildsDomainAdaptiveFallbackAndNormalizesExtendedUnicodeForNonCodingTopics() throws Exception {
+        GroqChatClient disabledGroq = Mockito.mock(GroqChatClient.class);
+        when(disabledGroq.isConfigured()).thenReturn(false);
+
+        TeachingBoardService service = new TeachingBoardService(disabledGroq, objectMapper);
+        TeachingBoardLessonDto asm = service.generateLesson(new TeachingBoardRequest(
+                "Attack Surface Management (ASM)",
+                "Attack Surface Management continuously discovers EASM, CAASM, DRP, and IASM exposures across cloud and internet assets.",
+                "EASM, CAASM, DRP, IASM",
+                4
+        ));
+
+        assertEquals("FALLBACK", asm.getSourceMode());
+        assertTrue(asm.getSteps().get(0).getElements().stream().anyMatch(e -> "diagram".equals(e.getType())),
+                "non-coding concept fallback should start with a universal diagram");
+        boolean hasFakeAlgo = asm.getSteps().stream()
+                .flatMap(s -> s.getElements().stream())
+                .anyMatch(e -> "worked_array".equals(e.getType()) || "code_spotlight".equals(e.getType())
+                        || (e.getItems() != null && e.getItems().stream().anyMatch(it -> it.contains("O(N^2)"))));
+        assertFalse(hasFakeAlgo, "cybersecurity/concept lessons must not emit fake DSA arrays or O(N^2) code");
+
+        String cleaned = TeachingBoardService.toInkSafeAscii("Brute\u2011force \u2208 set\u2081 \u2227 ok\u2705 48\u202fh \u0394");
+        assertEquals("Brute-force in set1 & ok[ok] 48 h Delta", cleaned);
+
+        // Biology fallback must stay domain-neutral (no cybersecurity Discover/Remediate/stick-figure defaults)
+        TeachingBoardLessonDto bio = service.generateLesson(new TeachingBoardRequest(
+                "Why No Green Mammals",
+                "All over the animal kingdom, animals evolved green camouflage except mammals.",
+                "Biology & Evolution",
+                4
+        ));
+        String bioJson = objectMapper.writeValueAsString(bio);
+        assertFalse(bioJson.contains("Remediate"), "biology fallback must not emit cybersecurity labels");
+        assertFalse(bioJson.contains("|actor|"), "biology fallback must not draw animals as stick-figure actors");
+    }
+
+    @Test
+    void hydratesSubjectOpsInVectorSceneAndProtectsPass1IllustrationsFromPass2Downgrade() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("primary-model"));
+
+        SvgStrokeLibraryService.RemoteHttp fakeHttp = url -> {
+            if (url.contains("/search?query=frog")) return "{\"icons\":[\"iconoven:frog\"]}";
+            if (url.contains("/search?query=deer")) return "{\"icons\":[\"tabler:deer\"]}";
+            if (url.endsWith("/iconoven/frog.svg")) {
+                return "<svg viewBox=\"0 0 24 24\"><g fill=\"none\"><path d=\"M4 12 C8 4 16 4 20 12 Z\"/></g></svg>";
+            }
+            if (url.endsWith("/tabler/deer.svg")) {
+                return "<svg viewBox=\"0 0 24 24\"><g fill=\"none\"><path d=\"M6 18 L12 6 L18 18 Z\"/></g></svg>";
+            }
+            return "{\"icons\":[]}";
+        };
+        SvgStrokeLibraryService svgLib = new SvgStrokeLibraryService(fakeHttp, "", objectMapper);
+
+        String pass1Json = """
+                {
+                  "title": "Why No Green Mammals",
+                  "topic": "Mammal Camouflage",
+                  "summary": "Fur limits green reflectance.",
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "heading": "Nature Camouflage",
+                      "visualKind": "vector_scene",
+                      "workedState": "Frog vs Mammal",
+                      "vectorOps": [
+                        { "op": "subject", "text": "frog", "x": 20, "y": 80, "w": 90, "h": 90, "color": "green", "phase": 0 },
+                        { "op": "subject", "text": "deer", "x": 220, "y": 80, "w": 90, "h": 90, "color": "amber", "phase": 0 },
+                        { "op": "subject", "text": "missingnoun", "x": 120, "y": 20, "w": 80, "h": 60, "color": "blue", "phase": 1 }
+                      ],
+                      "narration": "Compare the green frog with the woodland deer.",
+                      "cueWords": ["frog", "deer"]
+                    }
+                  ]
+                }
+                """;
+        // Simulate Pass 2 mistakenly downgrading vector_scene back into a plain actor diagram
+        String pass2Downgrade = """
+                {
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "elements": [
+                        { "id": "h1", "type": "heading", "text": "Nature Camouflage" },
+                        { "id": "vis1", "type": "diagram", "items": ["f|Frog|actor", "d|Deer|actor"], "triggerWord": "frog" }
+                      ]
+                    }
+                  ]
+                }
+                """;
+        when(mockGroq.complete(anyString(), any(), any()))
+                .thenReturn(pass1Json)
+                .thenReturn(pass2Downgrade);
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper, null, svgLib);
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "Why No Green Mammals", "Green frogs vs brown mammals in forests.", "Biology", 4));
+
+        TeachingBoardElementDto vec = lesson.getSteps().get(0).getElements().get(1);
+        assertEquals("vector_scene", vec.getType(), "Pass 1 vector_scene must survive Pass 2 downgrade to diagram");
+        assertTrue(vec.getVectorOps().stream().noneMatch(op -> "subject".equals(op.getOp())),
+                "All subject ops must hydrate into concrete drawable paths or fallback badges");
+        assertTrue(vec.getVectorOps().stream().anyMatch(op -> "path".equals(op.getOp()) && "green".equals(op.getColor())),
+                "Frog SVG path must hydrate in green");
+        assertTrue(vec.getVectorOps().stream().anyMatch(op -> "path".equals(op.getOp()) && "amber".equals(op.getColor())),
+                "Deer SVG path must hydrate in amber");
+        assertTrue(vec.getVectorOps().stream().anyMatch(op -> "text".equals(op.getOp()) && op.getText().contains("Missingnoun")),
+                "Missing SVG noun must gracefully fall back to a labeled badge instead of vanishing");
+
+        // Empty table elements emitted by Pass 2 must derive real rows from sibling notes instead of "State | Detail"
+        TeachingBoardElementDto emptyTable = new TeachingBoardElementDto("table", "Trade-offs", 56, 102, 460, 210, 0, 0, "green", List.of());
+        TeachingBoardElementDto n1 = new TeachingBoardElementDto("handwrite", "Green: traps heat", 554, 120, 420, 40, 0, 0, "green", List.of());
+        TeachingBoardElementDto n2 = new TeachingBoardElementDto("handwrite", "Brown: sheds heat", 554, 170, 420, 40, 0, 0, "amber", List.of());
+        TeachingBoardStepDto tblStep = new TeachingBoardStepDto(1, "Trade-offs", "Compare green vs brown fur.", 20, List.of(emptyTable, n1, n2));
+        TeachingBoardLessonDto tblLesson = new TeachingBoardLessonDto("Trade-offs", "Heat", "Summary", 4, "AI", List.of(tblStep));
+        service.normalizeLesson(tblLesson, "Trade-offs", "Heat", 4, "AI");
+        List<String> tableItems = tblLesson.getSteps().get(0).getElements().get(0).getItems();
+        assertTrue(tableItems.size() >= 3);
+        assertEquals("Green | traps heat", tableItems.get(1));
+        assertEquals("Brown | sheds heat", tableItems.get(2));
+    }
 }

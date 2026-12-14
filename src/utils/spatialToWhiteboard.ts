@@ -15,6 +15,7 @@ import type {
   TeachingBoardStepDto,
 } from '../services/apiTypes';
 import { wrapCodeSnippetLines } from './sequentialStrokeHelper';
+import { parseSvgToVectorOps } from './whiteboardVectorScene';
 
 function toInkAscii(raw: string | undefined, maxLen = 58): string {
   if (!raw) return '';
@@ -149,25 +150,35 @@ function buildVisualElementForFrame(
 
   if (frame.kind === 'GRID') {
     const grid = frame as SpatialGridFrame;
-    const rows: string[] = [];
+    const rows: string[] = grid.rows.slice(0, 7).map((row) =>
+      row
+        .slice(0, 7)
+        .map((c) => {
+          const val = toInkAscii(c.value, 10) || '.';
+          const st = (c.state || '').toLowerCase();
+          return st && st !== 'normal' ? `${val}@${st}` : val;
+        })
+        .join(' | ')
+    );
     const activeRows: number[] = [];
-    if (grid.colHeaders && grid.colHeaders.length > 0) {
-      rows.push(grid.colHeaders.slice(0, 5).map((h) => toInkAscii(h, 12)).join(' | '));
-    }
-    grid.rows.slice(0, 5).forEach((row, rIdx) => {
-      const prefix = grid.rowHeaders?.[rIdx] ? `${toInkAscii(grid.rowHeaders[rIdx], 8)} | ` : '';
-      rows.push(prefix + row.slice(0, 5).map((c) => toInkAscii(c.value, 10)).join(' | '));
+    grid.rows.slice(0, 7).forEach((row, rIdx) => {
       if (row.some((c) => isActiveState(c.state))) {
-        activeRows.push(grid.colHeaders && grid.colHeaders.length > 0 ? rIdx + 1 : rIdx);
+        activeRows.push(rIdx);
       }
     });
+    const gridArrows = (grid.arrows || []).slice(0, 8).map((a) =>
+      `${a.from[0]},${a.from[1]}->${a.to[0]},${a.to[1]}|${toInkAscii(a.label || '', 12)}`
+    );
     out.push({
       id: `${idPrefix}_vis`,
-      type: 'table',
+      type: 'grid_matrix',
       zone: 'left_visual',
       action: 'draw',
       text: toInkAscii(grid.caption || 'DP / Matrix State', 40),
+      xLabel: grid.colHeaders?.slice(0, 7).map((h) => toInkAscii(h, 8)).join(','),
+      yLabel: grid.rowHeaders?.slice(0, 7).map((h) => toInkAscii(h, 8)).join(','),
       items: rows,
+      layers: gridArrows,
       activeIndices: activeRows,
       color: 'blue',
       triggerWord: cue,
@@ -482,19 +493,36 @@ function buildIntroSetupStep(model: SpatialMentalModelDto): TeachingBoardStepDto
     });
   }
   if (!hasInitialArray && !hasComponentsTable) {
-    els.push({
-      id: 'me_setup_sketch',
-      type: 'sketch',
-      zone: 'left_visual',
-      action: 'draw',
-      icon: /stack|dfs/i.test(model.archetype || '') ? 'stack' : /tree|graph/i.test(model.archetype || '') ? 'tree' : /hash|cache|window/i.test(model.archetype || '') ? 'cache' : 'lightbulb',
-      text: toInkAscii(prime.geometrySummary || model.archetype || 'Core Setup', 26),
-      width: 240,
-      height: 136,
-      color: 'blue',
-      triggerWord: cue1,
-      gesture: 'sketch',
-    });
+    const svgOps = prime.svgVisual ? parseSvgToVectorOps(prime.svgVisual) : [];
+    if (svgOps.length > 0) {
+      els.push({
+        id: 'me_setup_vector',
+        type: 'vector_scene',
+        zone: 'left_visual',
+        action: 'draw',
+        text: toInkAscii(prime.geometrySummary || model.archetype || 'Spatial Diagram', 38),
+        vectorOps: svgOps,
+        width: 440,
+        height: 245,
+        color: 'blue',
+        triggerWord: cue1,
+        gesture: 'sketch',
+      });
+    } else {
+      els.push({
+        id: 'me_setup_sketch',
+        type: 'sketch',
+        zone: 'left_visual',
+        action: 'draw',
+        icon: /stack|dfs/i.test(model.archetype || '') ? 'stack' : /tree|graph/i.test(model.archetype || '') ? 'tree' : /hash|cache|window/i.test(model.archetype || '') ? 'cache' : 'lightbulb',
+        text: toInkAscii(prime.geometrySummary || model.archetype || 'Core Setup', 26),
+        width: 240,
+        height: 136,
+        color: 'blue',
+        triggerWord: cue1,
+        gesture: 'sketch',
+      });
+    }
   }
 
   if (prime.visualAnchor) {

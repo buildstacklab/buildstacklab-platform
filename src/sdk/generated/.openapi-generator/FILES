@@ -79,6 +79,7 @@ models/TitleUpdateRequest.ts
 models/UserDto.ts
 models/UserStatsDto.ts
 models/UserTagsSnapshotDto.ts
+models/VectorOpDto.ts
 models/VoiceWordTimingDto.ts
 models/WhiteboardStreamBeatEvent.ts
 models/index.ts

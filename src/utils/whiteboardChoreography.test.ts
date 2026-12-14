@@ -131,4 +131,32 @@ import {
   assert.ok((longHw.width ?? 0) >= 480, `Java 0-width note must use full column width, got ${longHw.width}`);
   assert.ok((exitHw.y ?? 0) >= (longHw.y ?? 0) + (longHw.height ?? 0), 'exit note must stay below long note without backward clamp');
   assert.ok((compHw.y ?? 0) >= (exitHw.y ?? 0) + (exitHw.height ?? 0), 'complexity note must stay below exit note without stacking');
+
+  // 7. Complex 6+ node diagrams expand onto the full-width ~1020px stage unless confined to left_visual
+  const wideStage = resolveZoneLayout([
+    { id: 'h_wide', type: 'heading', text: 'System Topology' },
+    {
+      id: 'dgm_wide',
+      type: 'diagram',
+      text: 'End-to-End Request Flow',
+      items: ['a|User|actor', 'b|CDN|cloud', 'c|API|box', 'd|Auth|diamond', 'e|Queue|queue', 'f|DB|cylinder'],
+      layers: ['a->b', 'b->c', 'c->d', 'd->e', 'e->f'],
+    },
+  ]);
+  const wideEl = wideStage.find((e) => e.id === 'dgm_wide')!;
+  assert.ok((wideEl.width ?? 0) >= 950, `expected 6-node diagram to use full wide stage, got ${wideEl.width}`);
+
+  // 8. bottom_code before right_notes in raw element order never pushes right_notes past SAFE_BOTTOM_Y onto takeaway bar
+  const orderedCols = resolveZoneLayout([
+    { id: 'h8', type: 'heading', text: 'ASM Summary' },
+    { id: 'c8', type: 'code_spotlight', zone: 'bottom_code', x: 56, y: 380, width: 920, height: 110, text: 'scan()\ninventory()' },
+    { id: 'n8a', type: 'handwrite', zone: 'right_notes', x: 556, y: 106, text: 'EASM scans public assets' },
+    { id: 'n8b', type: 'handwrite', zone: 'right_notes', x: 556, y: 154, text: 'CAASM pulls internal APIs' },
+  ]);
+  const noteA = orderedCols.find((e) => e.id === 'n8a')!;
+  const noteB = orderedCols.find((e) => e.id === 'n8b')!;
+  const code8 = orderedCols.find((e) => e.id === 'c8')!;
+  assert.ok((noteB.y ?? 0) + (noteB.height ?? 0) <= (code8.y ?? 0), 'right_notes must finish cleanly above bottom_code');
+  assert.ok((code8.y ?? 0) + (code8.height ?? 0) <= 536, 'bottom_code must stay clear of takeaway footer');
+  assert.ok((noteA.y ?? 0) < 200, 'right_notes must not be pushed down under bottom_code');
 }

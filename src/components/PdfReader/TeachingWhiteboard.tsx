@@ -79,17 +79,18 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: '280px', flexWrap: 'wrap' }}>
       {savedLessons.length > 0 && (
         <select
+          className="wb-studio-header-pill"
           value={activeSavedId || ''}
           onChange={(e) => {
             if (e.target.value) void handleOpenSaved(e.target.value);
           }}
           aria-label="Open saved whiteboard for this PDF"
           title="Revisit a saved whiteboard without regenerating"
-          style={{ backgroundColor: '#1C1C22', border: '1px solid #2A2A33', borderRadius: '6px', padding: '5px 8px', fontSize: '11.5px', fontWeight: 600, color: '#E4E4E7', maxWidth: '210px', cursor: 'pointer' }}
+          style={{ maxWidth: '210px' }}
         >
           <option value="">Saved ({savedLessons.length})...</option>
           {savedLessons.map((item) => (
-            <option key={item.id} value={item.id} style={{ backgroundColor: '#141418', color: '#F4F4F5' }}>
+            <option key={item.id} value={item.id}>
               {item.title} ({item.stepCount} scenes)
             </option>
           ))}
@@ -100,13 +101,13 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
         value={topicFocus}
         onChange={(e) => setTopicFocus(e.target.value)}
         placeholder="Topic / chapter focus (optional)..."
-        style={{ flex: 1, maxWidth: '240px', backgroundColor: '#1C1C22', border: '1px solid #2A2A33', borderRadius: '6px', padding: '5px 10px', fontSize: '12px', color: '#F4F4F5', outline: 'none' }}
+        style={{ flex: 1, maxWidth: '240px', backgroundColor: '#F7F7F5', border: '1px solid rgba(55, 53, 47, 0.12)', borderRadius: '8px', padding: '5px 10px', fontSize: '12px', color: '#191919', outline: 'none' }}
       />
       <select
+        className="wb-studio-header-pill"
         value={targetMinutes}
         onChange={(e) => setTargetMinutes(Number(e.target.value))}
         aria-label="Lesson duration"
-        style={{ backgroundColor: '#1C1C22', border: '1px solid #2A2A33', borderRadius: '6px', padding: '5px 8px', fontSize: '12px', color: '#E4E4E7' }}
       >
         <option value={4}>4 min</option>
         <option value={5}>5 min</option>
@@ -117,7 +118,7 @@ export const TeachingWhiteboard: React.FC<TeachingWhiteboardProps> = ({
         type="button"
         onClick={() => void handleGenerateLesson()}
         disabled={isGenerating}
-        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', backgroundColor: '#FFFFFF', color: '#000000', border: '1px solid #FFFFFF', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: isGenerating ? 'wait' : 'pointer', opacity: isGenerating ? 0.75 : 1 }}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', backgroundColor: '#191919', color: '#FFFFFF', border: '1px solid #191919', borderRadius: '8px', padding: '5px 12px', fontSize: '12px', fontWeight: 600, cursor: isGenerating ? 'wait' : 'pointer', opacity: isGenerating ? 0.75 : 1 }}
       >
         {isGenerating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
         <span>{isGenerating ? 'Directing Studio...' : lesson ? 'Regenerate Lesson' : 'Generate Studio Lesson'}</span>

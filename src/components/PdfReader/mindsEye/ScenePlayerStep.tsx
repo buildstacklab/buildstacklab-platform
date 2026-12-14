@@ -236,7 +236,6 @@ export const ScenePlayerStep: React.FC<ScenePlayerStepProps> = ({
                 </button>
               </div>
             )}
-            defaultOutlineOpen={false}
             saveContext={{
               id: activeOverride?.savedId,
               courseId,

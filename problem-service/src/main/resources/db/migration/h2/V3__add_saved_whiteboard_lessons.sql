@@ -1,6 +1,6 @@
 -- Saved AI whiteboard lessons & thumbnail previews (Flyway V3)
 
-CREATE TABLE saved_whiteboard_lessons (
+CREATE TABLE IF NOT EXISTS saved_whiteboard_lessons (
     id VARCHAR(64) NOT NULL,
     user_id VARCHAR(64) NOT NULL,
     course_id VARCHAR(64),
@@ -18,6 +18,6 @@ CREATE TABLE saved_whiteboard_lessons (
     PRIMARY KEY (id)
 );
 
-CREATE INDEX idx_saved_wb_user_updated ON saved_whiteboard_lessons (user_id, updated_at DESC);
-CREATE INDEX idx_saved_wb_user_doc ON saved_whiteboard_lessons (user_id, document_id);
-CREATE INDEX idx_saved_wb_user_prob ON saved_whiteboard_lessons (user_id, problem_id);
+CREATE INDEX IF NOT EXISTS idx_saved_wb_user_updated ON saved_whiteboard_lessons (user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_saved_wb_user_doc ON saved_whiteboard_lessons (user_id, document_id);
+CREATE INDEX IF NOT EXISTS idx_saved_wb_user_prob ON saved_whiteboard_lessons (user_id, problem_id);

@@ -30,7 +30,7 @@ public class User {
     @Column(name = "role", nullable = false, length = 32)
     private UserRole role = UserRole.LEARNER;
 
-    @Column(name = "token_version", nullable = false)
+    @Column(name = "token_version", nullable = false, columnDefinition = "INT DEFAULT 0")
     private int tokenVersion = 0;
 
     @Column(name = "created_at", nullable = false, updatable = false)

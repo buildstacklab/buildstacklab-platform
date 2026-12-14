@@ -45,6 +45,12 @@ export interface ExportWhiteboardPdfRequest {
      * @memberof ExportWhiteboardPdfRequest
      */
     sceneImages?: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof ExportWhiteboardPdfRequest
+     */
+    mode?: string;
 }
 
 /**
@@ -68,6 +74,7 @@ export function ExportWhiteboardPdfRequestFromJSONTyped(json: any, ignoreDiscrim
         'title': json['title'] == null ? undefined : json['title'],
         'lesson': TeachingBoardLessonDtoFromJSON(json['lesson']),
         'sceneImages': json['sceneImages'] == null ? undefined : json['sceneImages'],
+        'mode': json['mode'] == null ? undefined : json['mode'],
     };
 }
 
@@ -85,6 +92,7 @@ export function ExportWhiteboardPdfRequestToJSONTyped(value?: ExportWhiteboardPd
         'title': value['title'],
         'lesson': TeachingBoardLessonDtoToJSON(value['lesson']),
         'sceneImages': value['sceneImages'],
+        'mode': value['mode'],
     };
 }
 

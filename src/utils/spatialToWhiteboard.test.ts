@@ -127,7 +127,7 @@ import { compileLessonChoreography } from './whiteboardChoreography';
   assert.equal(ptrMoveEl?.targetId, 'me_1_vis', 'pointer_move should anchor dynamically onto its worked_array targetId');
 
   const step3Els = lesson.steps![3].elements!;
-  assert.ok(step3Els.some((e) => e.type === 'table'), 'GRID inside COMPOSITE should convert to table');
+  assert.ok(step3Els.some((e) => e.type === 'grid_matrix'), 'GRID inside COMPOSITE should convert natively to grid_matrix');
 
   const probeEls = lesson.steps![4].elements!;
   assert.ok(probeEls.some((e) => e.type === 'sketch' && e.icon === 'warning'), 'reality probe should include ordered warning sketch');

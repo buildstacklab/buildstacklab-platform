@@ -12,6 +12,7 @@ import SystemDesignWorkspace from './Tracks/SystemDesignWorkspace';
 import SdkEngineeringWorkspace from './Tracks/SdkEngineeringWorkspace';
 import { LeetCodeLayoutModals } from './LeetCodeLayoutModals';
 import { SavedWhiteboardLibrary } from './WhiteboardLibrary/SavedWhiteboardLibrary';
+import { WhiteboardChatStudio } from './WhiteboardStudio/WhiteboardChatStudio';
 import {
   LAB_TRACK_OPTIONS,
   LabTrackId,
@@ -44,13 +45,15 @@ interface LeetCodeWorkspaceProps {
 }
 
 const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix }) => {
-  const [viewMode, setViewMode] = useState<'home' | 'workspace'>(() => {
+  const [viewMode, setViewMode] = useState<'home' | 'workspace' | 'whiteboard'>(() => {
     try {
-      return (localStorage.getItem('learning_view_mode') as 'home' | 'workspace') || 'home';
+      const saved = localStorage.getItem('learning_view_mode');
+      return saved === 'workspace' || saved === 'whiteboard' ? saved : 'home';
     } catch {
       return 'home';
     }
   });
+  const [whiteboardReturnView, setWhiteboardReturnView] = useState<'home' | 'workspace'>('home');
   const [isCatalogOpen, setIsCatalogOpen] = useState<boolean>(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [isWhiteboardsOpen, setIsWhiteboardsOpen] = useState<boolean>(false);
@@ -113,8 +116,11 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
   });
   const tags = useProblemTags();
 
-  const handleViewModeChange = (mode: 'home' | 'workspace') => {
+  const handleViewModeChange = (mode: 'home' | 'workspace' | 'whiteboard') => {
     session.flushPendingDraft(false);
+    if (mode === 'whiteboard' && viewMode !== 'whiteboard') {
+      setWhiteboardReturnView(viewMode);
+    }
     setViewMode(mode);
     safeStorageSet('learning_view_mode', mode);
   };
@@ -160,6 +166,14 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
   const selectedTrack: LabTrackId = catalog.getTrackForItem(selectedCatalogItem);
   const HostedWorkspace = HOSTED_TRACK_WORKSPACES[selectedTrack];
 
+  if (viewMode === 'whiteboard') {
+    return (
+      <WhiteboardChatStudio
+        onBack={() => handleViewModeChange(whiteboardReturnView)}
+      />
+    );
+  }
+
   if (viewMode === 'home') {
     return (
       <CourseraHomePage
@@ -169,6 +183,7 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
           await Promise.all([catalog.fetchCourses(), catalog.fetchUserStats()]);
           catalog.setSidebarRefreshKey((k) => k + 1);
         }}
+        onOpenWhiteboardStudio={() => handleViewModeChange('whiteboard')}
         userStats={catalog.userStats}
         onCoursesChanged={catalog.fetchCourses}
         onRefreshStats={() => {
@@ -201,6 +216,7 @@ const LeetCodeWorkspace: React.FC<LeetCodeWorkspaceProps> = ({ user, userPrefix 
         isSidebarCollapsed={isSidebarCollapsed}
         onToggleSidebar={handleToggleSidebar}
         onOpenWhiteboardLibrary={() => setIsWhiteboardsOpen(true)}
+        onOpenWhiteboardStudio={() => handleViewModeChange('whiteboard')}
       />
 
       <div style={{ flex: 1, minHeight: 0, height: 'calc(100vh - 52px)', display: 'flex', backgroundColor: '#F7F6F5', overflow: 'hidden' }}>

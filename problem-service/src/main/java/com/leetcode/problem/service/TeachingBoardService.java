@@ -10,12 +10,14 @@ import com.leetcode.problem.dto.TeachingBoardRequest;
 import com.leetcode.problem.dto.TeachingBoardStepDto;
 import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
 import com.leetcode.problem.dto.TeachingVoiceRequest;
+import com.leetcode.problem.dto.VectorOpDto;
 import com.leetcode.problem.dto.VoiceWordTimingDto;
 import com.leetcode.problem.dto.WhiteboardStreamBeatEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -51,14 +53,25 @@ public class TeachingBoardService {
 
     private static final int MAX_CACHED_LESSONS = 64;
     private static final int MAX_PROMPT_CHARS = 3800;
+    private static final int MAX_VECTOR_OPS = 72;
     private static final Pattern BRACKET_CUE = Pattern.compile("\\[(?:cue|pause|emphasis)\\s*:?[^\\]]*\\]", Pattern.CASE_INSENSITIVE);
     private static final Pattern ITALIC_ASTERISKS = Pattern.compile("(^|\\s)\\*([A-Za-z][^*\\n]{0,60}?)\\*(?=\\s|[.,!?;:\")]|$)");
     private static final Pattern ARRAY_LITERAL = Pattern.compile("\\[\\s*[-\\w\"']+(?:\\s*,\\s*[-\\w\"']+){1,6}\\s*\\]");
+    private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]*>");
+    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
+    private static final Pattern SVG_PATH_DISALLOWED = Pattern.compile("[^MmLlHhVvCcSsQqTtAaZzEe0-9.,\\s+-]");
     private static final String[][] INK_UNICODE_REPLACEMENTS = {
             {"\u2194", "<->"}, {"\u21d4", "<->"},
-            {"\u2192", "->"}, {"\u21d2", "->"},
+            {"\u2192", "->"}, {"\u21d2", "->"}, {"\u2190", "<-"},
             {"\u2260", "!="}, {"\u2264", "<="}, {"\u2265", ">="}, {"\u2248", "~="},
-            {"\u2212", "-"}, {"\u03a3", "Sum "}, {"\u2022", "-"}, {"\u2713", "ok"},
+            {"\u226b", ">>"}, {"\u226a", "<<"},
+            {"\u2208", " in "}, {"\u2227", " & "}, {"\u2228", " or "}, {"\u2295", " XOR "},
+            {"\u2212", "-"}, {"\u2011", "-"}, {"\u2013", "-"}, {"\u2014", "-"},
+            {"\u00d7", "x"}, {"\u03a3", "Sum "}, {"\u0394", "Delta"},
+            {"\u2080", "0"}, {"\u2081", "1"}, {"\u2082", "2"}, {"\u2083", "3"}, {"\u2084", "4"},
+            {"\u2085", "5"}, {"\u2086", "6"}, {"\u2087", "7"}, {"\u2088", "8"}, {"\u2089", "9"},
+            {"\u2022", "-"}, {"\u2713", "ok"}, {"\u2705", "[ok]"},
+            {"\u202f", " "}, {"\u00a0", " "}, {"\u200b", ""},
             {"\u2019", "'"}, {"\u2018", "'"}, {"\u201c", "\""}, {"\u201d", "\""}, {"\u2026", "..."}
     };
 
@@ -67,7 +80,20 @@ public class TeachingBoardService {
             "worked_array", "code_spotlight", "pdf_excerpt", "pen_circle", "pen_underline",
             "strike_out", "erase_rect", "pointer_move", "callout",
             "handwrite", "table", "flow", "plot", "network_graph", "brace",
-            "tree_graph", "balance_scale", "timeline_bars"
+            "tree_graph", "balance_scale", "timeline_bars",
+            "vector_scene", "grid_matrix", "diagram", "math_plot"
+    );
+    private static final Set<String> ALLOWED_VECTOR_OPS = Set.of(
+            "subject", "path", "curve", "poly", "line", "rect", "ellipse", "circle", "arrow", "text"
+    );
+    private static final Set<String> CONCEPT_STOP_WORDS = Set.of(
+            "about", "after", "all", "also", "and", "another", "any", "are", "because", "been",
+            "before", "being", "between", "both", "but", "come", "could", "does", "dont", "even",
+            "every", "find", "from", "have", "here", "into", "just", "like", "live", "many",
+            "more", "most", "much", "over", "places", "pretty", "really", "seem", "seems", "should",
+            "some", "such", "than", "that", "their", "them", "then", "there", "these", "they",
+            "this", "those", "through", "very", "what", "when", "where", "which", "while", "why",
+            "with", "wont", "would", "your"
     );
     private static final Set<String> ALLOWED_SKETCH_ICONS = Set.of(
             "lightbulb", "warning", "balance", "stack", "pointer", "tree", "pipeline", "cache", "cpu", "lock"
@@ -86,6 +112,7 @@ public class TeachingBoardService {
     private final GroqChatClient groqChatClient;
     private final ObjectMapper objectMapper;
     private final VoiceSynthesisService voiceSynthesisService;
+    private final SvgStrokeLibraryService svgStrokeLibraryService;
     private final Map<String, String> promptCache = Collections.synchronizedMap(new LinkedHashMap<>());
 
     private final Map<String, TeachingBoardLessonDto> lessonCache = Collections.synchronizedMap(
@@ -98,16 +125,24 @@ public class TeachingBoardService {
     );
 
     public TeachingBoardService(GroqChatClient groqChatClient, ObjectMapper objectMapper) {
-        this(groqChatClient, objectMapper, null);
+        this(groqChatClient, objectMapper, null, null);
+    }
+
+    public TeachingBoardService(GroqChatClient groqChatClient,
+                                ObjectMapper objectMapper,
+                                VoiceSynthesisService voiceSynthesisService) {
+        this(groqChatClient, objectMapper, voiceSynthesisService, null);
     }
 
     @Autowired
     public TeachingBoardService(GroqChatClient groqChatClient,
                                 ObjectMapper objectMapper,
-                                VoiceSynthesisService voiceSynthesisService) {
+                                VoiceSynthesisService voiceSynthesisService,
+                                SvgStrokeLibraryService svgStrokeLibraryService) {
         this.groqChatClient = groqChatClient;
         this.objectMapper = objectMapper;
         this.voiceSynthesisService = voiceSynthesisService;
+        this.svgStrokeLibraryService = svgStrokeLibraryService;
     }
 
     /**
@@ -148,7 +183,7 @@ public class TeachingBoardService {
                     new GroqChatClient.ChatMessage("user", userMsg.toString())
             );
             GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofText(
-                    0.35, 1600, 35, "BuildStackLab-LiveQA/1.0").withReasoningEffort("low");
+                    0.35, 1600, 120, "BuildStackLab-LiveQA/1.0").withReasoningEffort("low");
 
             for (String model : groqChatClient.modelChain()) {
                 if (isCancelled != null && isCancelled.getAsBoolean()) return;
@@ -182,11 +217,11 @@ public class TeachingBoardService {
                 "Great question about " + abbreviate(question, 60) + ".",
                 studioEl("heading", defaultHeading, 48, 28, 0, 0, "amber", "", "reveal", List.of(), List.of()),
                 voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
-        TeachingBoardElementDto sketch = studioEl("sketch", abbreviate(question, 42), 56, 108, 360, 140, "blue", "", "sketch", List.of(), List.of());
-        sketch.setId("q1");
+        TeachingBoardElementDto qaVisual = buildFallbackQaVisual(question, title);
+        qaVisual.setId("q1");
         emitQaBeat("beat", defaultHeading,
                 "Think of this step by breaking down the core rule behind what is happening here.",
-                sketch, voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
+                qaVisual, voiceId, speed, ctxLower, declaredIds, beatSeq, onEvent);
         TeachingBoardElementDto note = studioEl("handwrite", toInkSafeAscii(abbreviate(
                 !stepHeading.isEmpty() ? stepHeading + " -> key idea" : question, 44)),
                 56, 268, 440, 42, "slate", "", "write", List.of(), List.of());
@@ -337,6 +372,7 @@ public class TeachingBoardService {
             try {
                 String raw = groqChatClient.complete(model, messages, options);
                 String json = GroqChatClient.extractJsonObject(GroqChatClient.stripJsonFences(raw));
+                log.info("Pass1_Debug model={} rawJson={}", model, json);
                 PedagogyPlan parsed = objectMapper.readValue(json, PedagogyPlan.class);
                 if (parsed != null && parsed.steps != null && !parsed.steps.isEmpty()) {
                     return parsed;
@@ -369,6 +405,7 @@ public class TeachingBoardService {
                 cp.yLabel = src.yLabel;
                 cp.curve = src.curve;
                 cp.networkLayers = src.networkLayers;
+                cp.vectorOps = src.vectorOps;
                 cp.activeIndices = src.activeIndices;
                 cp.codeSnippet = src.codeSnippet;
                 cp.boardLines = src.boardLines;
@@ -382,7 +419,7 @@ public class TeachingBoardService {
             String compactPlanJson = objectMapper.writeValueAsString(slim);
             String systemPrompt = loadPrompt(PASS2_PROMPT_RESOURCE, LEGACY_PROMPT_RESOURCE);
             GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofText(
-                    0.30, 6000, 45, "BuildStackLab-TeachingVisualDirector/2.0").withReasoningEffort("low");
+                    0.30, 6000, 120, "BuildStackLab-TeachingVisualDirector/2.0").withReasoningEffort("low");
             List<GroqChatClient.ChatMessage> messages = List.of(
                     new GroqChatClient.ChatMessage("system", systemPrompt),
                     new GroqChatClient.ChatMessage("user", "Direct slides for:\n" + compactPlanJson)
@@ -397,6 +434,7 @@ public class TeachingBoardService {
                 try {
                     String raw = groqChatClient.complete(model, messages, options);
                     String json = GroqChatClient.extractJsonObject(GroqChatClient.stripJsonFences(raw));
+                    log.info("Pass2_DEBUG model={} rawJson={}", model, json);
                     VisualDirectorPlan parsed = objectMapper.readValue(json, VisualDirectorPlan.class);
                     if (parsed != null && parsed.steps != null && !parsed.steps.isEmpty()) {
                         return parsed;
@@ -433,7 +471,7 @@ public class TeachingBoardService {
                 vPlan = visuals.steps.get(index - 1);
             }
             List<TeachingBoardElementDto> elements = (vPlan != null && vPlan.elements != null && !vPlan.elements.isEmpty())
-                    ? vPlan.elements
+                    ? mergePass1VectorSceneIfDropped(vPlan.elements, p)
                     : synthesizeStudioElementsFromPlan(p, plan.concreteExample);
 
             TeachingBoardStepDto dto = new TeachingBoardStepDto(stepNo, p.heading, p.narration, 0, elements);
@@ -471,7 +509,47 @@ public class TeachingBoardService {
         String kind = planStep.visualKind != null ? planStep.visualKind.trim().toLowerCase(Locale.ROOT) : "";
 
         boolean addedPrimaryLeft = false;
-        if ("network".equals(kind) && hasMultiNodeLayer(planStep.networkLayers)) {
+            boolean hasDiagItems = planStep.traceItems != null && planStep.traceItems.size() >= 2;
+            if ("vector_scene".equals(kind) && planStep.vectorOps != null && !planStep.vectorOps.isEmpty()) {
+            TeachingBoardElementDto vec = studioEl("vector_scene", nonBlankOr(planStep.workedState, nonBlankOr(planStep.heading, "Visual Diagram")),
+                    56, 102, 460, 245, "blue", cue1, "sketch", List.of(), List.of());
+            vec.setId(primaryTargetId);
+            vec.setVectorOps(sanitizeVectorOps(planStep.vectorOps, "blue"));
+            elements.add(vec);
+            addedPrimaryLeft = true;
+        } else if ("diagram".equals(kind) && hasDiagItems) {
+            boolean isWide = planStep.traceItems.size() >= 6;
+            TeachingBoardElementDto dgm = studioEl("diagram", nonBlankOr(planStep.workedState, nonBlankOr(planStep.heading, "Architecture")),
+                    56, 102, isWide ? 920 : 460, isWide ? 280 : 250, "blue", cue1, "sketch",
+                    planStep.traceItems, planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
+            dgm.setId(primaryTargetId);
+            dgm.setXLabel(nonBlankOr(planStep.xLabel, "LR"));
+            dgm.setYLabel(nonBlankOr(planStep.yLabel, ""));
+            if (planStep.networkLayers != null) dgm.setLayers(planStep.networkLayers);
+            if (isWide) dgm.setZone("bottom_code");
+            elements.add(dgm);
+            addedPrimaryLeft = true;
+        } else if ("grid_matrix".equals(kind) && hasDiagItems) {
+            TeachingBoardElementDto grid = studioEl("grid_matrix", nonBlankOr(planStep.workedState, "Grid State"),
+                    56, 102, 460, 245, "blue", cue1, "sketch",
+                    planStep.traceItems, planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
+            grid.setId(primaryTargetId);
+            grid.setXLabel(nonBlankOr(planStep.xLabel, ""));
+            grid.setYLabel(nonBlankOr(planStep.yLabel, ""));
+            if (planStep.networkLayers != null) grid.setLayers(planStep.networkLayers);
+            elements.add(grid);
+            addedPrimaryLeft = true;
+        } else if ("math_plot".equals(kind) && planStep.curve != null && !planStep.curve.isBlank()) {
+            TeachingBoardElementDto mp = studioEl("math_plot", nonBlankOr(planStep.workedState, "Function Plot"),
+                    56, 102, 460, 245, "blue", cue1, "sketch",
+                    planStep.traceItems != null ? planStep.traceItems : List.of(), List.of());
+            mp.setId(primaryTargetId);
+            mp.setCurve(planStep.curve);
+            mp.setXLabel(nonBlankOr(planStep.xLabel, "x"));
+            mp.setYLabel(nonBlankOr(planStep.yLabel, "y"));
+            elements.add(mp);
+            addedPrimaryLeft = true;
+        } else if ("network".equals(kind) && hasMultiNodeLayer(planStep.networkLayers)) {
             TeachingBoardElementDto net = studioEl("network_graph", nonBlankOr(planStep.workedState, "Layered Network"),
                     56, 102, 460, 230, "blue", cue1, "sketch", List.of(),
                     planStep.activeIndices != null ? planStep.activeIndices : List.of(0));
@@ -519,8 +597,8 @@ public class TeachingBoardService {
             elements.add(tbl);
             addedPrimaryLeft = true;
         } else if (!addedPrimaryLeft && "table".equals(kind)) {
-            List<String> rows = List.of("State | Detail", nonBlankOr(planStep.workedState, concreteExample) + " | Active");
-            TeachingBoardElementDto tbl = studioEl("table", nonBlankOr(planStep.workedState, "State Table"),
+            List<String> rows = deriveTableRowsFromNotes(planStep.boardLines, nonBlankOr(planStep.workedState, concreteExample));
+            TeachingBoardElementDto tbl = studioEl("table", nonBlankOr(planStep.workedState, "Comparison"),
                     56, 102, 460, 220, "blue", cue1, "sketch", rows,
                     planStep.activeIndices != null ? planStep.activeIndices : List.of(1));
             tbl.setId(primaryTargetId);
@@ -637,6 +715,9 @@ public class TeachingBoardService {
             if ((step.getTakeaway() == null || step.getTakeaway().isBlank()) && lesson.getSummary() != null) {
                 step.setTakeaway(abbreviate(lesson.getSummary(), 96));
             }
+            if (step.getTakeaway() != null) {
+                step.setTakeaway(toInkSafeAscii(step.getTakeaway()));
+            }
             normalizeElements(step, (lesson.getTitle() + " " + lesson.getTopic()).toLowerCase(Locale.ROOT));
             if (step.isKeepPrevious() && hasLeftHalfElement(step)) {
                 step.setKeepPrevious(false);
@@ -695,7 +776,9 @@ public class TeachingBoardService {
                 occupiedBoxes.add(new double[]{el.getX(), y, w, h});
             } else if (!"bullet".equals(t)) {
                 boolean isDiagram = "plot".equals(t) || "network_graph".equals(t) || "table".equals(t)
-                        || "tree_graph".equals(t) || "balance_scale".equals(t) || "timeline_bars".equals(t);
+                        || "tree_graph".equals(t) || "balance_scale".equals(t) || "timeline_bars".equals(t)
+                        || "vector_scene".equals(t) || "grid_matrix".equals(t)
+                        || "diagram".equals(t) || "math_plot".equals(t);
                 double defaultW = isDiagram ? 450 : "flow".equals(t) ? 460 : 380;
                 double defaultH = isDiagram ? 245 : "flow".equals(t) ? 160 : 140;
                 double maxH = isDiagram ? 320 : 210;
@@ -718,12 +801,73 @@ public class TeachingBoardService {
         if (valid.isEmpty()) {
             valid.add(studioEl("heading", step.getHeading(), 48, 28, 0, 0, "amber", "", "reveal", List.of(), List.of()));
             valid.add(studioEl("handwrite", abbreviate(step.getNarration(), 46), 48, 120, 440, 42, "blue", "", "write", List.of(), List.of()));
+        } else {
+            rescueEmptyFlowAndTableItems(valid, step);
         }
         step.setElements(valid);
     }
 
+    private static List<String> deriveTableRowsFromNotes(List<String> noteLines, String fallbackTopic) {
+        List<String> rows = new ArrayList<>();
+        rows.add("Factor | Role");
+        if (noteLines != null) {
+            for (String raw : noteLines) {
+                if (raw == null || raw.isBlank()) continue;
+                String clean = toInkSafeAscii(raw).trim();
+                String[] pair = clean.split("\\s*(?::|->|=)\\s*", 2);
+                if (pair.length == 2 && !pair[0].isBlank() && !pair[1].isBlank()) {
+                    rows.add(abbreviate(pair[0], 18) + " | " + abbreviate(pair[1], 22));
+                } else {
+                    rows.add(abbreviate(clean, 18) + " | Key factor");
+                }
+                if (rows.size() >= 4) break;
+            }
+        }
+        if (rows.size() < 2) {
+            rows.add(abbreviate(nonBlankOr(fallbackTopic, "Core Trait"), 18) + " | Observed");
+        }
+        return rows;
+    }
+
+    private static void rescueEmptyFlowAndTableItems(List<TeachingBoardElementDto> valid, TeachingBoardStepDto step) {
+        List<String> noteLines = new ArrayList<>();
+        for (TeachingBoardElementDto other : valid) {
+            if ("handwrite".equals(other.getType()) || "callout".equals(other.getType())) {
+                String txt = other.getText() == null ? "" : other.getText().replaceFirst("^\\d+[.)]\\s*", "").trim();
+                if (!txt.isEmpty()) noteLines.add(txt);
+            }
+        }
+        for (TeachingBoardElementDto el : valid) {
+            String t = el.getType();
+            if ("table".equals(t) && (el.getItems() == null || el.getItems().size() < 2)) {
+                el.setItems(deriveTableRowsFromNotes(noteLines, step.getHeading()));
+                continue;
+            }
+            if (!"flow".equals(t)) continue;
+            if (el.getItems() != null && el.getItems().size() >= 2) continue;
+            List<String> derived = new ArrayList<>();
+            for (String txt : noteLines) {
+                derived.add(abbreviate(txt, 22));
+                if (derived.size() >= 3) break;
+            }
+            if (derived.size() < 2 && step.getCueWords() != null) {
+                for (String cue : step.getCueWords()) {
+                    if (cue != null && !cue.isBlank()) {
+                        derived.add(abbreviate(toInkSafeAscii(cue), 20));
+                        if (derived.size() >= 3) break;
+                    }
+                }
+            }
+            if (derived.size() >= 2) {
+                el.setItems(derived);
+            } else {
+                el.setItems(splitFlowFallback(nonBlankOr(step.getHeading(), step.getNarration())));
+            }
+        }
+    }
+
     /** Shared per-element sanitizer reused across batch lessons and real-time streaming Q&A beats. */
-    private static TeachingBoardElementDto sanitizeSingleElement(
+    private TeachingBoardElementDto sanitizeSingleElement(
             TeachingBoardElementDto el, String lessonContextLower, String narrationLower, Set<String> declaredIds) {
         String t = el.getType() == null ? "bullet" : el.getType().trim().toLowerCase(Locale.ROOT);
         if (!ALLOWED_TYPES.contains(t)) {
@@ -752,22 +896,11 @@ public class TeachingBoardService {
         String g = el.getGesture() == null ? "" : el.getGesture().trim().toLowerCase(Locale.ROOT);
         el.setGesture(ALLOWED_GESTURES.contains(g) ? g : defaultGestureForType(t));
 
-        String z = el.getZone() == null ? "" : el.getZone().trim().toLowerCase(Locale.ROOT);
-        el.setZone(ALLOWED_ZONES.contains(z) ? z : inferZoneForElement(el, t));
-
-        String act = el.getAction() == null ? "" : el.getAction().trim().toLowerCase(Locale.ROOT);
-        el.setAction(ALLOWED_ACTIONS.contains(act) ? act : inferActionForType(t));
-
         if (el.getId() != null) {
             el.setId(el.getId().trim());
         }
-        if (el.getTargetId() != null && !el.getTargetId().isBlank()) {
-            String tid = el.getTargetId().trim();
-            boolean validTarget = declaredIds.contains(tid) && !tid.equals(el.getId());
-            el.setTargetId(validTarget ? tid : "");
-        } else {
-            el.setTargetId("");
-        }
+        el.setTargetId(sanitizeRefId(el.getTargetId(), el.getId(), declaredIds));
+        el.setFromId(sanitizeRefId(el.getFromId(), el.getId(), declaredIds));
         if (el.getTargetId().isEmpty()) {
             el.setTargetToken("");
         } else if (el.getTargetToken() != null) {
@@ -775,12 +908,66 @@ public class TeachingBoardService {
             el.setTargetToken(tok.isEmpty() ? "" : abbreviate(tok, 32));
         }
 
+        String z = el.getZone() == null ? "" : el.getZone().trim().toLowerCase(Locale.ROOT);
+        el.setZone(ALLOWED_ZONES.contains(z) ? z : inferZoneForElement(el, t));
+
+        String act = el.getAction() == null ? "" : el.getAction().trim().toLowerCase(Locale.ROOT);
+        el.setAction(ALLOWED_ACTIONS.contains(act) ? act : inferActionForType(t));
+
         if ("plot".equals(t)) {
             String cv = el.getCurve() == null ? "relu" : el.getCurve().trim().toLowerCase(Locale.ROOT);
             el.setCurve(ALLOWED_CURVES.contains(cv) ? cv : "linear");
             el.setXLabel(nonBlankOr(el.getXLabel(), "Input x"));
             el.setYLabel(nonBlankOr(el.getYLabel(), "Output y"));
-        } else if ("sketch".equals(t)) {
+        } else if ("math_plot".equals(t)) {
+            String expr = toInkSafeAscii(nonBlankOr(el.getCurve(), "x"));
+            el.setCurve(abbreviate(expr, 160));
+            el.setXLabel(nonBlankOr(el.getXLabel(), "x"));
+            el.setYLabel(nonBlankOr(el.getYLabel(), "y"));
+        } else if ("vector_scene".equals(t)) {
+            el.setVectorOps(sanitizeVectorOps(el.getVectorOps(), el.getColor()));
+        } else if ("diagram".equals(t) && el.getItems() != null) {
+            // Auto-hydrate diagram nodes with crisp Lucide/Tabler SVG icons from Iconify (zero hardcoded if/else).
+            // Contract with frontend (whiteboardDiagramLayout.ts -> drawNodeSvgIcon):
+            // - Icons are normalized to a 28x28 box and stored in el.vectorOps.
+            // - Each stroke's `text` field is tagged with the node's `id` so the frontend can group strokes per node.
+            // - If no icon is found for a label, the frontend automatically falls back to the node's basic shape (box/circle/etc.).
+            Set<String> shapes = Set.of("box", "circle", "cylinder", "cloud", "diamond", "actor", "stack", "queue", "group", "state");
+            List<String> fixed = new ArrayList<>();
+            List<VectorOpDto> nodeIcons = new ArrayList<>();
+
+            for (String item : el.getItems()) {
+                String[] p = item.split("\\|", -1);
+                String id = p.length >= 1 ? p[0].trim() : "";
+                String label = p.length >= 2 ? p[1].trim() : id;
+
+                if (p.length >= 2 && shapes.contains(p[1].trim().toLowerCase(Locale.ROOT))) {
+                    String shape = p[1].trim().toLowerCase(Locale.ROOT);
+                    label = (p.length >= 3 && !p[2].isBlank()) ? p[2].trim() : id;
+                    fixed.add(id + "|" + label + "|" + shape + "||normal");
+                } else {
+                    fixed.add(item);
+                }
+
+                // Auto-fetch crisp Lucide/Tabler SVG icon for each diagram node label (zero if/else)
+                if (svgStrokeLibraryService != null && !label.isBlank() && nodeIcons.size() < MAX_VECTOR_OPS) {
+                    List<VectorOpDto> iconOps = svgStrokeLibraryService.resolveSubjectOps(label, 0, 0, 28, 28, el.getColor(), 0);
+                    int take = Math.min(iconOps.size(), 8);
+                    for (int k = 0; k < take && nodeIcons.size() < MAX_VECTOR_OPS; k++) {
+                        VectorOpDto op = sanitizeScalarVectorOp(iconOps.get(k), el.getColor());
+                        if (op != null) {
+                            op.setText(id); // tag icon stroke with nodeId so frontend knows which node it belongs to
+                            nodeIcons.add(op);
+                        }
+                    }
+                }
+            }
+            el.setItems(fixed);
+            if (!nodeIcons.isEmpty()) {
+                el.setVectorOps(nodeIcons);
+            }
+        }
+        else if ("sketch".equals(t)) {
             String ic = el.getIcon() == null ? "" : el.getIcon().trim().toLowerCase(Locale.ROOT);
             el.setIcon(ALLOWED_SKETCH_ICONS.contains(ic) ? ic : inferSketchIcon(el.getText() + " " + lessonContextLower));
         }
@@ -829,6 +1016,14 @@ public class TeachingBoardService {
         boolean isMathOrMl = lowerContent.contains("neural") || lowerContent.contains("regression")
                 || lowerContent.contains("relu") || lowerContent.contains("gradient")
                 || lowerContent.contains("sigmoid");
+        boolean isCodingOrAlgo = hasSampleArray
+                || lowerContent.contains("algorithm") || lowerContent.contains("leetcode")
+                || lowerContent.contains("time complexity") || lowerContent.contains("big o")
+                || lowerContent.contains("dynamic programming") || lowerContent.contains("knapsack")
+                || lowerContent.contains("array") || lowerContent.contains("binary search");
+        if (!isMathOrMl && !isCodingOrAlgo) {
+            return buildUniversalConceptFallbackLesson(title, topic, targetMinutes, snippets, lowerContent);
+        }
 
         TeachingBoardElementDto s1Visual;
         if (isMathOrMl) {
@@ -1015,6 +1210,132 @@ public class TeachingBoardService {
         return lesson;
     }
 
+    private TeachingBoardLessonDto buildUniversalConceptFallbackLesson(
+            String title, String topic, int targetMinutes, List<String> snippets, String lowerContent) {
+        String c1 = !snippets.isEmpty() ? snippets.get(0) : "Define the core question and observed contrast clearly";
+        String c2 = snippets.size() > 1 ? snippets.get(1) : "Examine the underlying mechanism driving this behavior";
+        String c3 = snippets.size() > 2 ? snippets.get(2) : "Compare key competing factors and constraints side by side";
+        String c4 = snippets.size() > 3 ? snippets.get(3) : "Connect environment, structure, and final outcome cleanly";
+
+        List<String> terms = extractConceptTerms(title + " " + topic + " " + c1 + " " + c2, 4);
+        String n1 = !terms.isEmpty() ? capitalizeTerm(terms.get(0)) : "Context";
+        String n2 = terms.size() > 1 ? capitalizeTerm(terms.get(1)) : "Factor A";
+        String n3 = terms.size() > 2 ? capitalizeTerm(terms.get(2)) : "Mechanism";
+        String n4 = terms.size() > 3 ? capitalizeTerm(terms.get(3)) : "Outcome";
+        boolean isSystemTopic = lowerContent.contains("server") || lowerContent.contains("cloud")
+                || lowerContent.contains("network") || lowerContent.contains("database")
+                || lowerContent.contains("security") || lowerContent.contains("attack surface");
+        String s1 = isSystemTopic ? "actor" : "circle";
+        String s2 = isSystemTopic ? "cloud" : "box";
+        String s4 = isSystemTopic ? "cylinder" : "diamond";
+
+        TeachingBoardElementDto dgm = studioEl("diagram", abbreviate(title, 36),
+                56, 102, 460, 245, "blue", "map", "sketch",
+                List.of("k1|" + n1 + "|" + s1 + "||normal", "k2|" + n2 + "|" + s2 + "||active",
+                        "k3|" + n3 + "|box||active", "k4|" + n4 + "|" + s4 + "||goal"),
+                List.of(1));
+        dgm.setId("u_s1_dgm");
+        dgm.setXLabel("LR");
+        dgm.setLayers(List.of("k1->k2|shapes|solid|warn", "k2->k3|drives|solid|active", "k3->k4|explains|solid|goal"));
+
+        String firstNote = abbreviate(c1, 40);
+        String secondNote = abbreviate(topic, 40);
+        if (secondNote.equalsIgnoreCase(firstNote) || secondNote.startsWith(firstNote.substring(0, Math.min(18, firstNote.length())))) {
+            secondNote = abbreviate(c2, 40);
+        }
+
+        TeachingBoardStepDto s1Step = new TeachingBoardStepDto(
+                1,
+                "1. Big Picture: " + abbreviate(title, 34),
+                "Let's map out the core intuition for " + title + ". " + c1 + ". Follow how each piece links together from context to conclusion.",
+                32,
+                List.of(
+                        studioEl("heading", abbreviate(title, 42), 48, 26, 0, 0, "slate", "", "reveal", List.of(), List.of()),
+                        dgm,
+                        studioEl("handwrite", firstNote, 556, 112, 440, 40, "blue", "map", "write", List.of(), List.of()),
+                        studioEl("handwrite", secondNote, 556, 164, 440, 40, "green", "links", "write", List.of(), List.of())
+                )
+        );
+        s1Step.setTakeaway(abbreviate(c1, 88));
+        s1Step.setCueWords(List.of("map", "links"));
+
+        TeachingBoardStepDto s2Step = new TeachingBoardStepDto(
+                2,
+                "2. Core Mechanism & Cause",
+                "Now trace how the main drivers interact step by step. " + c2 + ". Notice what changes as we move across these stages.",
+                32,
+                List.of(
+                        studioEl("heading", "Core Mechanism", 48, 26, 0, 0, "blue", "", "reveal", List.of(), List.of()),
+                        studioEl("flow", "Key Drivers", 56, 106, 460, 175, "blue", "trace", "sketch",
+                                List.of("1. " + abbreviate(n1, 14), "2. " + abbreviate(n2, 14), "3. " + abbreviate(n4, 14)), List.of(1)),
+                        studioEl("handwrite", abbreviate(c2, 40), 556, 112, 440, 40, "slate", "trace", "write", List.of(), List.of()),
+                        studioEl("handwrite", abbreviate(c4, 40), 556, 164, 440, 40, "amber", "stages", "write", List.of(), List.of())
+                )
+        );
+        s2Step.setTakeaway(abbreviate(c2, 88));
+        s2Step.setCueWords(List.of("trace", "stages"));
+
+        TeachingBoardStepDto s3Step = new TeachingBoardStepDto(
+                3,
+                "3. Key Contrasts & Evidence",
+                "Pause and compare the core contrast side by side. " + c3 + ". Looking at the contrast makes the pattern unmistakable.",
+                32,
+                List.of(
+                        studioEl("heading", "Side-by-Side Comparison", 48, 26, 0, 0, "green", "", "reveal", List.of(), List.of()),
+                        studioEl("table", "Key Comparison", 56, 102, 460, 210, "green", "compare", "sketch",
+                                List.of("Dimension | Observation", abbreviate(n1, 14) + " | " + abbreviate(c1, 20), abbreviate(n3, 14) + " | " + abbreviate(c3, 20)), List.of(2)),
+                        studioEl("handwrite", abbreviate(c3, 40), 556, 118, 440, 40, "green", "compare", "write", List.of(), List.of())
+                )
+        );
+        s3Step.setTakeaway(abbreviate(c3, 88));
+        s3Step.setCueWords(List.of("compare", "contrast"));
+
+        TeachingBoardStepDto s4Step = new TeachingBoardStepDto(
+                4,
+                "4. Core Takeaways",
+                "Bring all the pieces together cleanly for " + title + ". " + c4 + ".",
+                30,
+                List.of(
+                        studioEl("heading", "Key Takeaways Recap", 48, 26, 0, 0, "violet", "", "reveal", List.of(), List.of()),
+                        studioEl("box", "Core Principles", 56, 102, 940, 230, "violet", "together", "reveal",
+                                List.of(abbreviate(c1, 72), abbreviate(c2, 72), abbreviate(c4, 72)), List.of())
+                )
+        );
+        s4Step.setTakeaway(abbreviate(c4, 88));
+        s4Step.setCueWords(List.of("together"));
+
+        TeachingBoardLessonDto lesson = new TeachingBoardLessonDto(
+                title,
+                topic,
+                "Visual studio walkthrough of " + title,
+                targetMinutes,
+                "FALLBACK",
+                List.of(s1Step, s2Step, s3Step, s4Step)
+        );
+        lesson.setConcreteExample(abbreviate(topic, 44));
+        lesson.setPedagogyMode("INTUITION_STUDIO");
+        return lesson;
+    }
+
+    private static List<String> extractConceptTerms(String raw, int limit) {
+        if (raw == null || raw.isBlank() || limit <= 0) return List.of();
+        List<String> out = new ArrayList<>(limit);
+        java.util.Set<String> seenStems = new java.util.HashSet<>();
+        for (String tok : raw.toLowerCase(Locale.ROOT).split("[^a-z]+")) {
+            if (tok.length() < 4 || CONCEPT_STOP_WORDS.contains(tok)) continue;
+            String stem = (tok.endsWith("s") && tok.length() > 4) ? tok.substring(0, tok.length() - 1) : tok;
+            if (!seenStems.add(stem)) continue;
+            out.add(tok);
+            if (out.size() >= limit) break;
+        }
+        return out;
+    }
+
+    private static String capitalizeTerm(String word) {
+        if (word == null || word.isEmpty()) return "";
+        return Character.toUpperCase(word.charAt(0)) + (word.length() > 1 ? word.substring(1) : "");
+    }
+
     private static String buildCompactContentExcerpt(String raw, int maxChars) {
         if (raw == null || maxChars <= 0) return "";
         String trimmed = raw.trim();
@@ -1078,7 +1399,7 @@ public class TeachingBoardService {
                 out = out.replace(pair[0], pair[1]);
             }
         }
-        return out.replaceAll("Sum\\s{2,}", "Sum ");
+        return out.replaceAll("Sum\\s{2,}", "Sum ").replaceAll("[^\\x20-\\x7E\\n]", " ").replaceAll(" {2,}", " ").trim();
     }
 
     private static List<String> filterCueWordsInNarration(List<String> cues, String narration) {
@@ -1123,7 +1444,8 @@ public class TeachingBoardService {
             case "code_spotlight" -> "spotlight";
             case "worked_array" -> "trace";
             case "handwrite" -> "write";
-            case "plot", "network_graph", "brace", "table", "flow", "sketch" -> "sketch";
+            case "plot", "network_graph", "brace", "table", "flow", "sketch",
+                 "vector_scene", "grid_matrix", "diagram", "math_plot" -> "sketch";
             default -> "reveal";
         };
     }
@@ -1144,12 +1466,180 @@ public class TeachingBoardService {
 
     private static String inferZoneForElement(TeachingBoardElementDto el, String type) {
         if ("heading".equals(type)) return "header";
-        if (OVERLAY_TYPES.contains(type) || (el.getTargetId() != null && !el.getTargetId().isBlank())) return "overlay";
+        if (OVERLAY_TYPES.contains(type) || (!"arrow".equals(type) && el.getTargetId() != null && !el.getTargetId().isBlank())) {
+            return "overlay";
+        }
+        if ("arrow".equals(type) && (el.getTargetId() != null && !el.getTargetId().isBlank() || el.getFromId() != null && !el.getFromId().isBlank())) {
+            return "overlay";
+        }
         if ("code_spotlight".equals(type) || "code".equals(type)) return "bottom_code";
         if (el.getX() >= 480 || "handwrite".equals(type) || "callout".equals(type) || "highlight".equals(type)) {
             return "right_notes";
         }
         return "left_visual";
+    }
+
+    private List<TeachingBoardElementDto> mergePass1VectorSceneIfDropped(
+            List<TeachingBoardElementDto> elements, PedagogyStepPlan planStep) {
+        if (planStep.vectorOps == null || planStep.vectorOps.isEmpty()) return elements;
+        boolean hasVec = elements.stream().anyMatch(
+                e -> e != null && "vector_scene".equalsIgnoreCase(e.getType()) && e.getVectorOps() != null && !e.getVectorOps().isEmpty());
+        if (hasVec) return elements;
+
+        List<TeachingBoardElementDto> updated = new ArrayList<>(elements);
+        for (TeachingBoardElementDto el : updated) {
+            if (el == null) continue;
+            String t = el.getType() != null ? el.getType().trim().toLowerCase(Locale.ROOT) : "";
+            if ("vector_scene".equals(t) || "diagram".equals(t) || "sketch".equals(t) || "flow".equals(t)) {
+                el.setType("vector_scene");
+                el.setGesture("sketch");
+                el.setVectorOps(new ArrayList<>(planStep.vectorOps));
+                return updated;
+            }
+        }
+        TeachingBoardElementDto vec = studioEl("vector_scene",
+                nonBlankOr(planStep.workedState, nonBlankOr(planStep.heading, "Scene")),
+                56, 102, 460, 245, "blue", "", "sketch", List.of(), List.of());
+        vec.setVectorOps(new ArrayList<>(planStep.vectorOps));
+        int insertAt = (!updated.isEmpty() && "heading".equalsIgnoreCase(updated.get(0).getType())) ? 1 : 0;
+        updated.add(insertAt, vec);
+        return updated;
+    }
+
+    private TeachingBoardElementDto buildFallbackQaVisual(String question, String title) {
+        if (svgStrokeLibraryService != null) {
+            List<String> terms = extractConceptTerms(question + " " + title, 4);
+            for (String term : terms) {
+                List<VectorOpDto> resolved = svgStrokeLibraryService.resolveSubjectOps(term, 140, 40, 120, 120, "blue", 0);
+                if (!resolved.isEmpty()) {
+                    TeachingBoardElementDto vec = studioEl("vector_scene", abbreviate(question, 42),
+                            56, 108, 380, 200, "blue", "", "sketch", List.of(), List.of());
+                    List<VectorOpDto> ops = new ArrayList<>(resolved);
+                    VectorOpDto lbl = new VectorOpDto();
+                    lbl.setOp("text");
+                    lbl.setX(120);
+                    lbl.setY(180);
+                    lbl.setText(capitalizeTerm(term));
+                    lbl.setColor("slate");
+                    lbl.setPhase(2);
+                    ops.add(lbl);
+                    vec.setVectorOps(ops);
+                    return vec;
+                }
+            }
+        }
+        return studioEl("sketch", abbreviate(question, 42), 56, 108, 360, 140, "blue", "", "sketch", List.of(), List.of());
+    }
+
+    private List<VectorOpDto> sanitizeVectorOps(List<VectorOpDto> rawOps, String fallbackColor) {
+        if (rawOps == null || rawOps.isEmpty()) return new ArrayList<>();
+        String defaultColor = ALLOWED_COLORS.contains(fallbackColor) ? fallbackColor : "blue";
+
+        int subjectCount = 0;
+        int nonSubjectCount = 0;
+        for (VectorOpDto src : rawOps) {
+            if (src == null || src.getOp() == null) continue;
+            String op = src.getOp().trim().toLowerCase(Locale.ROOT);
+            if ("subject".equals(op)) subjectCount++;
+            else if (ALLOWED_VECTOR_OPS.contains(op)) nonSubjectCount++;
+        }
+        int perSubjectBudget = Math.max(4, (MAX_VECTOR_OPS - Math.min(MAX_VECTOR_OPS / 2, nonSubjectCount)) / Math.max(1, subjectCount));
+
+        List<VectorOpDto> out = new ArrayList<>(Math.min(MAX_VECTOR_OPS, rawOps.size() + subjectCount * 10));
+        for (VectorOpDto src : rawOps) {
+            if (src == null || out.size() >= MAX_VECTOR_OPS) break;
+            String op = src.getOp() == null ? "" : src.getOp().trim().toLowerCase(Locale.ROOT);
+            if (!ALLOWED_VECTOR_OPS.contains(op)) continue;
+
+            if ("subject".equals(op)) {
+                String c = src.getColor() == null ? "" : src.getColor().trim().toLowerCase(Locale.ROOT);
+                String slotColor = ALLOWED_COLORS.contains(c) ? c : defaultColor;
+                String query = abbreviate(toInkSafeAscii(nonBlankOr(src.getText(), "")), 40);
+                double sx = clamp(src.getX(), 4, 340);
+                double sy = clamp(src.getY(), 4, 240);
+                double sw = src.getW() >= 18 ? clamp(src.getW(), 24, 280) : 96;
+                double sh = src.getH() >= 18 ? clamp(src.getH(), 24, 240) : 96;
+                int phase = Math.max(0, Math.min(2, src.getPhase()));
+
+                List<VectorOpDto> resolved = (!query.isEmpty() && svgStrokeLibraryService != null)
+                        ? svgStrokeLibraryService.resolveSubjectOps(query, sx, sy, sw, sh, slotColor, phase)
+                        : List.of();
+                if (!resolved.isEmpty()) {
+                    int remaining = MAX_VECTOR_OPS - out.size();
+                    int take = Math.min(resolved.size(), Math.min(perSubjectBudget, remaining));
+                    for (int k = 0; k < take; k++) {
+                        VectorOpDto hydrated = sanitizeScalarVectorOp(resolved.get(k), slotColor);
+                        if (hydrated != null) out.add(hydrated);
+                    }
+                } else if (!query.isEmpty() && out.size() + 2 <= MAX_VECTOR_OPS) {
+                    VectorOpDto badge = new VectorOpDto();
+                    badge.setOp("ellipse");
+                    badge.setX(sx + sw * 0.5);
+                    badge.setY(sy + sh * 0.5);
+                    badge.setW(Math.min(sw, 110));
+                    badge.setH(Math.min(sh * 0.58, 52));
+                    badge.setColor(slotColor);
+                    badge.setFill(true);
+                    badge.setPhase(phase);
+                    out.add(badge);
+
+                    VectorOpDto label = new VectorOpDto();
+                    label.setOp("text");
+                    label.setX(sx + Math.max(4, sw * 0.14));
+                    label.setY(sy + sh * 0.5 - 8);
+                    label.setText(capitalizeTerm(abbreviate(query, 18)));
+                    label.setColor(slotColor);
+                    label.setPhase(Math.max(phase, 1));
+                    out.add(label);
+                }
+                continue;
+            }
+
+            VectorOpDto clean = sanitizeScalarVectorOp(src, defaultColor);
+            if (clean != null) out.add(clean);
+        }
+        return out;
+    }
+
+    private static VectorOpDto sanitizeScalarVectorOp(VectorOpDto src, String defaultColor) {
+        if (src == null) return null;
+        String op = src.getOp() == null ? "" : src.getOp().trim().toLowerCase(Locale.ROOT);
+        if (!ALLOWED_VECTOR_OPS.contains(op) || "subject".equals(op)) return null;
+
+        VectorOpDto clean = new VectorOpDto();
+        clean.setOp(op);
+        clean.setX(clamp(src.getX(), -20, 420));
+        clean.setY(clamp(src.getY(), -20, 320));
+        clean.setW(clamp(src.getW(), 0, 420));
+        clean.setH(clamp(src.getH(), 0, 320));
+        clean.setX2(clamp(src.getX2(), -20, 420));
+        clean.setY2(clamp(src.getY2(), -20, 320));
+        clean.setFill(src.isFill());
+        clean.setDashed(src.isDashed());
+        clean.setPhase(Math.max(0, Math.min(2, src.getPhase())));
+        String c = src.getColor() == null ? "" : src.getColor().trim().toLowerCase(Locale.ROOT);
+        clean.setColor(ALLOWED_COLORS.contains(c) ? c : defaultColor);
+
+        if (src.getD() != null && !src.getD().isBlank()) {
+            String noTags = HTML_TAG_PATTERN.matcher(src.getD().trim()).replaceAll(" ");
+            String disallowed = SVG_PATH_DISALLOWED.matcher(noTags).replaceAll(" ");
+            String safeD = WHITESPACE_RUN.matcher(disallowed).replaceAll(" ").trim();
+            clean.setD(safeD.length() > 2000 ? safeD.substring(0, 2000) : safeD);
+        }
+        if (src.getText() != null && !src.getText().isBlank()) {
+            clean.setText(abbreviate(toInkSafeAscii(src.getText()), 80));
+        }
+        if (src.getPoints() != null && !src.getPoints().isEmpty()) {
+            int cap = Math.min(64, src.getPoints().size());
+            List<Double> pts = new ArrayList<>(cap);
+            for (int i = 0; i < cap; i++) {
+                Double val = src.getPoints().get(i);
+                double bound = (i % 2 == 0) ? 420.0 : 320.0;
+                pts.add(val != null && Double.isFinite(val) ? clamp(val, -20, bound) : 0.0);
+            }
+            clean.setPoints(pts);
+        }
+        return clean;
     }
 
     private static String inferActionForType(String type) {
@@ -1218,10 +1708,19 @@ public class TeachingBoardService {
     private static void splitCollapsedArrayItems(TeachingBoardElementDto el) {
         if (!"worked_array".equals(el.getType()) && !"flow".equals(el.getType())) return;
         List<String> items = el.getItems();
+        if ("flow".equals(el.getType()) && (items == null || items.isEmpty())) {
+            if (el.getLayers() != null && !el.getLayers().isEmpty()) {
+                items = new ArrayList<>(el.getLayers());
+            } else if (el.getText() != null && !el.getText().isBlank()) {
+                items = splitFlowFallback(el.getText());
+            }
+        }
         if (items == null) return;
         if (items.size() == 1) {
             String only = items.get(0);
-            if (only != null && only.contains(",")) {
+            if (only != null && "flow".equals(el.getType()) && (only.contains("->") || only.contains("=>") || only.contains("|"))) {
+                items = splitFlowFallback(only);
+            } else if (only != null && only.contains(",")) {
                 List<String> split = splitTopLevelCommasJava(only);
                 if (split.size() >= 2) {
                     items = split;
@@ -1270,8 +1769,14 @@ public class TeachingBoardService {
         return out.size() >= 2 ? out : List.of(abbreviate(text, 24), "Next State");
     }
 
+    private static String sanitizeRefId(String rawRef, String selfId, Set<String> declaredIds) {
+        if (rawRef == null || rawRef.isBlank()) return "";
+        String id = rawRef.trim();
+        return declaredIds.contains(id) && !id.equals(selfId) ? id : "";
+    }
+
     private static double clamp(double val, double min, double max) {
-        return Math.max(min, Math.min(max, val));
+        return !Double.isFinite(val) ? min : Math.max(min, Math.min(max, val));
     }
 
     private List<String> extractReadableChunks(String raw) {
@@ -1346,6 +1851,8 @@ public class TeachingBoardService {
         public String yLabel;
         public String curve;
         public List<String> networkLayers = new ArrayList<>();
+        public List<VectorOpDto> vectorOps = new ArrayList<>();
+        @JsonDeserialize(using = TraceItemListDeserializer.class)
         public List<String> traceItems = new ArrayList<>();
         public List<String> tableRows = new ArrayList<>();
         public List<String> flowSteps = new ArrayList<>();

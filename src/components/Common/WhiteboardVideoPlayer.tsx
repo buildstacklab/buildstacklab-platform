@@ -1,11 +1,9 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo, useImperativeHandle } from 'react';
 import {
   Play,
   Pause,
   SkipBack,
   SkipForward,
-  Volume2,
-  VolumeX,
   Moon,
   Sun,
   PenTool,
@@ -19,10 +17,8 @@ import {
   ZoomOut,
   RotateCcw,
   Captions,
-  Database,
   Loader2,
   Radio,
-  PanelRight,
   Maximize2,
   Minimize2,
   Scan,
@@ -33,6 +29,9 @@ import {
   Send,
   CornerUpLeft,
   X,
+  ChevronDown,
+  Download,
+  Image,
 } from 'lucide-react';
 import api, {
   type SavedWhiteboardSourceType,
@@ -40,7 +39,15 @@ import api, {
   type TeachingBoardLessonDto,
   type TeachingBoardStepDto,
 } from '../../services/api';
-import { captureLessonThumbnail, renderLessonSceneSnapshots } from '../../utils/whiteboardSnapshot';
+import {
+  captureLessonThumbnail,
+  exportAllScenesZip,
+  exportSceneImage,
+  renderLessonSceneSnapshots,
+  sanitizeWhiteboardAssetFilename,
+  triggerBlobDownload,
+  type SnapshotImageFormat,
+} from '../../utils/whiteboardSnapshot';
 import { notifySavedWhiteboardsUpdated } from '../../hooks/useSavedWhiteboards';
 import { WhiteboardPdfPreviewModal } from './WhiteboardPdfPreviewModal';
 import { useTeachingVoicePlayback } from '../../hooks/useTeachingVoicePlayback';
@@ -64,7 +71,6 @@ import {
   sampleChoreographyAtTime,
 } from '../../utils/whiteboardChoreography';
 import { computeElementFocusRect, getCameraFocusKey } from '../../utils/whiteboardCameraDirector';
-import { MarkerAudioFoley } from '../../utils/markerAudioFoley';
 
 export interface WhiteboardSaveContext {
   id?: string;
@@ -75,6 +81,15 @@ export interface WhiteboardSaveContext {
   topic?: string;
 }
 
+export interface WhiteboardPlayerHandle {
+  togglePlay: () => void;
+  saveLesson: () => void;
+  openExportMenu: () => void;
+  exportPdf: (mode?: 'STUDY' | 'SCENES_ONLY') => void;
+  exportImages: (format: 'png' | 'jpg', scope: 'current' | 'all') => void;
+  recordVideo: (format: 'mp4' | 'webm') => void;
+}
+
 interface WhiteboardVideoPlayerProps {
   lesson: TeachingBoardLessonDto | null;
   title: string;
@@ -82,10 +97,10 @@ interface WhiteboardVideoPlayerProps {
   headerLeft?: React.ReactNode;
   emptyState?: React.ReactNode;
   errorMsg?: string | null;
-  defaultOutlineOpen?: boolean;
   autoPlayOnLessonChange?: boolean;
   contentContext?: string;
   saveContext?: WhiteboardSaveContext;
+  actionRef?: React.RefObject<WhiteboardPlayerHandle | null>;
   onSaved?: (summary: SavedWhiteboardSummaryDto) => void;
   onError?: (msg: string | null) => void;
 }
@@ -94,35 +109,78 @@ const NIGHT_PEN_COLORS = ['#F8FAFC', '#60A5FA', '#4ADE80', '#FBBF24', '#F87171']
 const LIGHT_PEN_COLORS = ['#0F172A', '#2563EB', '#16A34A', '#D97706', '#DC2626'];
 
 const CHROME_BG = '#0E0E11';
-const CHROME_BAR_BG = '#141418';
-const CHROME_BTN_BG = '#1C1C22';
-const CHROME_BTN_BORDER = '#2A2A33';
 const CHROME_DIVIDER = '#27272A';
 
 function chromeBtnStyle(
   variant: 'idle' | 'active-soft' | 'active-primary' = 'idle',
-  disabled = false
+  disabled = false,
+  night = false
 ): React.CSSProperties {
   const isPrimary = variant === 'active-primary';
   const isSoft = variant === 'active-soft';
+  if (night) {
+    return {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '4px',
+      backgroundColor: isPrimary ? '#F8FAFC' : isSoft ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)',
+      color: disabled ? '#52525B' : isPrimary ? '#0F172A' : isSoft ? '#FFFFFF' : '#E4E4E7',
+      border: isPrimary
+        ? '1px solid #F8FAFC'
+        : isSoft
+          ? '1px solid rgba(255,255,255,0.22)'
+          : '1px solid rgba(255,255,255,0.1)',
+      borderRadius: '8px',
+      padding: '5px 8px',
+      fontSize: '11.5px',
+      fontWeight: 600,
+      cursor: disabled ? 'not-allowed' : 'pointer',
+      opacity: disabled ? 0.55 : 1,
+      transition: 'background-color 0.12s, border-color 0.12s',
+    };
+  }
   return {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '4px',
-    backgroundColor: isPrimary ? '#FFFFFF' : isSoft ? '#27272A' : CHROME_BTN_BG,
-    color: disabled ? '#52525B' : isPrimary ? '#000000' : isSoft ? '#FFFFFF' : '#E4E4E7',
+    backgroundColor: isPrimary ? '#191919' : isSoft ? 'rgba(55,53,47,0.08)' : 'rgba(255,255,255,0.85)',
+    color: disabled ? '#A1A1AA' : isPrimary ? '#FFFFFF' : '#191919',
     border: isPrimary
-      ? '1px solid #FFFFFF'
+      ? '1px solid #191919'
       : isSoft
-        ? '1px solid #52525B'
-        : `1px solid ${CHROME_BTN_BORDER}`,
-    borderRadius: '6px',
+        ? '1px solid rgba(55,53,47,0.18)'
+        : '1px solid rgba(55,53,47,0.1)',
+    borderRadius: '8px',
     padding: '5px 8px',
-    fontSize: '11px',
+    fontSize: '11.5px',
     fontWeight: 600,
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.55 : 1,
+    transition: 'background-color 0.12s, border-color 0.12s',
   };
+}
+
+function pickRecordingMime(preferred: 'mp4' | 'webm'): { mime: string; ext: 'mp4' | 'webm' } {
+  if (preferred === 'mp4') {
+    const mp4Candidates = [
+      'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+      'video/mp4;codecs=avc1,mp4a.40.2',
+      'video/mp4;codecs=avc1',
+      'video/mp4',
+    ];
+    for (const mime of mp4Candidates) {
+      if (MediaRecorder.isTypeSupported(mime)) return { mime, ext: 'mp4' };
+    }
+  }
+  const webmCandidates = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+  ];
+  for (const mime of webmCandidates) {
+    if (MediaRecorder.isTypeSupported(mime)) return { mime, ext: 'webm' };
+  }
+  return { mime: 'video/webm', ext: 'webm' };
 }
 
 function formatDurationClock(ms: number): string {
@@ -143,10 +201,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   headerLeft,
   emptyState,
   errorMsg: externalError,
-  defaultOutlineOpen = true,
   autoPlayOnLessonChange = false,
   contentContext,
   saveContext,
+  actionRef,
   onSaved,
   onError,
 }) => {
@@ -157,13 +215,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [currentAudioMs, setCurrentAudioMs] = useState<number | undefined>(undefined);
 
   const [speed, setSpeed] = useState(1);
-  const [voiceEnabled, setVoiceEnabled] = useState(true);
-  const [markerSfxEnabled, setMarkerSfxEnabled] = useState(true);
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
-  const [outlineOpen, setOutlineOpen] = useState(defaultOutlineOpen);
   const [isNightMode, setIsNightMode] = useState(false);
   const [cursorStyle, setCursorStyle] = useState<BoardCursorStyle>('hand_marker');
-  const [autoCamera, setAutoCamera] = useState(true);
+  const [autoCamera, setAutoCamera] = useState(false);
 
   const [tool, setTool] = useState<TeachingTool>('pan');
   const [penColorIdx, setPenColorIdx] = useState(1);
@@ -179,8 +234,9 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [savedLessonRef, setSavedLessonRef] = useState<{ key: unknown; id: string } | null>(null);
   const [isFullview, setIsFullview] = useState(false);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
-  const [askBarOpen, setAskBarOpen] = useState(true);
+  const [askBarOpen] = useState(false);
   const [askInput, setAskInput] = useState('');
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const playerRootRef = useRef<HTMLDivElement | null>(null);
   const askInputRef = useRef<HTMLInputElement | null>(null);
@@ -197,10 +253,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordAudioCtxRef = useRef<AudioContext | null>(null);
   const recordAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
-  const foleyRef = useRef<MarkerAudioFoley | null>(null);
-  if (!foleyRef.current) {
-    foleyRef.current = new MarkerAudioFoley();
-  }
 
   const baseSteps: TeachingBoardStepDto[] = useMemo(() => lesson?.steps ?? [], [lesson]);
   const playerSessionKey = lesson ?? (dataId ? `empty:${dataId}` : null);
@@ -275,8 +327,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   }, [activeStepIdx, rawSteps.length, animateCameraTo]);
 
   const focusBoardOverview = useCallback((durationMs = 560) => {
-    animateCameraTo(getBoardOverviewRect(Math.max(1, rawSteps.length)), durationMs);
-  }, [rawSteps.length, animateCameraTo]);
+    const total = Math.max(1, rawSteps.length);
+    const rendered = Math.min(total, Math.max(1, activeStepIdx + 1));
+    animateCameraTo(getBoardOverviewRect(total, rendered), durationMs);
+  }, [rawSteps.length, activeStepIdx, animateCameraTo]);
 
   const enterFullview = useCallback(() => {
     setIsFullview(true);
@@ -334,17 +388,11 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
   const {
     studioVoiceEnabled,
-    toggleStudioVoice,
-    voiceCatalogAvailable,
-    activeProvider,
     voiceOptions,
     selectedVoiceId,
     selectVoicePreset,
-    voiceEngineLabel,
     activeWordTimings,
     stepWordTimingsMap,
-    clipCached,
-    isSynthesizingVoice,
     stopAudioPlayback,
     attachCurrentAudioToRecorder,
   } = useTeachingVoicePlayback({
@@ -354,7 +402,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     currentStepMs: currentAudioMs,
     isPlaying,
     speed,
-    voiceEnabled,
     liveQaSegments: activeLiveSegments,
     liveQaStreamComplete: qaStreamComplete,
     liveQaWordTimings: activeLiveWordTimings,
@@ -389,7 +436,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const errorMsg = externalError ?? qaError ?? localError;
 
   const closeRecordAudioContext = useCallback(() => {
-    foleyRef.current?.detachExternalContext();
     recordAudioDestRef.current = null;
     if (recordAudioCtxRef.current) {
       void recordAudioCtxRef.current.close().catch(() => {});
@@ -413,12 +459,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   // Camera, playback, and voice hooks declared cleanly above.
 
   useEffect(() => {
-    const foley = foleyRef.current;
     const rootEl = playerRootRef.current;
     return () => {
       stopAudioPlayback();
       closeRecordAudioContext();
-      foley?.dispose();
       if (cameraRafRef.current !== null) {
         cancelAnimationFrame(cameraRafRef.current);
       }
@@ -434,7 +478,9 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   // Reset cleanly whenever a new lesson object loads
   useEffect(() => {
     stopAudioPlayback();
-    foleyRef.current?.silence();
+    manualCamLockRef.current = false;
+    lastCamKeyRef.current = '';
+    prevStepCamIdxRef.current = 0;
     setActiveStepIdx(0);
     setStepProgress(lesson ? 0.02 : 1);
     setCurrentAudioMs(undefined);
@@ -467,7 +513,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const frame = renderTeachingBoardCanvas(ctx, width, height, {
+    renderTeachingBoardCanvas(ctx, width, height, {
       steps,
       activeStepIndex: activeStepIdx,
       stepProgress,
@@ -481,12 +527,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       zoom,
       isNightMode,
     });
-    if (isPlaying) {
-      foleyRef.current?.update(frame.activeTip, frame.isActivelyWriting, markerSfxEnabled, performance.now());
-    } else {
-      foleyRef.current?.silence();
-    }
-  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, isPlaying, markerSfxEnabled, userStrokes, activeStroke, pan, zoom, isNightMode, containerSize]);
+  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, userStrokes, activeStroke, pan, zoom, isNightMode, containerSize]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -556,29 +597,45 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     }
   }, [containerSize, isPlaying, autoCamera, activeStepIdx, focusStepCamera]);
 
+  const prevStepCamIdxRef = useRef<number>(0);
+
   useEffect(() => {
     lastCamKeyRef.current = '';
-    manualCamLockRef.current = false;
-    const timer = window.setTimeout(() => focusStepCamera(activeStepIdx, true), 40);
-    return () => window.clearTimeout(timer);
-  }, [outlineOpen, subtitlesVisible, askBarOpen, isFullview, activeStepIdx, focusStepCamera]);
+    if (!manualCamLockRef.current && (!isPlaying || !autoCamera)) {
+      const timer = window.setTimeout(() => focusStepCamera(activeStepIdx, true), 40);
+      return () => window.clearTimeout(timer);
+    }
+  }, [subtitlesVisible, askBarOpen, isFullview, isPlaying, autoCamera, activeStepIdx, focusStepCamera]);
 
   useEffect(() => {
     if (!isPlaying || !autoCamera || manualCamLockRef.current) return;
     const cStep = compiled.steps[activeStepIdx];
     if (!cStep) return;
-    const localMs = stepProgress * cStep.durationMs;
+    const localMs = Math.min(cStep.durationMs - 1, Math.max(0, stepProgress * cStep.durationMs));
     const sample = sampleChoreographyAtTime(compiled, cStep.startMs + localMs);
+    let fallbackElId: string | undefined;
+    if (!sample.activeAction?.elementId) {
+      for (let i = cStep.actions.length - 1; i >= 0; i--) {
+        const a = cStep.actions[i];
+        if (a.elementId && a.startRatio <= stepProgress) {
+          fallbackElId = a.elementId;
+          break;
+        }
+      }
+    }
     const focusRect = computeElementFocusRect(
       cStep.zoneRect,
       cStep.step,
       stepProgress,
-      sample.activeAction?.elementId
+      sample.activeAction?.elementId,
+      fallbackElId
     );
     const key = getCameraFocusKey(activeStepIdx, focusRect);
     if (key === lastCamKeyRef.current) return;
+    const stepChanged = prevStepCamIdxRef.current !== activeStepIdx;
+    prevStepCamIdxRef.current = activeStepIdx;
     lastCamKeyRef.current = key;
-    animateCameraTo(focusRect, 950);
+    animateCameraTo(focusRect, stepChanged ? 1150 : 880);
   }, [isPlaying, autoCamera, activeStepIdx, stepProgress, compiled, animateCameraTo]);
 
   // Audio synthesis & playback delegated to useTeachingVoicePlayback hook above.
@@ -630,7 +687,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     }
   };
 
-  const handleToggleRecording = () => {
+  const handleToggleRecording = (preferredFormat: 'mp4' | 'webm' = 'mp4') => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -658,19 +715,12 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
         recordAudioCtxRef.current = audioCtx;
         recordAudioDestRef.current = dest;
         attachCurrentAudioToRecorder(audioCtx, dest);
-        if (markerSfxEnabled) {
-          foleyRef.current?.attachExternalContext(audioCtx, dest);
-        }
         tracks.push(...dest.stream.getAudioTracks());
       } catch {}
     }
 
     const combinedStream = new MediaStream(tracks);
-    const preferredMime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-      ? 'video/webm;codecs=vp9,opus'
-      : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
-        ? 'video/webm;codecs=vp8,opus'
-        : 'video/webm';
+    const { mime: preferredMime, ext } = pickRecordingMime(preferredFormat);
     let recorder: MediaRecorder;
     try {
       recorder = new MediaRecorder(combinedStream, { mimeType: preferredMime, videoBitsPerSecond: 4_500_000 });
@@ -681,13 +731,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
     };
     recorder.onstop = () => {
-      const videoBlob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
-      const url = URL.createObjectURL(videoBlob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${(title || 'lesson').replace(/[^a-zA-Z0-9_-]/g, '_')}_studio.webm`;
-      a.click();
-      URL.revokeObjectURL(url);
+      const videoBlob = new Blob(recordedChunksRef.current, { type: `video/${ext}` });
+      triggerBlobDownload(videoBlob, sanitizeWhiteboardAssetFilename(effectiveLesson?.title || title, `studio.${ext}`));
       closeRecordAudioContext();
     };
     recorder.start(500);
@@ -706,7 +751,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     };
   };
 
-  const handleExportPdf = async () => {
+  const handleExportPdf = async (mode: 'STUDY' | 'SCENES_ONLY' = 'STUDY') => {
     const cleanLesson = buildSerializableLesson();
     if (!cleanLesson || !cleanLesson.steps?.length || isExportingPdf) return;
     setLocalError(null);
@@ -718,6 +763,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
         title: cleanLesson.title || title,
         lesson: cleanLesson,
         sceneImages,
+        mode,
       });
       if (!blob) {
         const msg = 'Could not generate whiteboard PDF. Please try again.';
@@ -729,6 +775,40 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     } finally {
       setIsExportingPdf(false);
     }
+  };
+
+  useImperativeHandle(actionRef, () => ({
+    togglePlay: () => setIsPlaying((prev) => !prev),
+    saveLesson: () => {
+      void handleSaveLesson();
+    },
+    openExportMenu: () => setExportMenuOpen(true),
+    exportPdf: (mode: 'STUDY' | 'SCENES_ONLY' = 'STUDY') => {
+      void handleExportPdf(mode);
+    },
+    exportImages: (format: 'png' | 'jpg', scope: 'current' | 'all') => {
+      handleExportImages(format, scope);
+    },
+    recordVideo: (format: 'mp4' | 'webm') => {
+      handleToggleRecording(format);
+    },
+  }));
+
+  const handleExportImages = (format: SnapshotImageFormat, scope: 'current' | 'all') => {
+    const cleanLesson = buildSerializableLesson();
+    if (!cleanLesson || !cleanLesson.steps?.length) return;
+    const opts = { isNightMode, title: cleanLesson.title || title };
+    const result =
+      scope === 'current'
+        ? exportSceneImage(cleanLesson, activeStepIdx, format, opts)
+        : exportAllScenesZip(cleanLesson, format, opts);
+    if (!result) {
+      const msg = `Could not export ${format.toUpperCase()} image.`;
+      setLocalError(msg);
+      onError?.(msg);
+      return;
+    }
+    triggerBlobDownload(result.blob, result.filename);
   };
 
   const activeSavedKey = lesson ?? (effectiveLesson ? (dataId ? `standalone_qa:${dataId}` : 'standalone_qa') : null);
@@ -777,7 +857,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     if (!q || isQaStreaming) return;
 
     stopAudioPlayback();
-    if (markerSfxEnabled) foleyRef.current?.unlock();
     const hasBaseLesson = Boolean(lesson && baseSteps.length > 0);
     const pausedBookmark = hasBaseLesson
       ? {
@@ -823,12 +902,14 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     manualCamLockRef.current = false;
     lastCamKeyRef.current = '';
     focusStepCamera(targetIdx, true, rawSteps.length);
-    if (markerSfxEnabled) foleyRef.current?.unlock();
     setIsPlaying(true);
   };
 
   const selectStep = (idx: number) => {
     stopAudioPlayback();
+    setIsPlaying(false);
+    manualCamLockRef.current = false;
+    lastCamKeyRef.current = '';
     setActiveStepIdx(idx);
     setStepProgress(1);
     setCurrentAudioMs(undefined);
@@ -860,6 +941,11 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     };
   }, [activeStep, stepProgress, currentAudioMs, activeWordTimings]);
 
+  const btnStyle = (
+    variant: 'idle' | 'active-soft' | 'active-primary' = 'idle',
+    disabled = false
+  ) => chromeBtnStyle(variant, disabled, isNightMode);
+
   return (
     <div
       ref={playerRootRef}
@@ -872,149 +958,40 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
         position: isFullview ? 'fixed' : 'relative',
         inset: isFullview ? 0 : undefined,
         zIndex: isFullview ? 100000 : undefined,
-        backgroundColor: CHROME_BG,
-        color: '#F4F4F5',
+        backgroundColor: isNightMode ? CHROME_BG : '#F7F7F5',
+        color: isNightMode ? '#F4F4F5' : '#191919',
         outline: 'none',
       }}
       data-document-id={dataId}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 14px', backgroundColor: CHROME_BAR_BG, borderBottom: `1px solid ${CHROME_DIVIDER}` }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '8px',
+          padding: '8px 14px',
+          backgroundColor: isNightMode ? 'rgba(20, 20, 24, 0.88)' : 'rgba(255, 255, 255, 0.9)',
+          backdropFilter: 'blur(12px)',
+          borderBottom: isNightMode ? `1px solid ${CHROME_DIVIDER}` : '1px solid rgba(55, 53, 47, 0.09)',
+          position: 'relative',
+          zIndex: 30,
+        }}
+      >
         {headerLeft || (
-          <div style={{ fontSize: '12px', fontWeight: 700, color: '#F4F4F5', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '340px' }}>
+          <div style={{ fontSize: '13px', fontWeight: 600, color: isNightMode ? '#F4F4F5' : '#191919', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '360px' }}>
             {effectiveLesson?.title || title}
           </div>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-          {(
-            [
-              ['pan', Hand, 'Pan Canvas'],
-              ['pen', PenTool, 'Annotate with Pen'],
-              ['highlighter', Highlighter, 'Highlight'],
-              ['eraser', Eraser, 'Erase Annotations'],
-            ] as const
-          ).map(([id, Icon, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTool(id)}
-              title={label}
-              style={chromeBtnStyle(tool === id ? 'active-primary' : 'idle')}
-            >
-              <Icon size={13} />
-            </button>
-          ))}
-
-          {activePalette.map((hex, i) => (
-            <button
-              key={hex}
-              type="button"
-              onClick={() => setPenColorIdx(i)}
-              title="Pen color"
-              style={{
-                width: '15px',
-                height: '15px',
-                borderRadius: '50%',
-                backgroundColor: hex,
-                border: penColorIdx === i ? '2px solid #FFFFFF' : '1px solid #52525B',
-                cursor: 'pointer',
-                marginLeft: '2px',
-              }}
-            />
-          ))}
-
-          <button type="button" onClick={() => setUserStrokes([])} title="Clear annotations" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px', marginLeft: '4px' }}>
-            <Trash2 size={13} />
-          </button>
-          <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.min(2, z + 0.1)); }} title="Zoom In" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px' }}>
-            <ZoomIn size={13} />
-          </button>
-          <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.max(0.2, z - 0.1)); }} title="Zoom Out" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px' }}>
-            <ZoomOut size={13} />
-          </button>
-          <button type="button" onClick={() => { manualCamLockRef.current = false; lastCamKeyRef.current = ''; focusStepCamera(activeStepIdx, true); }} title="Recenter Active Zone" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px' }}>
-            <RotateCcw size={13} />
-          </button>
-          {steps.length >= 1 && (
-            <button type="button" onClick={() => { manualCamLockRef.current = true; focusBoardOverview(560); }} title="Fit Full Whiteboard Overview" style={{ ...chromeBtnStyle('idle'), color: '#A1A1AA', padding: '5px 7px' }}>
-              <Scan size={13} />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={toggleFullview}
-            title={isFullview ? 'Exit Fullview (Esc / F)' : 'Expand Whiteboard to Fullview (F)'}
-            style={{ ...chromeBtnStyle(isFullview ? 'active-primary' : 'idle'), fontSize: '10.5px' }}
-          >
-            {isFullview ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-            <span>{isFullview ? 'Exit Fullview' : 'Fullview'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              manualCamLockRef.current = false;
-              lastCamKeyRef.current = '';
-              setAutoCamera((prev) => {
-                if (prev) focusStepCamera(activeStepIdx, true);
-                return !prev;
-              });
-            }}
-            title={autoCamera ? 'Auto Camera Tracking: glides smoothly onto active diagram parts' : 'Fixed Camera: stays wide on active zone'}
-            style={{ ...chromeBtnStyle(autoCamera ? 'active-soft' : 'idle'), fontSize: '10.5px' }}
-          >
-            {autoCamera ? 'Cam: Auto' : 'Cam: Fixed'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setCursorStyle((c) => (c === 'hand_marker' ? 'stylus' : 'hand_marker'))}
-            title={cursorStyle === 'hand_marker' ? 'Cursor: Vector Pencil (click for Pen Nib)' : 'Cursor: Fine Pen Nib (click for Vector Pencil)'}
-            style={{ ...chromeBtnStyle(cursorStyle === 'hand_marker' ? 'active-soft' : 'idle'), fontSize: '10.5px' }}
-          >
-            {cursorStyle === 'hand_marker' ? 'Pencil' : 'Pen'}
-          </button>
-          <button type="button" onClick={() => setSubtitlesVisible((s) => !s)} title="Toggle Word-Synced Subtitles" style={{ ...chromeBtnStyle(subtitlesVisible ? 'active-soft' : 'idle'), padding: '5px 7px' }}>
-            <Captions size={13} />
-          </button>
-          <button type="button" onClick={() => setOutlineOpen((o) => !o)} title="Toggle Lesson Script Drawer" style={{ ...chromeBtnStyle(outlineOpen ? 'active-soft' : 'idle'), padding: '5px 7px' }}>
-            <PanelRight size={13} />
-          </button>
-          <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Paper Ink / Chalkboard" style={{ ...chromeBtnStyle('idle'), color: '#FBBF24', padding: '5px 7px' }}>
-            {isNightMode ? <Sun size={13} /> : <Moon size={13} />}
-          </button>
-          <button
-            type="button"
-            disabled={!effectiveLesson || !effectiveLesson.steps?.length || isSavingLesson}
-            onClick={() => void handleSaveLesson()}
-            title={isLessonSaved ? 'Saved to your Whiteboards library (click to update)' : 'Save whiteboard so you can revisit without regenerating'}
-            style={{
-              ...chromeBtnStyle(isLessonSaved ? 'active-soft' : 'idle', !effectiveLesson || !effectiveLesson.steps?.length),
-              padding: '5px 9px',
-              cursor: !effectiveLesson || !effectiveLesson.steps?.length ? 'not-allowed' : isSavingLesson ? 'wait' : 'pointer',
-            }}
-          >
-            {isSavingLesson ? <Loader2 size={12} className="animate-spin" /> : isLessonSaved ? <BookmarkCheck size={13} color="#10B981" /> : <Bookmark size={13} />}
-            <span>{isSavingLesson ? 'Saving...' : isLessonSaved ? 'Saved' : 'Save'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={!effectiveLesson || !effectiveLesson.steps?.length || isExportingPdf}
-            onClick={() => void handleExportPdf()}
-            title="Generate & View Readable Whiteboard Study PDF"
-            style={{
-              ...chromeBtnStyle('idle', !effectiveLesson || !effectiveLesson.steps?.length),
-              padding: '5px 9px',
-              cursor: !effectiveLesson || !effectiveLesson.steps?.length ? 'not-allowed' : isExportingPdf ? 'wait' : 'pointer',
-            }}
-          >
-            {isExportingPdf ? <Loader2 size={12} className="animate-spin" /> : <FileText size={13} />}
-            <span>{isExportingPdf ? 'Building PDF...' : 'PDF'}</span>
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
           {!askBarOpen && qaBookmark && activeStepIdx >= baseSteps.length && (
             <button
               type="button"
               onClick={handleResumeFromBookmark}
               title="Return right to the paused timestamp in your lesson"
-              style={{ ...chromeBtnStyle('active-soft'), padding: '5px 9px' }}
+              style={{ ...btnStyle('active-soft'), padding: '5px 9px' }}
             >
               <CornerUpLeft size={12} />
               <span>Back to Slide {qaBookmark.stepIdx + 1}</span>
@@ -1022,36 +999,142 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           )}
           <button
             type="button"
-            onClick={() => {
-              setAskBarOpen((prev) => {
-                const next = !prev;
-                if (next) window.requestAnimationFrame(() => askInputRef.current?.focus());
-                return next;
-              });
-            }}
-            title="Toggle Live Ask Teacher Q&A Bar"
+            disabled={!effectiveLesson || !effectiveLesson.steps?.length || isSavingLesson}
+            onClick={() => void handleSaveLesson()}
+            title={isLessonSaved ? 'Saved to your Whiteboards library (click to update)' : 'Save whiteboard so you can revisit without regenerating'}
             style={{
-              ...chromeBtnStyle(askBarOpen ? 'active-primary' : isQaStreaming ? 'active-soft' : 'idle'),
-              padding: '5px 9px',
+              ...btnStyle(isLessonSaved ? 'active-soft' : 'idle', !effectiveLesson || !effectiveLesson.steps?.length),
+              padding: '5px 10px',
+              cursor: !effectiveLesson || !effectiveLesson.steps?.length ? 'not-allowed' : isSavingLesson ? 'wait' : 'pointer',
+            }}
+          >
+            {isSavingLesson ? <Loader2 size={12} className="animate-spin" /> : isLessonSaved ? <BookmarkCheck size={13} color="#10B981" /> : <Bookmark size={13} />}
+            <span>{isSavingLesson ? 'Saving...' : isLessonSaved ? 'Saved' : 'Save'}</span>
+          </button>
+
+          {isRecording ? (
+            <button
+              type="button"
+              onClick={() => handleToggleRecording()}
+              title="Stop & save 60fps studio video (with narration audio)"
+              style={{
+                ...btnStyle('idle'),
+                backgroundColor: '#DC2626',
+                borderColor: '#EF4444',
+                color: '#FFFFFF',
+                padding: '5px 10px',
+              }}
+            >
+              <Square size={12} />
+              <span>Stop ({formatDurationClock(recElapsedSec * 1000)})</span>
+            </button>
+          ) : (
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                onClick={() => setExportMenuOpen((o) => !o)}
+                title="Export PDF or Record WebM"
+                style={{ ...btnStyle(exportMenuOpen ? 'active-soft' : 'idle'), padding: '5px 10px' }}
+              >
+                <Download size={13} />
+                <span>Export</span>
+                <ChevronDown size={12} />
+              </button>
+              {exportMenuOpen && (
+                <div className={`wb-export-menu${isNightMode ? ' is-night' : ''}`}>
+                  <button
+                    type="button"
+                    className="wb-export-menu-item"
+                    disabled={!effectiveLesson || !effectiveLesson.steps?.length || isExportingPdf}
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      void handleExportPdf('STUDY');
+                    }}
+                  >
+                    {isExportingPdf ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />}
+                    <span>{isExportingPdf ? 'Building PDF...' : 'Study PDF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="wb-export-menu-item"
+                    disabled={!effectiveLesson || !effectiveLesson.steps?.length || isExportingPdf}
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      void handleExportPdf('SCENES_ONLY');
+                    }}
+                  >
+                    {isExportingPdf ? <Loader2 size={13} className="animate-spin" /> : <Scan size={13} />}
+                    <span>{isExportingPdf ? 'Building PDF...' : 'Scenes Only PDF'}</span>
+                  </button>
+                  <div style={{ height: '1px', margin: '3px 6px', background: isNightMode ? 'rgba(255,255,255,0.1)' : 'rgba(55,53,47,0.08)' }} />
+                  {(
+                    [
+                      ['png', 'current', `Scene ${activeStepIdx + 1} (PNG)`],
+                      ['jpg', 'current', `Scene ${activeStepIdx + 1} (JPG)`],
+                      ['png', 'all', 'All Scenes ZIP (PNG)'],
+                      ['jpg', 'all', 'All Scenes ZIP (JPG)'],
+                    ] as const
+                  ).map(([fmt, scope, label]) => (
+                    <button
+                      key={`${fmt}-${scope}`}
+                      type="button"
+                      className="wb-export-menu-item"
+                      disabled={!effectiveLesson || !effectiveLesson.steps?.length}
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        handleExportImages(fmt, scope);
+                      }}
+                    >
+                      <Image size={13} />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                  <div style={{ height: '1px', margin: '3px 6px', background: isNightMode ? 'rgba(255,255,255,0.1)' : 'rgba(55,53,47,0.08)' }} />
+                  {(
+                    [
+                      ['mp4', 'Record MP4 Video'],
+                      ['webm', 'Record WebM Video'],
+                    ] as const
+                  ).map(([fmt, label]) => (
+                    <button
+                      key={fmt}
+                      type="button"
+                      className="wb-export-menu-item"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        handleToggleRecording(fmt);
+                      }}
+                    >
+                      <Video size={13} />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled
+            title="Ask Board is currently in Beta and disabled in this release."
+            aria-label="Ask Board (Beta - disabled)"
+            style={{
+              ...btnStyle('idle', true),
+              padding: '5px 10px',
             }}
           >
             <MessageSquare size={13} />
-            <span>{isQaStreaming ? 'Streaming Q&A...' : 'Ask Teacher'}</span>
+            <span>Ask Board (Beta)</span>
           </button>
+
           <button
             type="button"
-            onClick={handleToggleRecording}
-            title={isRecording ? 'Stop & save 60fps WebM studio video (with narration audio)' : 'Record 60fps Studio Canvas + Narration Audio to WebM'}
-            style={{
-              ...chromeBtnStyle('idle'),
-              backgroundColor: isRecording ? '#DC2626' : CHROME_BTN_BG,
-              borderColor: isRecording ? '#EF4444' : CHROME_BTN_BORDER,
-              color: '#FFFFFF',
-              padding: '5px 9px',
-            }}
+            onClick={toggleFullview}
+            title={isFullview ? 'Exit Fullview (Esc / F)' : 'Expand Whiteboard to Fullview (F)'}
+            style={{ ...btnStyle(isFullview ? 'active-primary' : 'idle'), padding: '5px 8px' }}
           >
-            {isRecording ? <Square size={12} /> : <Video size={13} />}
-            <span>{isRecording ? `Stop (${formatDurationClock(recElapsedSec * 1000)})` : 'Export WebM'}</span>
+            {isFullview ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
           </button>
         </div>
       </div>
@@ -1064,6 +1147,103 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
       <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
         <div ref={containerRef} style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
+          {effectiveLesson && (
+            <div className={`wb-floating-dock${isNightMode ? ' is-night' : ''}`} role="toolbar" aria-label="Whiteboard drawing and camera tools">
+              {(
+                [
+                  ['pan', Hand, 'Pan Canvas'],
+                  ['pen', PenTool, 'Annotate with Pen'],
+                  ['highlighter', Highlighter, 'Highlight'],
+                  ['eraser', Eraser, 'Erase Annotations'],
+                ] as const
+              ).map(([id, Icon, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTool(id)}
+                  title={label}
+                  style={{ ...btnStyle(tool === id ? 'active-primary' : 'idle'), borderRadius: '999px', padding: '5px 7px' }}
+                >
+                  <Icon size={13} />
+                </button>
+              ))}
+
+              <span className="wb-dock-divider" />
+
+              {activePalette.map((hex, i) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() => setPenColorIdx(i)}
+                  title="Pen color"
+                  style={{
+                    width: '15px',
+                    height: '15px',
+                    borderRadius: '50%',
+                    backgroundColor: hex,
+                    border: penColorIdx === i
+                      ? (isNightMode ? '2px solid #FFFFFF' : '2px solid #191919')
+                      : '1px solid rgba(100,116,139,0.45)',
+                    cursor: 'pointer',
+                    margin: '0 1px',
+                  }}
+                />
+              ))}
+
+              <button type="button" onClick={() => setUserStrokes([])} title="Clear annotations" style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 7px', borderColor: 'transparent', backgroundColor: 'transparent' }}>
+                <Trash2 size={13} />
+              </button>
+
+              <span className="wb-dock-divider" />
+
+              <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.min(2, z + 0.1)); }} title="Zoom In" style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 7px', borderColor: 'transparent', backgroundColor: 'transparent' }}>
+                <ZoomIn size={13} />
+              </button>
+              <button type="button" onClick={() => { manualCamLockRef.current = true; setZoom((z) => Math.max(0.2, z - 0.1)); }} title="Zoom Out" style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 7px', borderColor: 'transparent', backgroundColor: 'transparent' }}>
+                <ZoomOut size={13} />
+              </button>
+              <button type="button" onClick={() => { manualCamLockRef.current = false; lastCamKeyRef.current = ''; focusStepCamera(activeStepIdx, true); }} title="Recenter Active Zone" style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 7px', borderColor: 'transparent', backgroundColor: 'transparent' }}>
+                <RotateCcw size={13} />
+              </button>
+              {steps.length >= 1 && (
+                <button type="button" onClick={() => { manualCamLockRef.current = true; focusBoardOverview(560); }} title="Fit Full Whiteboard Overview" style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 7px', borderColor: 'transparent', backgroundColor: 'transparent' }}>
+                  <Scan size={13} />
+                </button>
+              )}
+
+              <span className="wb-dock-divider" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  manualCamLockRef.current = false;
+                  lastCamKeyRef.current = '';
+                  setAutoCamera((prev) => {
+                    if (prev) focusStepCamera(activeStepIdx, true);
+                    return !prev;
+                  });
+                }}
+                title={autoCamera ? 'Auto Camera Tracking: glides smoothly onto active diagram parts' : 'Fixed Camera: stays wide on active zone'}
+                style={{ ...btnStyle(autoCamera ? 'active-soft' : 'idle'), borderRadius: '999px', fontSize: '10.5px', padding: '4px 8px' }}
+              >
+                {autoCamera ? 'Cam: Auto' : 'Cam: Fixed'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCursorStyle((c) => (c === 'hand_marker' ? 'stylus' : 'hand_marker'))}
+                title={cursorStyle === 'hand_marker' ? 'Cursor: Vector Pencil (click for Pen Nib)' : 'Cursor: Fine Pen Nib (click for Vector Pencil)'}
+                style={{ ...btnStyle(cursorStyle === 'hand_marker' ? 'active-soft' : 'idle'), borderRadius: '999px', fontSize: '10.5px', padding: '4px 8px' }}
+              >
+                {cursorStyle === 'hand_marker' ? 'Pencil' : 'Pen'}
+              </button>
+              <button type="button" onClick={() => setSubtitlesVisible((s) => !s)} title="Toggle Word-Synced Subtitles" style={{ ...btnStyle(subtitlesVisible ? 'active-soft' : 'idle'), borderRadius: '999px', padding: '5px 7px' }}>
+                <Captions size={13} />
+              </button>
+              <button type="button" onClick={() => setIsNightMode((n) => !n)} title="Toggle Paper Ink / Chalkboard" style={{ ...btnStyle('idle'), borderRadius: '999px', color: isNightMode ? '#FBBF24' : '#D97706', padding: '5px 7px', borderColor: 'transparent', backgroundColor: 'transparent' }}>
+                {isNightMode ? <Sun size={13} /> : <Moon size={13} />}
+              </button>
+            </div>
+          )}
           {!effectiveLesson ? (
             emptyState || null
           ) : (
@@ -1073,74 +1253,36 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
+              onWheel={(e) => {
+                if (!e.ctrlKey && Math.abs(e.deltaY) < 1) return;
+                manualCamLockRef.current = true;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const sx = e.clientX - rect.left;
+                const sy = e.clientY - rect.top;
+                const factor = e.deltaY < 0 ? 1.08 : 0.92;
+                setZoom((prevZoom) => {
+                  const nextZoom = Math.max(0.22, Math.min(2.4, prevZoom * factor));
+                  const ratio = nextZoom / prevZoom;
+                  setPan((prevPan) => ({
+                    x: sx - (sx - prevPan.x) * ratio,
+                    y: sy - (sy - prevPan.y) * ratio,
+                  }));
+                  return nextZoom;
+                });
+              }}
               style={{ width: '100%', height: '100%', display: 'block', cursor: tool === 'pan' ? 'grab' : 'crosshair', touchAction: 'none' }}
             />
           )}
         </div>
 
-        {effectiveLesson && outlineOpen && (
-          <div style={{ width: '296px', backgroundColor: CHROME_BAR_BG, borderLeft: `1px solid ${CHROME_DIVIDER}`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <div style={{ padding: '10px 12px', borderBottom: `1px solid ${CHROME_DIVIDER}`, fontSize: '11px', fontWeight: 700, color: '#F4F4F5', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-              <span>{effectiveLesson.estimatedMinutes || 5} min • {effectiveLesson.sourceMode || 'AI'}</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                {isSynthesizingVoice && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '99px', backgroundColor: '#27272A', color: '#E4E4E7', border: '1px solid #3F3F46', fontSize: '10px' }}>
-                    <Loader2 size={10} className="animate-spin" /> Synthesizing
-                  </span>
-                )}
-                {!isSynthesizingVoice && clipCached && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '99px', backgroundColor: '#1C1C22', color: '#4ADE80', border: '1px solid #27272A', fontSize: '10px' }}>
-                    <Database size={10} /> Cached
-                  </span>
-                )}
-                <span style={{ color: '#D4D4D8' }}>{voiceEngineLabel}</span>
-              </div>
-            </div>
-
-            {effectiveLesson.concreteExample && (
-              <div style={{ padding: '6px 12px', borderBottom: `1px solid ${CHROME_DIVIDER}`, fontSize: '11px', color: '#FDE68A', backgroundColor: 'rgba(245, 158, 11, 0.08)' }}>
-                Trace: <code style={{ fontFamily: 'monospace' }}>{effectiveLesson.concreteExample}</code>
-              </div>
-            )}
-
-            <div style={{ flex: 1, overflowY: 'auto', padding: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {steps.map((s, idx) => {
-                const active = idx === activeStepIdx;
-                return (
-                  <button
-                    key={`${idx}-${s.heading}`}
-                    type="button"
-                    onClick={() => selectStep(idx)}
-                    style={{
-                      textAlign: 'left',
-                      padding: '9px 10px',
-                      borderRadius: '7px',
-                      backgroundColor: active ? '#27272A' : '#18181D',
-                      border: active ? '1px solid #71717A' : `1px solid ${CHROME_DIVIDER}`,
-                      color: '#F4F4F5',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: active ? '#FFFFFF' : '#E4E4E7', marginBottom: '4px' }}>
-                      {s.heading}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#A1A1AA', lineHeight: 1.45 }}>
-                      {s.narration}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
 
       {effectiveLesson && subtitlesVisible && subtitleWindow.words.length > 0 && (
         <div
           style={{
             padding: '5px 14px',
-            backgroundColor: isNightMode ? CHROME_BAR_BG : '#F7F6F5',
-            borderTop: isNightMode ? `1px solid ${CHROME_DIVIDER}` : '1px solid #E3E1DE',
+            backgroundColor: isNightMode ? 'rgba(20, 20, 24, 0.88)' : 'rgba(251, 251, 250, 0.92)',
+            borderTop: isNightMode ? `1px solid ${CHROME_DIVIDER}` : '1px solid rgba(55, 53, 47, 0.08)',
             textAlign: 'center',
             fontSize: '13px',
             lineHeight: 1.4,
@@ -1161,10 +1303,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                   marginRight: '5px',
                   fontWeight: isActiveWord ? 700 : isCue ? 600 : 400,
                   color: isActiveWord
-                    ? (isNightMode ? '#FFFFFF' : '#000000')
+                    ? (isNightMode ? '#FFFFFF' : '#191919')
                     : isCue
                       ? (isNightMode ? '#FBBF24' : '#92400E')
-                      : (isNightMode ? '#A1A1AA' : '#4B5563'),
+                      : (isNightMode ? '#A1A1AA' : '#5C5A55'),
                   textDecoration: isActiveWord ? 'underline' : 'none',
                 }}
               >
@@ -1183,52 +1325,60 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
             alignItems: 'center',
             gap: '8px',
             flexWrap: 'wrap',
-            padding: '7px 14px',
-            backgroundColor: CHROME_BAR_BG,
-            borderTop: `1px solid ${CHROME_DIVIDER}`,
+            padding: '8px 14px',
+            backgroundColor: isNightMode ? 'rgba(20, 20, 24, 0.92)' : 'rgba(255, 255, 255, 0.92)',
+            backdropFilter: 'blur(12px)',
+            borderTop: isNightMode ? `1px solid ${CHROME_DIVIDER}` : '1px solid rgba(55, 53, 47, 0.09)',
           }}
         >
-          <MessageSquare size={14} color="#A1A1AA" style={{ flexShrink: 0 }} />
+          <MessageSquare size={14} color={isNightMode ? '#A1A1AA' : '#787774'} style={{ flexShrink: 0 }} />
           <input
             ref={askInputRef}
             type="text"
             value={askInput}
+            disabled
             onChange={(e) => setAskInput(e.target.value)}
-            placeholder="Ask a live question — teacher draws & explains it on the whiteboard right away..."
-            aria-label="Ask live whiteboard question"
+            placeholder="Ask Board live Q&A is currently in Beta..."
+            aria-label="Ask Board live question (Beta - disabled)"
+            title="Ask Live is currently in Beta and disabled in this release."
             style={{
               flex: 1,
               minWidth: '220px',
-              backgroundColor: CHROME_BTN_BG,
-              border: `1px solid ${CHROME_BTN_BORDER}`,
-              borderRadius: '6px',
-              padding: '6px 10px',
-              fontSize: '12px',
-              color: '#F4F4F5',
+              backgroundColor: isNightMode ? 'rgba(255,255,255,0.06)' : '#F7F7F5',
+              border: isNightMode ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(55, 53, 47, 0.12)',
+              borderRadius: '999px',
+              padding: '6px 14px',
+              fontSize: '12.5px',
+              color: isNightMode ? '#F4F4F5' : '#191919',
               outline: 'none',
+              opacity: 0.6,
+              cursor: 'not-allowed',
             }}
           />
           <button
             type="submit"
-            disabled={!askInput.trim() || isQaStreaming}
+            disabled
+            title="Ask Live is currently in Beta and disabled in this release."
             style={{
-              ...chromeBtnStyle('active-primary', !askInput.trim() || isQaStreaming),
-              padding: '6px 12px',
+              ...btnStyle('idle', true),
+              borderRadius: '999px',
+              padding: '6px 14px',
             }}
           >
-            {isQaStreaming ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
-            <span>{isQaStreaming ? 'Explaining Live...' : 'Ask Live'}</span>
+            <Send size={12} />
+            <span>Ask Live (Beta)</span>
           </button>
           {isQaStreaming && (
             <button
               type="button"
               onClick={cancelStream}
               style={{
-                ...chromeBtnStyle('idle'),
+                ...btnStyle('idle'),
                 backgroundColor: '#DC2626',
                 borderColor: '#EF4444',
                 color: '#FFFFFF',
-                padding: '6px 10px',
+                borderRadius: '999px',
+                padding: '6px 12px',
               }}
             >
               <X size={12} />
@@ -1240,7 +1390,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               type="button"
               onClick={handleResumeFromBookmark}
               title="Return right to the paused timestamp in your lesson"
-              style={{ ...chromeBtnStyle('active-soft'), padding: '6px 10px' }}
+              style={{ ...btnStyle('active-soft'), borderRadius: '999px', padding: '6px 12px' }}
             >
               <CornerUpLeft size={12} />
               <span>Back to Slide {qaBookmark.stepIdx + 1}</span>
@@ -1250,50 +1400,57 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       )}
 
       {effectiveLesson && activeStep && (
-        <div style={{ padding: '8px 14px', backgroundColor: CHROME_BAR_BG, borderTop: `1px solid ${CHROME_DIVIDER}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div
+          style={{
+            padding: '8px 14px',
+            backgroundColor: isNightMode ? 'rgba(20, 20, 24, 0.92)' : 'rgba(255, 255, 255, 0.92)',
+            backdropFilter: 'blur(12px)',
+            borderTop: isNightMode ? `1px solid ${CHROME_DIVIDER}` : '1px solid rgba(55, 53, 47, 0.09)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
             <button
               type="button"
               disabled={activeStepIdx === 0}
               onClick={() => selectStep(Math.max(0, activeStepIdx - 1))}
-              style={{ ...chromeBtnStyle('idle', activeStepIdx === 0), padding: '6px 8px', opacity: activeStepIdx === 0 ? 0.45 : 1 }}
+              style={{ ...btnStyle('idle', activeStepIdx === 0), borderRadius: '999px', padding: '6px 8px', opacity: activeStepIdx === 0 ? 0.45 : 1 }}
             >
-              <SkipBack size={14} />
+              <SkipBack size={13} />
             </button>
             <button
               type="button"
-              onClick={() => {
-                const next = !isPlaying;
-                if (next && markerSfxEnabled) foleyRef.current?.unlock();
-                else foleyRef.current?.silence();
-                setIsPlaying(next);
-              }}
-              style={{ ...chromeBtnStyle('active-primary'), padding: '6px 14px', fontSize: '12px', gap: '5px' }}
+              onClick={() => setIsPlaying((prev) => !prev)}
+              style={{ ...btnStyle('active-primary'), borderRadius: '999px', padding: '6px 14px', fontSize: '12px', gap: '5px' }}
             >
-              {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+              {isPlaying ? <Pause size={13} /> : <Play size={13} />}
               <span>{isPlaying ? 'Pause' : 'Play'}</span>
             </button>
             <button
               type="button"
               disabled={activeStepIdx >= steps.length - 1}
               onClick={() => selectStep(Math.min(steps.length - 1, activeStepIdx + 1))}
-              style={{ ...chromeBtnStyle('idle', activeStepIdx >= steps.length - 1), padding: '6px 8px', opacity: activeStepIdx >= steps.length - 1 ? 0.45 : 1 }}
+              style={{ ...btnStyle('idle', activeStepIdx >= steps.length - 1), borderRadius: '999px', padding: '6px 8px', opacity: activeStepIdx >= steps.length - 1 ? 0.45 : 1 }}
             >
-              <SkipForward size={14} />
+              <SkipForward size={13} />
             </button>
           </div>
 
           <div style={{ flex: 1, minWidth: '220px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '11px', color: '#D4D4D8', marginBottom: '3px' }}>
-              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '11.5px', color: isNightMode ? '#D4D4D8' : '#37352F', marginBottom: '3px' }}>
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 500 }}>
                 Scene {activeStepIdx + 1}/{steps.length}: {activeStep.heading}
                 {activeSample.totalActions > 0 && activeSample.activeAction && (
-                  <span style={{ color: '#A1A1AA', marginLeft: '8px' }}>
+                  <span style={{ color: isNightMode ? '#A1A1AA' : '#787774', marginLeft: '8px', fontWeight: 400 }}>
                     • Action {activeSample.actionIndex + 1}/{activeSample.totalActions} ({activeSample.activeAction.label})
                   </span>
                 )}
               </span>
-              <span style={{ fontFamily: 'monospace', fontSize: '10.5px', color: '#A1A1AA', flexShrink: 0 }}>
+              <span style={{ fontFamily: 'monospace', fontSize: '10.5px', color: isNightMode ? '#A1A1AA' : '#787774', flexShrink: 0 }}>
                 {formatDurationClock(globalCurrentMs)} / {formatDurationClock(compiled.totalDurationMs)}
               </span>
             </div>
@@ -1304,27 +1461,20 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               value={Math.min(compiled.totalDurationMs, Math.round(globalCurrentMs))}
               onChange={(e) => handleScrubGlobalTime(Number(e.target.value))}
               aria-label="Scrub whiteboard video timeline"
-              style={{ width: '100%', accentColor: '#FFFFFF', height: '5px', cursor: 'pointer', display: 'block' }}
+              style={{ width: '100%', accentColor: isNightMode ? '#F8FAFC' : '#191919', height: '4px', cursor: 'pointer', display: 'block' }}
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={toggleStudioVoice}
-              title={voiceCatalogAvailable
-                ? 'Toggle neural studio narration with word-level alignment and WebM audio export (local Kokoro / ElevenLabs). Off uses browser speech.'
-                : 'Try backend Studio Voice (Kokoro / ElevenLabs) with browser speech fallback.'}
-              style={{ ...chromeBtnStyle(studioVoiceEnabled ? 'active-soft' : 'idle'), padding: '5px 10px' }}
+              disabled
+              title="Studio Voice is currently in Beta and disabled in this release."
+              aria-label="Studio Voice (Beta - disabled)"
+              style={{ ...btnStyle('idle', true), borderRadius: '999px', padding: '5px 10px' }}
             >
               <Radio size={12} />
-              <span>
-                {studioVoiceEnabled
-                  ? activeProvider === 'kokoro'
-                    ? 'Kokoro Studio On'
-                    : 'Studio Voice On'
-                  : 'Browser Speech'}
-              </span>
+              <span>Studio Voice (Beta)</span>
             </button>
             {studioVoiceEnabled && voiceOptions.length > 0 && (
               <select
@@ -1332,7 +1482,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                 onChange={(e) => selectVoicePreset(e.target.value)}
                 aria-label="Studio voice preset"
                 title="Select local Kokoro neural narrator voice"
-                style={{ backgroundColor: CHROME_BTN_BG, border: `1px solid ${CHROME_BTN_BORDER}`, borderRadius: '6px', padding: '5px 8px', fontSize: '11px', color: '#E4E4E7', maxWidth: '175px' }}
+                style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 10px', maxWidth: '175px' }}
               >
                 {voiceOptions.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -1341,32 +1491,11 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                 ))}
               </select>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                const next = !markerSfxEnabled;
-                if (next) foleyRef.current?.unlock();
-                else foleyRef.current?.silence();
-                setMarkerSfxEnabled(next);
-              }}
-              title="Toggle subtle dry-erase marker & felt eraser sound texture"
-              style={{ ...chromeBtnStyle(markerSfxEnabled ? 'active-soft' : 'idle'), color: markerSfxEnabled ? '#FFFFFF' : '#71717A' }}
-            >
-              <span>{markerSfxEnabled ? 'Pen SFX On' : 'SFX Off'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setVoiceEnabled((v) => !v)}
-              style={{ ...chromeBtnStyle(voiceEnabled ? 'active-soft' : 'idle'), color: voiceEnabled ? '#FFFFFF' : '#A1A1AA', padding: '5px 10px' }}
-            >
-              {voiceEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-              <span>{voiceEnabled ? 'Voice On' : 'Muted'}</span>
-            </button>
             <select
               value={speed}
               onChange={(e) => setSpeed(Number(e.target.value))}
               aria-label="Playback speed"
-              style={{ backgroundColor: CHROME_BTN_BG, border: `1px solid ${CHROME_BTN_BORDER}`, borderRadius: '6px', padding: '5px 8px', fontSize: '11px', color: '#E4E4E7' }}
+              style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 10px' }}
             >
               <option value={0.75}>0.75x</option>
               <option value={1}>1x</option>

@@ -88,6 +88,18 @@ function estimateStrokeWeight(el: TeachingBoardElementDto): number {
   if (type === 'timeline_bars') {
     return Math.max(1.5, Math.min(3.2, 0.8 + (el.items?.length || 3) * 0.44));
   }
+  if (type === 'vector_scene') {
+    return Math.max(1.5, Math.min(3.8, 0.8 + (el.vectorOps?.length || 6) * 0.18));
+  }
+  if (type === 'grid_matrix') {
+    return Math.max(1.5, Math.min(3.8, 0.8 + (el.items?.length || 3) * 0.55));
+  }
+  if (type === 'math_plot') {
+    return Math.max(1.6, Math.min(3.5, 1.3 + (el.items?.length || 2) * 0.25));
+  }
+  if (type === 'diagram') {
+    return Math.max(1.6, Math.min(4.0, 0.8 + ((el.items?.length || 4) + (el.layers?.length || 3)) * 0.25));
+  }
   if (type === 'code_spotlight' || type === 'code') {
     const lines = (el.text || '').split('\n').filter(Boolean).length;
     return Math.max(1.2, Math.min(3.0, 0.7 + lines * 0.36));

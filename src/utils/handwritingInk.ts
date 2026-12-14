@@ -388,6 +388,25 @@ export function resolveCompactInkDot(
   };
 }
 
+/** Generates tapered perfect-freehand stroke polygon while keeping short strokes (apostrophes, quotes) untapered. */
+export function buildInkStrokeOutline(rawPoints: number[][], penWidth: number, fontSize: number): number[][] {
+  let strokeLen = 0;
+  for (let i = 1; i < rawPoints.length; i++) {
+    strokeLen += Math.hypot(rawPoints[i][0] - rawPoints[i - 1][0], rawPoints[i][1] - rawPoints[i - 1][1]);
+  }
+  const allowTaper = strokeLen >= Math.max(10, penWidth * 5.5);
+  return getStroke(rawPoints, {
+    size: penWidth,
+    thinning: 0.24,
+    smoothing: 0.65,
+    // Keep streamline low so Chaikin-smoothed small glyphs retain crisp crossbars ('t', 'f', 'E') and vertices
+    streamline: 0.18,
+    simulatePressure: false,
+    start: { cap: true, taper: allowTaper ? Math.max(0.45, fontSize * 0.03) : 0 },
+    end: { cap: true, taper: allowTaper ? Math.max(0.65, fontSize * 0.045) : 0 },
+  });
+}
+
 function buildInkPath2D(rawPoints: number[][], penWidth: number, fontSize: number): Path2D | null {
   if (rawPoints.length < 2) return null;
   const compactDot = resolveCompactInkDot(rawPoints, penWidth, fontSize);
@@ -396,16 +415,7 @@ function buildInkPath2D(rawPoints: number[][], penWidth: number, fontSize: numbe
     p.arc(compactDot.cx, compactDot.cy, compactDot.r, 0, Math.PI * 2);
     return p;
   }
-  const outline = getStroke(rawPoints, {
-    size: penWidth,
-    thinning: 0.24,
-    smoothing: 0.65,
-    streamline: 0.5,
-    simulatePressure: false,
-    start: { cap: true, taper: Math.max(0.45, fontSize * 0.03) },
-    end: { cap: true, taper: Math.max(0.65, fontSize * 0.045) },
-  });
-  return buildPolygonPath2D(outline);
+  return buildPolygonPath2D(buildInkStrokeOutline(rawPoints, penWidth, fontSize));
 }
 
 function buildPolygonPath2D(outline: number[][]): Path2D | null {

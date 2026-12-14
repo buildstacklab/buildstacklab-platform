@@ -18,34 +18,20 @@ export interface QueuedVoiceSegment {
   provider?: string;
 }
 
-const ENGINE_LABELS: Record<string, string> = {
-  kokoro: 'Kokoro Studio',
-  elevenlabs: 'ElevenLabs HD',
-  browser: 'Browser Speech',
-  silent: 'Silent',
-};
-
-export type VoicePlaybackRoute = 'silent' | 'wait_catalog' | 'studio' | 'browser';
-
-/** Maps a backend or fallback TTS provider key into a user-facing engine badge label. */
-export function formatVoiceEngineLabel(provider?: string): string {
-  const key = (provider || '').trim().toLowerCase();
-  return ENGINE_LABELS[key] || 'Browser Speech';
-}
+export type VoicePlaybackRoute = 'silent' | 'wait_catalog' | 'studio';
 
 /**
- * Resolves the active playback route while holding off browser speech until backend TTS
- * catalog discovery completes so auto-play never flashes robotic fallback speech on mount.
+ * Resolves playback while waiting for backend TTS discovery; unavailable studio voice
+ * falls back to timed animation rather than browser speech.
  */
 export function resolveVoicePlaybackRoute(opts: {
-  voiceEnabled: boolean;
   hasNarration: boolean;
   catalogResolved: boolean;
   studioVoiceEnabled: boolean;
 }): VoicePlaybackRoute {
-  if (!opts.voiceEnabled || !opts.hasNarration) return 'silent';
+  if (!opts.hasNarration) return 'silent';
   if (!opts.catalogResolved) return 'wait_catalog';
-  return opts.studioVoiceEnabled ? 'studio' : 'browser';
+  return opts.studioVoiceEnabled ? 'studio' : 'silent';
 }
 
 /** Builds a stable cache key isolating clips by step, voice preset, and normalized narration text. */
@@ -67,20 +53,6 @@ export function resolveResumeStartMs(requestedMs: number | undefined, durationMs
     return 0;
   }
   return Math.max(0, Math.min(safeDuration, requestedMs));
-}
-
-/**
- * Slices spoken narration near the remaining slide offset so browser SpeechSynthesis
- * resumes near the paused point rather than repeating finished opening words.
- */
-export function sliceNarrationFromOffset(narration: string, startMs: number, durationMs: number): string {
-  const trimmed = narration.trim();
-  if (!trimmed || startMs <= 400 || durationMs <= 0) return trimmed;
-  const words = trimmed.split(/\s+/);
-  if (words.length <= 3) return trimmed;
-  const ratio = Math.max(0, Math.min(0.95, startMs / durationMs));
-  const startWordIdx = Math.min(words.length - 1, Math.floor(words.length * ratio));
-  return words.slice(startWordIdx).join(' ');
 }
 
 /** Decodes a base64 audio payload into an object URL for HTMLAudioElement playback. */

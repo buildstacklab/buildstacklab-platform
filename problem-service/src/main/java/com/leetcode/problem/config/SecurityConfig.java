@@ -39,7 +39,7 @@ public class SecurityConfig {
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
             ObjectMapper objectMapper,
-            @Value("${cors.allowed-origins:http://localhost:5173,http://localhost:80,http://localhost}") String corsOriginsRaw,
+            @Value("${cors.allowed-origins:http://localhost:5173,http://localhost:5174,http://localhost:80,http://localhost}") String corsOriginsRaw,
             @Value("${springdoc.api-docs.enabled:true}") boolean apiDocsEnabled,
             @Value("${spring.h2.console.enabled:false}") boolean h2ConsoleEnabled) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;

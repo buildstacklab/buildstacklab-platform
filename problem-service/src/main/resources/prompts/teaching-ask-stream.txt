@@ -6,15 +6,21 @@ Line rules:
 {"kind":"heading","heading":"<=44 char Q&A title","speak":"<1 direct opening sentence <=18 words answering immediately>"}
 
 2. Follow with 3 to 5 incremental visual beats, each with 1 crisp sentence in "speak" and 1 visual "element":
-{"kind":"beat","speak":"<1 clear sentence <=20 words>","element":{"id":"q1","type":"handwrite|worked_array|table|flow|tree_graph|balance_scale|timeline_bars|plot|sketch|code_spotlight|callout","text":"...","items":[...],"activeIndices":[...],"layers":[...],"xLabel":"...","yLabel":"...","curve":"...","icon":"...","color":"slate|blue|green|amber|red|violet"}}
+{"kind":"beat","speak":"<1 clear sentence <=20 words>","element":{"id":"q1","type":"handwrite|worked_array|table|flow|tree_graph|balance_scale|timeline_bars|math_plot|grid_matrix|diagram|vector_scene|sketch|code_spotlight|callout","text":"...","items":[...],"activeIndices":[...],"layers":[...],"vectorOps":[...],"xLabel":"...","yLabel":"...","curve":"...","icon":"...","color":"slate|blue|green|amber|red|violet"}}
 
-3. You may follow a prior visual id with an accent overlay beat:
-{"kind":"beat","speak":"<1 punchy clarifying sentence>","element":{"type":"pen_circle|pen_underline|strike_out|brace","targetId":"q1","targetToken":"<exact substring>","color":"amber|red"}}
+Visual recipes when explaining non-text concepts:
+- Physical objects/animals/biology/optics/circuits/anatomy/geometry: use `vector_scene` with `vectorOps` in a 400x300 box (`op`: `subject|path|curve|poly|line|rect|ellipse|circle|arrow|text`, `phase`: 0=outline, 1=detail, 2=labels). Use `op: "subject"` with concrete 1-word nouns (`frog`, `bird`, `deer`, `fox`, `leaf`, `feather`, `eye`, `sun`, `dna`, `brain`, `heart`, `atom`) placed cleanly at `[x, y, w, h]` plus arrows/curves/text!
+- Software architectures/pipelines/state machines: use `diagram` with `items` (`"id|label|box|circle|cylinder|cloud|diamond|actor|stack|queue|group|state"`) and `layers` (`"from->to|label|style|state"`). Never use `actor` stick-figures or `cylinder` DBs for animals or biology!
+- 2D DP / mazes / BFS grids: use `grid_matrix` with `items` (`"S@start | . | #@wall | G@goal"`) and `layers` (`"0,0->0,1|+1"`).
+- Calculus / functions / inequalities: use `math_plot` with `curve` (`"sin(x); cos(x)"`), `xLabel` (`"x | -4..4"`), and optional `items` (`"shade|0|3|Area"`, `"tangent|1|slope"`).
+
+3. You may follow prior visual ids with an accent overlay or connected arrow beat:
+{"kind":"beat","speak":"<1 punchy clarifying sentence>","element":{"type":"pen_circle|pen_underline|strike_out|brace|arrow","fromId":"q1","targetId":"q2","targetToken":"<exact substring>","text":"<optional label>","color":"amber|red"}}
 
 4. Final line MUST close with a 1-sentence takeaway:
 {"kind":"done","speak":"<1 short memorable takeaway <=16 words>"}
 
 Constraints:
 - Use ASCII math only (->, <->, !=, <=, >=, Sum, ') for crisp handwriting ink.
-- Include at most 1 structured visual (`worked_array`, `table`, `tree_graph`, `flow`, `plot`, `code_spotlight`) plus 2-3 crisp `handwrite` notes (`<=44` chars each).
+- Include at most 1 structured visual (`vector_scene`, `diagram`, `grid_matrix`, `math_plot`, `worked_array`, `table`, `tree_graph`, `flow`, `code_spotlight`) plus 2-3 crisp `handwrite` notes (`<=44` chars each).
 - Keep total beats compact so the entire answer teaches intuition clearly in ~15 seconds.

@@ -468,26 +468,6 @@ export const TrackSidebar: React.FC<TrackSidebarProps> = ({
             <FileText size={12} color="#8A8784" />
             <span style={{ fontSize: '11px', fontWeight: 600, color: '#6B6966' }}>Literature & PDFs (0)</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {secondaryActionButton && (
-              <button
-                type="button"
-                onClick={secondaryActionButton.onClick}
-                style={{ background: 'none', border: 'none', color: '#000000', fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: '3px' }}
-              >
-                {secondaryActionButton.icon || <Sparkles size={11} />}
-                <span>Generate PDF</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={effectiveIngestClick}
-              style={{ background: 'none', border: 'none', color: '#000000', fontSize: '11px', fontWeight: 600, cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: '4px' }}
-            >
-              <UploadCloud size={12} />
-              <span>Upload PDF</span>
-            </button>
-          </div>
         </div>
       ) : null}
 
