@@ -10,10 +10,13 @@ import {
   FileText,
   Image as ImageIcon,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Paperclip,
   PenTool,
   Plus,
   Scan,
+  Share2,
   Sparkles,
   Trash2,
   UploadCloud,
@@ -22,6 +25,7 @@ import {
 } from 'lucide-react';
 import api, { type BillingStatusDto, type TeachingBoardLessonDto } from '../../services/api';
 import { useSavedWhiteboards } from '../../hooks/useSavedWhiteboards';
+import { useSidebarCollapse } from '../../hooks/useSidebarCollapse';
 import {
   buildWhiteboardRequestFromChat,
   extractDocumentInput,
@@ -38,6 +42,7 @@ import { Whiteboard } from '../Common/Whiteboard';
 import { WhiteboardVideoPlayer, type WhiteboardPlayerHandle } from '../Common/WhiteboardVideoPlayer';
 import { CoursePdfPickerModal } from './CoursePdfPickerModal';
 import { BillingModal } from './BillingModal';
+import { ShareBoardModal } from './ShareBoardModal';
 import { SlashCommandMenu, type SlashCommandItem } from './SlashCommandMenu';
 
 interface AttachedDoc {
@@ -86,6 +91,11 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
   const [isExtractingFile, setIsExtractingFile] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const { isCollapsed: isSidebarCollapsed, setCollapsed: setSidebarCollapsed } = useSidebarCollapse({
+    storageKey: 'wb_studio_sidebar_collapsed',
+    defaultCollapsed: true,
+    enableKeyboardShortcut: true,
+  });
   const [isUploadMenuOpen, setIsUploadMenuOpen] = useState(false);
   const [isCoursePickerOpen, setIsCoursePickerOpen] = useState(false);
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
@@ -94,13 +104,15 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
   const [billingStatus, setBillingStatus] = useState<BillingStatusDto | null>(null);
   const [isBillingOpen, setIsBillingOpen] = useState(false);
   const [billingQuotaMsg, setBillingQuotaMsg] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ type: 'lesson' | 'canvas'; id: string; title: string } | null>(null);
+  const [isPreparingShare, setIsPreparingShare] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [sessionBoards, setSessionBoards] = useState<SessionBoardEntry[]>([]);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
   const [freehandBoards, setFreehandBoards] = useState<FreehandBoardMeta[]>(() => loadFreehandBoardIndex());
   const [activeFreehandId, setActiveFreehandId] = useState<string | null>(null);
-  const [freehandNight, setFreehandNight] = useState(false);
+  const [freehandNight, setFreehandNight] = useState(true);
   const [pendingDeleteCanvas, setPendingDeleteCanvas] = useState<FreehandBoardMeta | null>(null);
   const [pendingDeleteBoard, setPendingDeleteBoard] = useState<SessionBoardEntry | null>(null);
   const [isDeletingCanvas, setIsDeletingCanvas] = useState(false);
@@ -632,6 +644,38 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
     return () => window.clearTimeout(timer);
   }, [commandFeedback]);
 
+  const handleOpenShareLesson = useCallback(async () => {
+    if (!activeBoard || isPreparingShare) return;
+    setErrorMsg(null);
+    const existingSavedId =
+      activeBoard.savedId || (savedBoards.some((s) => s.id === activeBoard.id) ? activeBoard.id : null);
+    if (existingSavedId) {
+      setShareTarget({ type: 'lesson', id: existingSavedId, title: activeBoard.title });
+      return;
+    }
+    setIsPreparingShare(true);
+    try {
+      const saved = await api.saveWhiteboardLesson({
+        sourceType: activeBoard.sourceLabel ? 'PDF_LESSON' : 'CUSTOM',
+        topic: activeBoard.topic,
+        title: activeBoard.title,
+        lesson: activeBoard.lesson,
+      });
+      if (!saved?.id) {
+        setErrorMsg('Please save this whiteboard first before sharing.');
+        return;
+      }
+      setSessionBoards((prev) =>
+        prev.map((b) => (b.id === activeBoard.id ? { ...b, savedId: saved.id } : b))
+      );
+      setShareTarget({ type: 'lesson', id: saved.id, title: activeBoard.title });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to prepare share link.');
+    } finally {
+      setIsPreparingShare(false);
+    }
+  }, [activeBoard, isPreparingShare, savedBoards]);
+
   const canSend = (Boolean(attachedDoc) || promptText.trim().length > 0) && !isExtractingFile && !isGenerating;
 
   const renderUploadControl = (label: string, menuPlacement: 'down' | 'up', compact?: boolean) => (
@@ -851,11 +895,39 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
     </form>
   );
 
+  const renderSidebarExpandButton = (className = 'wb-studio-header-pill') =>
+    isSidebarCollapsed ? (
+      <button
+        type="button"
+        className={className}
+        onClick={() => setSidebarCollapsed(false)}
+        title="Expand sidebar (Ctrl+B)"
+        aria-label="Expand sidebar"
+      >
+        <PanelLeftOpen size={13} />
+      </button>
+    ) : null;
+
   const sidebar = (
-    <aside className="wb-studio-sidebar" aria-label="Whiteboard projects">
-      <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid rgba(55, 53, 47, 0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+    <aside
+      className={`wb-studio-sidebar${isSidebarCollapsed ? ' is-collapsed' : ''}`}
+      aria-label="Whiteboard projects"
+      aria-hidden={isSidebarCollapsed}
+    >
+      <div style={{ padding: '14px 10px 10px 14px', borderBottom: '1px solid rgba(55, 53, 47, 0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <BuildStackLabLogo size={24} showBadge={false} />
-        <span style={{ fontSize: '11px', fontWeight: 600, color: '#787774' }}>Studio</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span style={{ fontSize: '11px', fontWeight: 600, color: '#787774' }}>Studio</span>
+          <button
+            type="button"
+            className="wb-studio-collapse-btn"
+            onClick={() => setSidebarCollapsed(true)}
+            title="Collapse sidebar (Ctrl+B)"
+            aria-label="Collapse sidebar"
+          >
+            <PanelLeftClose size={15} />
+          </button>
+        </div>
       </div>
       <div style={{ display: 'flex', gap: '6px', margin: '10px 10px 6px' }}>
         <button
@@ -1099,6 +1171,7 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
                 }}
                 headerLeft={
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
+                    {renderSidebarExpandButton()}
                     <button
                       type="button"
                       className="wb-studio-header-pill"
@@ -1148,6 +1221,16 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
                         <span>Draw</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="wb-studio-header-pill"
+                      disabled={isPreparingShare}
+                      onClick={() => void handleOpenShareLesson()}
+                      title="Share read-only link"
+                    >
+                      {isPreparingShare ? <Loader2 size={12} className="animate-spin" /> : <Share2 size={12} />}
+                      <span>Share</span>
+                    </button>
                   </div>
                 }
               />
@@ -1176,6 +1259,7 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
           <div className="track-workspace-main" style={{ flexDirection: 'column', gap: '8px', padding: '10px 12px', minWidth: 0, background: '#fbfbfa' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '8px 12px', borderRadius: '12px', border: '1px solid rgba(55, 53, 47, 0.1)', background: '#fff' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                {renderSidebarExpandButton()}
                 <button
                   type="button"
                   className="wb-studio-header-pill"
@@ -1211,19 +1295,30 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
                   Auto-saved
                 </span>
               </div>
-              <button
-                type="button"
-                className="wb-studio-header-pill"
-                onClick={() => {
-                  setDeleteCanvasError(null);
-                  setPendingDeleteCanvas(activeFreehand);
-                }}
-                title="Delete this canvas"
-                style={{ color: '#B91C1C' }}
-              >
-                <Trash2 size={13} />
-                <span>Delete</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="wb-studio-header-pill"
+                  onClick={() => setShareTarget({ type: 'canvas', id: activeFreehand.id, title: activeFreehand.title })}
+                  title="Share read-only link"
+                >
+                  <Share2 size={13} />
+                  <span>Share</span>
+                </button>
+                <button
+                  type="button"
+                  className="wb-studio-header-pill"
+                  onClick={() => {
+                    setDeleteCanvasError(null);
+                    setPendingDeleteCanvas(activeFreehand);
+                  }}
+                  title="Delete this canvas"
+                  style={{ color: '#B91C1C' }}
+                >
+                  <Trash2 size={13} />
+                  <span>Delete</span>
+                </button>
+              </div>
             </div>
             <div style={{ flex: 1, minHeight: 0, borderRadius: '14px', overflow: 'hidden', border: '1px solid rgba(55, 53, 47, 0.1)', boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)', background: '#fff', display: 'flex', flexDirection: 'column' }}>
               <Whiteboard
@@ -1261,6 +1356,7 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
           <div className="track-workspace-main" style={{ flexDirection: 'column', padding: 0, minWidth: 0 }}>
             <header className="track-tab-bar" style={{ minHeight: '60px', flexShrink: 0, flexWrap: 'wrap', padding: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                {renderSidebarExpandButton('bsl-btn bsl-btn-secondary')}
                 <button type="button" onClick={onBack} className="bsl-btn bsl-btn-secondary" aria-label="Return to Learning Hub">
                   <ArrowLeft size={14} />
                   <span>Back</span>
@@ -1338,6 +1434,16 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
           setBillingQuotaMsg(null);
         }}
       />
+
+      {shareTarget && (
+        <ShareBoardModal
+          isOpen={true}
+          boardType={shareTarget.type}
+          boardId={shareTarget.id}
+          boardTitle={shareTarget.title}
+          onClose={() => setShareTarget(null)}
+        />
+      )}
 
       {(pendingDeleteCanvas || pendingDeleteBoard) && (
         <div

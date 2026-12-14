@@ -37,5 +37,7 @@ public interface SavedWhiteboardLessonRepository extends JpaRepository<SavedWhit
 
     Optional<SavedWhiteboardLesson> findByIdAndUserId(String id, String userId);
 
+    Optional<SavedWhiteboardLesson> findByShareTokenAndIsPublicTrue(String shareToken);
+
     long deleteByIdAndUserId(String id, String userId);
 }

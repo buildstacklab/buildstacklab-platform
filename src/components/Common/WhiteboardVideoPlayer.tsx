@@ -98,6 +98,7 @@ interface WhiteboardVideoPlayerProps {
   emptyState?: React.ReactNode;
   errorMsg?: string | null;
   autoPlayOnLessonChange?: boolean;
+  readOnly?: boolean;
   contentContext?: string;
   saveContext?: WhiteboardSaveContext;
   actionRef?: React.RefObject<WhiteboardPlayerHandle | null>;
@@ -202,6 +203,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   emptyState,
   errorMsg: externalError,
   autoPlayOnLessonChange = false,
+  readOnly = false,
   contentContext,
   saveContext,
   actionRef,
@@ -216,7 +218,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
   const [speed, setSpeed] = useState(1);
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
-  const [isNightMode, setIsNightMode] = useState(false);
+  const [isNightMode, setIsNightMode] = useState(true);
   const [cursorStyle, setCursorStyle] = useState<BoardCursorStyle>('hand_marker');
   const [autoCamera, setAutoCamera] = useState(false);
 
@@ -997,121 +999,125 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
               <span>Back to Slide {qaBookmark.stepIdx + 1}</span>
             </button>
           )}
-          <button
-            type="button"
-            disabled={!effectiveLesson || !effectiveLesson.steps?.length || isSavingLesson}
-            onClick={() => void handleSaveLesson()}
-            title={isLessonSaved ? 'Saved to your Whiteboards library (click to update)' : 'Save whiteboard so you can revisit without regenerating'}
-            style={{
-              ...btnStyle(isLessonSaved ? 'active-soft' : 'idle', !effectiveLesson || !effectiveLesson.steps?.length),
-              padding: '5px 10px',
-              cursor: !effectiveLesson || !effectiveLesson.steps?.length ? 'not-allowed' : isSavingLesson ? 'wait' : 'pointer',
-            }}
-          >
-            {isSavingLesson ? <Loader2 size={12} className="animate-spin" /> : isLessonSaved ? <BookmarkCheck size={13} color="#10B981" /> : <Bookmark size={13} />}
-            <span>{isSavingLesson ? 'Saving...' : isLessonSaved ? 'Saved' : 'Save'}</span>
-          </button>
-
-          {isRecording ? (
-            <button
-              type="button"
-              onClick={() => handleToggleRecording()}
-              title="Stop & save 60fps studio video (with narration audio)"
-              style={{
-                ...btnStyle('idle'),
-                backgroundColor: '#DC2626',
-                borderColor: '#EF4444',
-                color: '#FFFFFF',
-                padding: '5px 10px',
-              }}
-            >
-              <Square size={12} />
-              <span>Stop ({formatDurationClock(recElapsedSec * 1000)})</span>
-            </button>
-          ) : (
-            <div style={{ position: 'relative' }}>
+          {!readOnly && (
+            <>
               <button
                 type="button"
-                onClick={() => setExportMenuOpen((o) => !o)}
-                title="Export PDF or Record WebM"
-                style={{ ...btnStyle(exportMenuOpen ? 'active-soft' : 'idle'), padding: '5px 10px' }}
+                disabled={!effectiveLesson || !effectiveLesson.steps?.length || isSavingLesson}
+                onClick={() => void handleSaveLesson()}
+                title={isLessonSaved ? 'Saved to your Whiteboards library (click to update)' : 'Save whiteboard so you can revisit without regenerating'}
+                style={{
+                  ...btnStyle(isLessonSaved ? 'active-soft' : 'idle', !effectiveLesson || !effectiveLesson.steps?.length),
+                  padding: '5px 10px',
+                  cursor: !effectiveLesson || !effectiveLesson.steps?.length ? 'not-allowed' : isSavingLesson ? 'wait' : 'pointer',
+                }}
               >
-                <Download size={13} />
-                <span>Export</span>
-                <ChevronDown size={12} />
+                {isSavingLesson ? <Loader2 size={12} className="animate-spin" /> : isLessonSaved ? <BookmarkCheck size={13} color="#10B981" /> : <Bookmark size={13} />}
+                <span>{isSavingLesson ? 'Saving...' : isLessonSaved ? 'Saved' : 'Save'}</span>
               </button>
-              {exportMenuOpen && (
-                <div className={`wb-export-menu${isNightMode ? ' is-night' : ''}`}>
+
+              {isRecording ? (
+                <button
+                  type="button"
+                  onClick={() => handleToggleRecording()}
+                  title="Stop & save 60fps studio video (with narration audio)"
+                  style={{
+                    ...btnStyle('idle'),
+                    backgroundColor: '#DC2626',
+                    borderColor: '#EF4444',
+                    color: '#FFFFFF',
+                    padding: '5px 10px',
+                  }}
+                >
+                  <Square size={12} />
+                  <span>Stop ({formatDurationClock(recElapsedSec * 1000)})</span>
+                </button>
+              ) : (
+                <div style={{ position: 'relative' }}>
                   <button
                     type="button"
-                    className="wb-export-menu-item"
-                    disabled={!effectiveLesson || !effectiveLesson.steps?.length || isExportingPdf}
-                    onClick={() => {
-                      setExportMenuOpen(false);
-                      void handleExportPdf('STUDY');
-                    }}
+                    onClick={() => setExportMenuOpen((o) => !o)}
+                    title="Export PDF or Record WebM"
+                    style={{ ...btnStyle(exportMenuOpen ? 'active-soft' : 'idle'), padding: '5px 10px' }}
                   >
-                    {isExportingPdf ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />}
-                    <span>{isExportingPdf ? 'Building PDF...' : 'Study PDF'}</span>
+                    <Download size={13} />
+                    <span>Export</span>
+                    <ChevronDown size={12} />
                   </button>
-                  <button
-                    type="button"
-                    className="wb-export-menu-item"
-                    disabled={!effectiveLesson || !effectiveLesson.steps?.length || isExportingPdf}
-                    onClick={() => {
-                      setExportMenuOpen(false);
-                      void handleExportPdf('SCENES_ONLY');
-                    }}
-                  >
-                    {isExportingPdf ? <Loader2 size={13} className="animate-spin" /> : <Scan size={13} />}
-                    <span>{isExportingPdf ? 'Building PDF...' : 'Scenes Only PDF'}</span>
-                  </button>
-                  <div style={{ height: '1px', margin: '3px 6px', background: isNightMode ? 'rgba(255,255,255,0.1)' : 'rgba(55,53,47,0.08)' }} />
-                  {(
-                    [
-                      ['png', 'current', `Scene ${activeStepIdx + 1} (PNG)`],
-                      ['jpg', 'current', `Scene ${activeStepIdx + 1} (JPG)`],
-                      ['png', 'all', 'All Scenes ZIP (PNG)'],
-                      ['jpg', 'all', 'All Scenes ZIP (JPG)'],
-                    ] as const
-                  ).map(([fmt, scope, label]) => (
-                    <button
-                      key={`${fmt}-${scope}`}
-                      type="button"
-                      className="wb-export-menu-item"
-                      disabled={!effectiveLesson || !effectiveLesson.steps?.length}
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        handleExportImages(fmt, scope);
-                      }}
-                    >
-                      <Image size={13} />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                  <div style={{ height: '1px', margin: '3px 6px', background: isNightMode ? 'rgba(255,255,255,0.1)' : 'rgba(55,53,47,0.08)' }} />
-                  {(
-                    [
-                      ['mp4', 'Record MP4 Video'],
-                      ['webm', 'Record WebM Video'],
-                    ] as const
-                  ).map(([fmt, label]) => (
-                    <button
-                      key={fmt}
-                      type="button"
-                      className="wb-export-menu-item"
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        handleToggleRecording(fmt);
-                      }}
-                    >
-                      <Video size={13} />
-                      <span>{label}</span>
-                    </button>
-                  ))}
+                  {exportMenuOpen && (
+                    <div className={`wb-export-menu${isNightMode ? ' is-night' : ''}`}>
+                      <button
+                        type="button"
+                        className="wb-export-menu-item"
+                        disabled={!effectiveLesson || !effectiveLesson.steps?.length || isExportingPdf}
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          void handleExportPdf('STUDY');
+                        }}
+                      >
+                        {isExportingPdf ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />}
+                        <span>{isExportingPdf ? 'Building PDF...' : 'Study PDF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="wb-export-menu-item"
+                        disabled={!effectiveLesson || !effectiveLesson.steps?.length || isExportingPdf}
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          void handleExportPdf('SCENES_ONLY');
+                        }}
+                      >
+                        {isExportingPdf ? <Loader2 size={13} className="animate-spin" /> : <Scan size={13} />}
+                        <span>{isExportingPdf ? 'Building PDF...' : 'Scenes Only PDF'}</span>
+                      </button>
+                      <div style={{ height: '1px', margin: '3px 6px', background: isNightMode ? 'rgba(255,255,255,0.1)' : 'rgba(55,53,47,0.08)' }} />
+                      {(
+                        [
+                          ['png', 'current', `Scene ${activeStepIdx + 1} (PNG)`],
+                          ['jpg', 'current', `Scene ${activeStepIdx + 1} (JPG)`],
+                          ['png', 'all', 'All Scenes ZIP (PNG)'],
+                          ['jpg', 'all', 'All Scenes ZIP (JPG)'],
+                        ] as const
+                      ).map(([fmt, scope, label]) => (
+                        <button
+                          key={`${fmt}-${scope}`}
+                          type="button"
+                          className="wb-export-menu-item"
+                          disabled={!effectiveLesson || !effectiveLesson.steps?.length}
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            handleExportImages(fmt, scope);
+                          }}
+                        >
+                          <Image size={13} />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                      <div style={{ height: '1px', margin: '3px 6px', background: isNightMode ? 'rgba(255,255,255,0.1)' : 'rgba(55,53,47,0.08)' }} />
+                      {(
+                        [
+                          ['mp4', 'Record MP4 Video'],
+                          ['webm', 'Record WebM Video'],
+                        ] as const
+                      ).map(([fmt, label]) => (
+                        <button
+                          key={fmt}
+                          type="button"
+                          className="wb-export-menu-item"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            handleToggleRecording(fmt);
+                          }}
+                        >
+                          <Video size={13} />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
+            </>
           )}
 
           <button
@@ -1150,12 +1156,14 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           {effectiveLesson && (
             <div className={`wb-floating-dock${isNightMode ? ' is-night' : ''}`} role="toolbar" aria-label="Whiteboard drawing and camera tools">
               {(
-                [
-                  ['pan', Hand, 'Pan Canvas'],
-                  ['pen', PenTool, 'Annotate with Pen'],
-                  ['highlighter', Highlighter, 'Highlight'],
-                  ['eraser', Eraser, 'Erase Annotations'],
-                ] as const
+                readOnly
+                  ? ([['pan', Hand, 'Pan Canvas']] as const)
+                  : ([
+                      ['pan', Hand, 'Pan Canvas'],
+                      ['pen', PenTool, 'Annotate with Pen'],
+                      ['highlighter', Highlighter, 'Highlight'],
+                      ['eraser', Eraser, 'Erase Annotations'],
+                    ] as const)
               ).map(([id, Icon, label]) => (
                 <button
                   key={id}
@@ -1168,31 +1176,35 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                 </button>
               ))}
 
-              <span className="wb-dock-divider" />
+              {!readOnly && (
+                <>
+                  <span className="wb-dock-divider" />
 
-              {activePalette.map((hex, i) => (
-                <button
-                  key={hex}
-                  type="button"
-                  onClick={() => setPenColorIdx(i)}
-                  title="Pen color"
-                  style={{
-                    width: '15px',
-                    height: '15px',
-                    borderRadius: '50%',
-                    backgroundColor: hex,
-                    border: penColorIdx === i
-                      ? (isNightMode ? '2px solid #FFFFFF' : '2px solid #191919')
-                      : '1px solid rgba(100,116,139,0.45)',
-                    cursor: 'pointer',
-                    margin: '0 1px',
-                  }}
-                />
-              ))}
+                  {activePalette.map((hex, i) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setPenColorIdx(i)}
+                      title="Pen color"
+                      style={{
+                        width: '15px',
+                        height: '15px',
+                        borderRadius: '50%',
+                        backgroundColor: hex,
+                        border: penColorIdx === i
+                          ? (isNightMode ? '2px solid #FFFFFF' : '2px solid #191919')
+                          : '1px solid rgba(100,116,139,0.45)',
+                        cursor: 'pointer',
+                        margin: '0 1px',
+                      }}
+                    />
+                  ))}
 
-              <button type="button" onClick={() => setUserStrokes([])} title="Clear annotations" style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 7px', borderColor: 'transparent', backgroundColor: 'transparent' }}>
-                <Trash2 size={13} />
-              </button>
+                  <button type="button" onClick={() => setUserStrokes([])} title="Clear annotations" style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 7px', borderColor: 'transparent', backgroundColor: 'transparent' }}>
+                    <Trash2 size={13} />
+                  </button>
+                </>
+              )}
 
               <span className="wb-dock-divider" />
 

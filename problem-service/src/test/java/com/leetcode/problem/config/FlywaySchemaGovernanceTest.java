@@ -62,10 +62,12 @@ class FlywaySchemaGovernanceTest {
     void flywayBaselineSchemaMatchesEntitiesAndPersistsBinaryPayloads() {
         flyway.validate();
         MigrationInfo[] applied = flyway.info().applied();
-        assertEquals(3, applied.length, "Expected V1, V2, and V3 migrations to be applied");
+        assertEquals(5, applied.length, "Expected V1, V2, V3, V4, and V5 migrations to be applied");
         assertEquals("1", applied[0].getVersion().toString());
         assertEquals("2", applied[1].getVersion().toString());
         assertEquals("3", applied[2].getVersion().toString());
+        assertEquals("4", applied[3].getVersion().toString());
+        assertEquals("5", applied[4].getVersion().toString());
 
         assertEquals(6, problemRepository.findByTrack(TrackType.SDK).size(),
                 "SdkCurriculumSeeder should seed all 6 TypeScript SDK labs against Flyway schema");

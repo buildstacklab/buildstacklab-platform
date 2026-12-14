@@ -25,6 +25,12 @@ public class ProblemWhiteboard {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "share_token", length = 64)
+    private String shareToken;
+
+    @Column(name = "is_public", nullable = false)
+    private boolean isPublic = false;
+
     public ProblemWhiteboard() {}
 
     public ProblemWhiteboard(String id, String userId, String problemId, String data, Instant updatedAt) {
@@ -73,5 +79,21 @@ public class ProblemWhiteboard {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getShareToken() {
+        return shareToken;
+    }
+
+    public void setShareToken(String shareToken) {
+        this.shareToken = shareToken;
+    }
+
+    public boolean isPublic() {
+        return isPublic;
+    }
+
+    public void setPublic(boolean isPublic) {
+        this.isPublic = isPublic;
     }
 }

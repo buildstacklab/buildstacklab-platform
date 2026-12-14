@@ -10,6 +10,7 @@ import java.util.Optional;
 @Repository
 public interface ProblemWhiteboardRepository extends JpaRepository<ProblemWhiteboard, String> {
     Optional<ProblemWhiteboard> findByUserIdAndProblemId(String userId, String problemId);
+    Optional<ProblemWhiteboard> findByShareTokenAndIsPublicTrue(String shareToken);
     List<ProblemWhiteboard> findByProblemIdOrderByUpdatedAtDesc(String problemId);
     List<ProblemWhiteboard> findByUserIdOrderByUpdatedAtDesc(String userId);
     void deleteByUserIdAndProblemId(String userId, String problemId);

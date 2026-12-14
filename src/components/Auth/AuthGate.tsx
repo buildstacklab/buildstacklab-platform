@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Check,
   ChevronRight,
@@ -18,8 +19,8 @@ import { NotionMarketingShowcase } from './NotionMarketingShowcase';
 
 const NAV_LINKS = [
   { id: 'live-demo', label: 'Try Demo' },
-  { id: 'slash-commands', label: 'How it works' },
   { id: 'whiteboard-suite', label: 'Whiteboard & AI' },
+  { id: 'slash-commands', label: 'How it works' },
   { id: 'pricing', label: 'Pricing' },
   { id: 'faq', label: 'FAQ' },
 ] as const;
@@ -91,37 +92,137 @@ const FAQ_ITEMS = [
   },
 ] as const;
 
-const VALUE_PILLARS = [
-  { Icon: Sparkles, color: '#7C3AED', title: 'AI Whiteboard Studio', desc: 'Turn any PDF, notes, or prompt into a step-by-step animated whiteboard lesson.' },
-  { Icon: PenTool, color: '#2563EB', title: 'Freehand Whiteboard', desc: 'Sketch ideas with smooth ink physics, Day/Night boards, and cloud sync.' },
-  { Icon: Play, color: '#059669', title: 'Scene-by-Scene Playback', desc: 'Watch diagrams draw step-by-step, pause anytime, or scrub to any scene.' },
-  { Icon: Download, color: '#D97706', title: '8 Export Formats', desc: 'Export Study PDFs, Scenes PDFs, PNG/JPG images, ZIPs, or MP4/WebM video.' },
-] as const;
+type AuthView = 'marketing' | 'login' | 'signup';
+
+function readHashAuthView(): AuthView {
+  if (typeof window === 'undefined') return 'marketing';
+  if (window.location.hash === '#/login') return 'login';
+  if (window.location.hash === '#/signup') return 'signup';
+  return 'marketing';
+}
 
 export const AuthGate: React.FC = () => {
-  const [mode, setMode] = useState<'login' | 'signup'>('signup');
-  const [pendingUpgrade, setPendingUpgrade] = useState(false);
+  const [authView, setAuthView] = useState<AuthView>(() => readHashAuthView());
   const [activeSlash, setActiveSlash] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  const scrollToAuth = (targetMode: 'login' | 'signup', upgradeToPro = false) => {
-    setMode(targetMode);
-    setPendingUpgrade(upgradeToPro);
+  useEffect(() => {
+    const onHashChange = () => setAuthView(readHashAuthView());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const openAuth = (targetMode: 'login' | 'signup') => {
     try {
-      if (upgradeToPro) {
-        sessionStorage.setItem('bsl_pending_upgrade', 'pro');
-      } else {
-        sessionStorage.removeItem('bsl_pending_upgrade');
+      sessionStorage.removeItem('bsl_pending_upgrade');
+      window.location.hash = targetMode === 'login' ? '#/login' : '#/signup';
+    } catch {
+      // ignore hash/storage errors
+    }
+    setAuthView(targetMode);
+  };
+
+  const backToMarketing = () => {
+    try {
+      if (window.location.hash === '#/login' || window.location.hash === '#/signup') {
+        window.history.pushState(null, '', window.location.pathname + window.location.search);
       }
     } catch {
-      // ignore storage errors
+      // ignore history errors
     }
-    document.getElementById('auth-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setAuthView('marketing');
   };
 
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  // Dedicated Notion-style centered Login / Signup page
+  if (authView === 'login' || authView === 'signup') {
+    const isSignup = authView === 'signup';
+    return (
+      <div
+        className="mkt-root"
+        style={{ background: '#FFFFFF', justifyContent: 'space-between', minHeight: '100vh' }}
+      >
+        <header
+          style={{
+            height: 60,
+            padding: '0 32px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexShrink: 0,
+          }}
+        >
+          <button
+            type="button"
+            onClick={backToMarketing}
+            style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer' }}
+            aria-label="Back to BuildStackLab home"
+          >
+            <BuildStackLabLogo size={26} variant="light" />
+          </button>
+          <button
+            type="button"
+            onClick={backToMarketing}
+            className="mkt-nav-link"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          >
+            <ArrowLeft size={14} />
+            <span>Back to home</span>
+          </button>
+        </header>
+
+        <main
+          style={{
+            flex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px 20px 64px',
+          }}
+        >
+          <div style={{ width: '100%', maxWidth: 372 }}>
+            <div style={{ marginBottom: 26 }}>
+              <h1
+                style={{
+                  fontSize: 26,
+                  fontWeight: 700,
+                  color: '#191919',
+                  letterSpacing: '-0.025em',
+                  lineHeight: 1.2,
+                  margin: '0 0 6px',
+                }}
+              >
+                {isSignup ? 'Create your workspace' : 'Think it. Make it.'}
+              </h1>
+              <p style={{ fontSize: 15, color: '#787774', margin: 0, lineHeight: 1.45 }}>
+                {isSignup
+                  ? 'Start free with 20 AI Whiteboards/month'
+                  : 'Log in to your BuildStackLab account'}
+              </p>
+            </div>
+
+            <AuthForm
+              key={authView}
+              mode={authView}
+              onModeChange={(next) => openAuth(next)}
+              loginSubmitLabel="Continue"
+              signupSubmitLabel="Create free account"
+              loadingLabel="Opening workspace..."
+              joinPrompt={isSignup ? 'Already have an account?' : 'Don’t have an account?'}
+              joinActionLabel={isSignup ? 'Log in' : 'Sign up free'}
+            />
+
+            <p style={{ marginTop: 22, fontSize: 11.5, color: '#91918E', textAlign: 'center', lineHeight: 1.5 }}>
+              Free forever for unlimited freehand Whiteboards + 20 AI lessons/month.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const selectedCommand = SLASH_COMMANDS[activeSlash];
   const SelectedCmdIcon = selectedCommand.icon;
@@ -149,7 +250,7 @@ export const AuthGate: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button
             type="button"
-            onClick={() => scrollToAuth('login')}
+            onClick={() => openAuth('login')}
             className="mkt-nav-link"
             style={{ color: '#191919', fontWeight: 600 }}
           >
@@ -157,7 +258,7 @@ export const AuthGate: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => scrollToAuth('signup')}
+            onClick={() => openAuth('signup')}
             className="mkt-cta-primary"
             style={{ padding: '7px 14px', fontSize: 13 }}
           >
@@ -179,7 +280,6 @@ export const AuthGate: React.FC = () => {
           alignItems: 'center',
         }}
       >
-        {/* Minimalist Notion-style line-art doodle */}
         <svg width="72" height="36" viewBox="0 0 72 36" fill="none" style={{ marginBottom: 14 }} aria-hidden="true">
           <path d="M10 26C16 12 28 8 36 16C44 24 56 18 62 8" stroke="#191919" strokeWidth="2.2" strokeLinecap="round" />
           <circle cx="62" cy="8" r="3" fill="#2563EB" />
@@ -234,7 +334,7 @@ export const AuthGate: React.FC = () => {
         </p>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 48 }}>
-          <button type="button" onClick={() => scrollToAuth('signup')} className="mkt-cta-primary">
+          <button type="button" onClick={() => openAuth('signup')} className="mkt-cta-primary">
             <Sparkles size={15} />
             <span>Try AI Whiteboard Free</span>
             <ArrowRight size={15} />
@@ -245,10 +345,104 @@ export const AuthGate: React.FC = () => {
           </button>
         </div>
 
-        <NotionMarketingShowcase onTryNow={() => scrollToAuth('signup')} />
+        <NotionMarketingShowcase onTryNow={() => openAuth('signup')} />
       </section>
 
-      {/* 3. Interactive Slash-Command Palette + Live Preview */}
+      {/* 3. Warm-Paper Notion Bento Grid */}
+      <section id="whiteboard-suite" style={{ padding: '84px 24px', background: '#FFFFFF' }}>
+        <div style={{ maxWidth: 1040, margin: '0 auto', width: '100%' }}>
+          <div style={{ maxWidth: 620, marginBottom: 38 }}>
+            <h2 style={{ fontSize: 'clamp(28px, 3.6vw, 40px)', fontWeight: 800, color: '#191919', letterSpacing: '-0.032em', margin: '0 0 10px', lineHeight: 1.1 }}>
+              Two whiteboards. Zero friction.
+            </h2>
+            <p style={{ fontSize: 15.5, color: '#5C5A55', margin: 0, lineHeight: 1.55 }}>
+              Switch effortlessly between AI-guided visual explanations and your own freehand canvas.
+            </p>
+          </div>
+
+          <div className="mkt-bento-grid">
+            <div className="mkt-bento-card mkt-span-7">
+              <div>
+                <div className="mkt-pill-badge" style={{ background: '#FFFFFF', marginBottom: 14 }}>
+                  <Sparkles size={12} color="#7C3AED" />
+                  <span>AI Whiteboard</span>
+                </div>
+                <h3 style={{ fontSize: 22, fontWeight: 700, color: '#191919', margin: '0 0 8px', letterSpacing: '-0.02em' }}>
+                  Turn any PDF or prompt into a visual lesson
+                </h3>
+                <p style={{ fontSize: 14, color: '#5C5A55', lineHeight: 1.55, margin: 0 }}>
+                  Upload a PDF from your computer or courses, paste notes, or type a prompt. AI Whiteboard plans clean scenes and draws diagrams step-by-step.
+                </p>
+              </div>
+              <div className="mkt-mini-preview" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <FileText size={15} color="#DC2626" />
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: '#191919' }}>Architecture_Notes.pdf</span>
+                </div>
+                <span style={{ fontSize: 11.5, color: '#6B6966' }}>→ 4 visual scenes</span>
+                <span className="mkt-pill-badge" style={{ background: '#ECFDF5', borderColor: '#A7F3D0', color: '#059669' }}>Ready</span>
+              </div>
+            </div>
+
+            <div className="mkt-bento-card mkt-span-5">
+              <div>
+                <div className="mkt-pill-badge" style={{ background: '#FFFFFF', marginBottom: 14 }}>
+                  <PenTool size={12} color="#2563EB" />
+                  <span>Whiteboard Canvas</span>
+                </div>
+                <h3 style={{ fontSize: 22, fontWeight: 700, color: '#191919', margin: '0 0 8px', letterSpacing: '-0.02em' }}>
+                  Fluid ink in Day &amp; Night mode
+                </h3>
+                <p style={{ fontSize: 14, color: '#5C5A55', lineHeight: 1.55, margin: 0 }}>
+                  Smooth freehand strokes, clean shapes, and automatic cloud saving so every sketch stays ready.
+                </p>
+              </div>
+              <div className="mkt-mini-preview" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: '#191919' }} />
+                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: '#2563EB' }} />
+                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: '#DC2626' }} />
+                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: '#059669' }} />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: '#191919' }}>
+                  <Moon size={13} color="#6B6966" />
+                  <span>Day / Night</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="mkt-bento-card mkt-span-6" style={{ background: '#FFFFFF' }}>
+              <div>
+                <div style={{ width: 36, height: 36, borderRadius: 9, background: '#EFF6FF', border: '1px solid #DBEAFE', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
+                  <Play size={18} color="#2563EB" />
+                </div>
+                <h3 style={{ fontSize: 18, fontWeight: 700, color: '#191919', margin: '0 0 8px' }}>
+                  Step-by-step playback &amp; 8 export formats
+                </h3>
+                <p style={{ fontSize: 13.5, color: '#5C5A55', lineHeight: 1.55, margin: 0 }}>
+                  Watch diagrams draw in real time, scrub to any scene, or export as Study PDF, Scenes PDF, PNG/JPG, ZIP, or MP4/WebM video.
+                </p>
+              </div>
+            </div>
+
+            <div className="mkt-bento-card mkt-span-6" style={{ background: '#FFFFFF' }}>
+              <div>
+                <div style={{ width: 36, height: 36, borderRadius: 9, background: '#ECFDF5', border: '1px solid #A7F3D0', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
+                  <Layers size={18} color="#059669" />
+                </div>
+                <h3 style={{ fontSize: 18, fontWeight: 700, color: '#191919', margin: '0 0 8px' }}>
+                  Your visual library, always synced
+                </h3>
+                <p style={{ fontSize: 13.5, color: '#5C5A55', lineHeight: 1.55, margin: 0 }}>
+                  Revisit saved AI lessons and freehand canvases anytime from your sidebar, or export crisp PDFs in one click.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Interactive Slash-Command Palette + Live Preview */}
       <section
         id="slash-commands"
         style={{
@@ -279,7 +473,6 @@ export const AuthGate: React.FC = () => {
               alignItems: 'stretch',
             }}
           >
-            {/* Left: Real Notion-style Command Menu */}
             <div
               style={{
                 background: '#FFFFFF',
@@ -349,7 +542,6 @@ export const AuthGate: React.FC = () => {
               })}
             </div>
 
-            {/* Right: Dynamic Visual Preview Card */}
             <div
               style={{
                 background: '#FFFFFF',
@@ -380,7 +572,6 @@ export const AuthGate: React.FC = () => {
                 </p>
               </div>
 
-              {/* Contextual Mini UI Preview */}
               <div
                 style={{
                   background: '#FCFBF9',
@@ -436,104 +627,6 @@ export const AuthGate: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Warm-Paper Notion Bento Grid with Embedded Visual Previews */}
-      <section id="whiteboard-suite" style={{ padding: '84px 24px', background: '#FFFFFF' }}>
-        <div style={{ maxWidth: 1040, margin: '0 auto', width: '100%' }}>
-          <div style={{ maxWidth: 620, marginBottom: 38 }}>
-            <h2 style={{ fontSize: 'clamp(28px, 3.6vw, 40px)', fontWeight: 800, color: '#191919', letterSpacing: '-0.032em', margin: '0 0 10px', lineHeight: 1.1 }}>
-              Two whiteboards. Zero friction.
-            </h2>
-            <p style={{ fontSize: 15.5, color: '#5C5A55', margin: 0, lineHeight: 1.55 }}>
-              Switch effortlessly between AI-guided visual explanations and your own freehand canvas.
-            </p>
-          </div>
-
-          <div className="mkt-bento-grid">
-            {/* Card 1: AI Whiteboard with mini flow preview */}
-            <div className="mkt-bento-card mkt-span-7">
-              <div>
-                <div className="mkt-pill-badge" style={{ background: '#FFFFFF', marginBottom: 14 }}>
-                  <Sparkles size={12} color="#7C3AED" />
-                  <span>AI Whiteboard</span>
-                </div>
-                <h3 style={{ fontSize: 22, fontWeight: 700, color: '#191919', margin: '0 0 8px', letterSpacing: '-0.02em' }}>
-                  Turn any PDF or prompt into a visual lesson
-                </h3>
-                <p style={{ fontSize: 14, color: '#5C5A55', lineHeight: 1.55, margin: 0 }}>
-                  Upload a PDF from your computer or courses, paste notes, or type a prompt. AI Whiteboard plans clean scenes and draws diagrams step-by-step.
-                </p>
-              </div>
-              <div className="mkt-mini-preview" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <FileText size={15} color="#DC2626" />
-                  <span style={{ fontSize: 12.5, fontWeight: 600, color: '#191919' }}>Architecture_Notes.pdf</span>
-                </div>
-                <span style={{ fontSize: 11.5, color: '#6B6966' }}>→ 4 visual scenes</span>
-                <span className="mkt-pill-badge" style={{ background: '#ECFDF5', borderColor: '#A7F3D0', color: '#059669' }}>Ready</span>
-              </div>
-            </div>
-
-            {/* Card 2: Freehand Whiteboard with mini Day/Night preview */}
-            <div className="mkt-bento-card mkt-span-5">
-              <div>
-                <div className="mkt-pill-badge" style={{ background: '#FFFFFF', marginBottom: 14 }}>
-                  <PenTool size={12} color="#2563EB" />
-                  <span>Whiteboard Canvas</span>
-                </div>
-                <h3 style={{ fontSize: 22, fontWeight: 700, color: '#191919', margin: '0 0 8px', letterSpacing: '-0.02em' }}>
-                  Fluid ink in Day &amp; Night mode
-                </h3>
-                <p style={{ fontSize: 14, color: '#5C5A55', lineHeight: 1.55, margin: 0 }}>
-                  Smooth freehand strokes, clean shapes, and automatic cloud saving so every sketch stays ready.
-                </p>
-              </div>
-              <div className="mkt-mini-preview" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: '#191919' }} />
-                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: '#2563EB' }} />
-                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: '#DC2626' }} />
-                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: '#059669' }} />
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: '#191919' }}>
-                  <Moon size={13} color="#6B6966" />
-                  <span>Day / Night</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: Step-by-Step Playback & 8 Export Formats */}
-            <div className="mkt-bento-card mkt-span-6" style={{ background: '#FFFFFF' }}>
-              <div>
-                <div style={{ width: 36, height: 36, borderRadius: 9, background: '#EFF6FF', border: '1px solid #DBEAFE', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
-                  <Play size={18} color="#2563EB" />
-                </div>
-                <h3 style={{ fontSize: 18, fontWeight: 700, color: '#191919', margin: '0 0 8px' }}>
-                  Step-by-step playback &amp; 8 export formats
-                </h3>
-                <p style={{ fontSize: 13.5, color: '#5C5A55', lineHeight: 1.55, margin: 0 }}>
-                  Watch diagrams draw in real time, scrub to any scene, or export as Study PDF, Scenes PDF, PNG/JPG, ZIP, or MP4/WebM video.
-                </p>
-              </div>
-            </div>
-
-            {/* Card 4: Saved Library & Export */}
-            <div className="mkt-bento-card mkt-span-6" style={{ background: '#FFFFFF' }}>
-              <div>
-                <div style={{ width: 36, height: 36, borderRadius: 9, background: '#ECFDF5', border: '1px solid #A7F3D0', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
-                  <Layers size={18} color="#059669" />
-                </div>
-                <h3 style={{ fontSize: 18, fontWeight: 700, color: '#191919', margin: '0 0 8px' }}>
-                  Your visual library, always synced
-                </h3>
-                <p style={{ fontSize: 13.5, color: '#5C5A55', lineHeight: 1.55, margin: 0 }}>
-                  Revisit saved AI lessons and freehand canvases anytime from your sidebar, or export crisp PDFs in one click.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* 5. Simple Notion-style Pricing */}
       <section id="pricing" style={{ padding: '32px 24px 72px', background: '#FFFFFF' }}>
         <div style={{ maxWidth: 840, margin: '0 auto', width: '100%' }}>
@@ -566,7 +659,7 @@ export const AuthGate: React.FC = () => {
                   ))}
                 </div>
               </div>
-              <button type="button" onClick={() => scrollToAuth('signup')} className="mkt-cta-secondary" style={{ width: '100%' }}>
+              <button type="button" onClick={() => openAuth('signup')} className="mkt-cta-secondary" style={{ width: '100%' }}>
                 Get started free
               </button>
             </div>
@@ -607,7 +700,7 @@ export const AuthGate: React.FC = () => {
       </section>
 
       {/* 6. Notion Toggle FAQ */}
-      <section id="faq" style={{ padding: '32px 24px 84px', background: '#FFFFFF' }}>
+      <section id="faq" style={{ padding: '32px 24px 80px', background: '#FFFFFF' }}>
         <div style={{ maxWidth: 720, margin: '0 auto', width: '100%' }}>
           <h2 style={{ fontSize: 28, fontWeight: 800, color: '#191919', letterSpacing: '-0.025em', margin: '0 0 20px' }}>
             Questions &amp; answers
@@ -646,113 +739,107 @@ export const AuthGate: React.FC = () => {
         </div>
       </section>
 
-      {/* 6. Calm Light Notion Auth Card */}
-      <section style={{ background: '#F7F6F3', borderTop: '1px solid rgba(55, 53, 47, 0.08)', padding: '72px 24px' }}>
-        <div style={{ maxWidth: 940, margin: '0 auto', width: '100%' }}>
+      {/* 7. Notion-style Premium Final CTA Card */}
+      <section style={{ padding: '24px 24px 84px', background: '#FFFFFF' }}>
+        <div
+          style={{
+            maxWidth: 1040,
+            margin: '0 auto',
+            borderRadius: 20,
+            background: '#FBFBF9',
+            border: '1px solid rgba(55, 53, 47, 0.1)',
+            boxShadow: '0 20px 50px rgba(15, 23, 42, 0.06), 0 2px 8px rgba(15, 23, 42, 0.03)',
+            padding: '44px 40px',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gap: 32,
+            alignItems: 'center',
+          }}
+        >
+          <div>
+            <div className="mkt-pill-badge" style={{ background: '#FFFFFF', marginBottom: 16 }}>
+              <Sparkles size={12} color="#191919" />
+              <span>Free to start</span>
+            </div>
+            <h2
+              style={{
+                fontSize: 'clamp(28px, 3.6vw, 40px)',
+                fontWeight: 800,
+                color: '#191919',
+                letterSpacing: '-0.035em',
+                margin: '0 0 12px',
+                lineHeight: 1.08,
+              }}
+            >
+              Start drawing your best ideas.
+            </h2>
+            <p style={{ fontSize: 15, color: '#5C5A55', margin: '0 0 24px', lineHeight: 1.55, maxWidth: 440 }}>
+              Unlimited freehand Whiteboards and 20 AI Whiteboard lessons every month — ready in seconds.
+            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+              <button type="button" onClick={() => openAuth('signup')} className="mkt-cta-primary">
+                <span>Get BuildStackLab free</span>
+                <ArrowRight size={15} />
+              </button>
+              <button type="button" onClick={() => openAuth('login')} className="mkt-cta-secondary">
+                <span>Log in</span>
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: '#8A8784' }}>
+              No credit card required · Instant workspace access
+            </div>
+          </div>
+
+          {/* Mini Layered Workspace Visual */}
           <div
-            id="auth-card"
-            className="mkt-auth-split"
             style={{
-              width: '100%',
-              display: 'flex',
               background: '#FFFFFF',
-              borderRadius: 16,
-              boxShadow: '0 16px 40px rgba(15, 23, 42, 0.07), 0 2px 6px rgba(15, 23, 42, 0.03)',
               border: '1px solid rgba(55, 53, 47, 0.11)',
-              overflow: 'hidden',
+              borderRadius: 14,
+              padding: 18,
+              boxShadow: '0 12px 30px rgba(15, 23, 42, 0.06)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
             }}
           >
-            <div style={{ flex: '1 1 48%', background: '#FBFBF9', borderRight: '1px solid rgba(55, 53, 47, 0.08)', padding: '40px 34px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <div>
-                <div className="mkt-pill-badge" style={{ background: '#FFFFFF', marginBottom: 18 }}>
-                  <Sparkles size={12} color="#191919" />
-                  <span>Whiteboard &amp; AI Whiteboard</span>
-                </div>
-
-                <h2 style={{ fontSize: 25, fontWeight: 800, color: '#191919', margin: '0 0 10px', lineHeight: 1.22, letterSpacing: '-0.025em' }}>
-                  Start drawing &amp; learning in seconds.
-                </h2>
-
-                <p style={{ fontSize: 13.5, color: '#5C5A55', lineHeight: 1.55, margin: '0 0 26px' }}>
-                  Create a free workspace to launch AI Whiteboard, save unlimited freehand canvases, and export your visual notes.
-                </p>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  {VALUE_PILLARS.map(({ Icon, color, title, desc }) => (
-                    <div key={title} style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                      <div style={{ width: 28, height: 28, borderRadius: 7, background: '#FFFFFF', border: '1px solid rgba(55,53,47,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <Icon size={14} color={color} />
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#191919' }}>{title}</div>
-                        <div style={{ fontSize: 12, color: '#6B6966', marginTop: 2, lineHeight: 1.45 }}>{desc}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(55,53,47,0.07)', paddingBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <PenTool size={14} color="#2563EB" />
+                <span style={{ fontSize: 13, fontWeight: 700, color: '#191919' }}>My Visual Workspace</span>
               </div>
-
-              <div style={{ marginTop: 32, paddingTop: 16, borderTop: '1px solid rgba(55,53,47,0.08)', fontSize: 11, color: '#8A8784' }}>
-                Free to start • Instant workspace access
-              </div>
+              <span className="mkt-pill-badge" style={{ fontSize: 11, padding: '2px 8px' }}>Synced</span>
             </div>
 
-            <div style={{ flex: '1 1 52%', padding: '40px 36px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-              {pendingUpgrade && (
-                <div
-                  style={{
-                    marginBottom: 14,
-                    padding: '9px 12px',
-                    borderRadius: 8,
-                    background: '#F7F6F3',
-                    border: '1px solid rgba(55, 53, 47, 0.14)',
-                    fontSize: 12.5,
-                    color: '#191919',
-                    fontWeight: 500,
-                  }}
-                >
-                  Create your account or log in — we’ll take you straight to Pro checkout next.
-                </div>
-              )}
-              <div style={{ display: 'flex', background: '#F7F6F3', borderRadius: 8, border: '1px solid rgba(55,53,47,0.1)', padding: 3, marginBottom: 18 }}>
-                {(['signup', 'login'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setMode(tab)}
-                    style={{
-                      flex: 1,
-                      padding: 8,
-                      borderRadius: 6,
-                      border: 'none',
-                      fontWeight: 600,
-                      fontSize: 12,
-                      cursor: 'pointer',
-                      background: mode === tab ? '#191919' : 'transparent',
-                      color: mode === tab ? '#fff' : '#6B6966',
-                    }}
-                  >
-                    {tab === 'signup' ? 'Create Free Account' : 'Log In'}
-                  </button>
-                ))}
-              </div>
+            <div
+              style={{
+                borderRadius: 10,
+                background: '#FCFBF9',
+                backgroundImage: 'radial-gradient(rgba(55, 53, 47, 0.12) 1px, transparent 1px)',
+                backgroundSize: '14px 14px',
+                padding: '16px 14px',
+                border: '1px solid rgba(55, 53, 47, 0.08)',
+              }}
+            >
+              <svg viewBox="0 0 320 74" style={{ width: '100%', height: 'auto', display: 'block' }} aria-hidden="true">
+                <rect x="8" y="14" width="96" height="44" rx="8" fill="#FFFFFF" stroke="#191919" strokeWidth="1.8" />
+                <text x="56" y="40" textAnchor="middle" fontSize="11" fontWeight="700" fill="#191919">Upload PDF</text>
+                <path d="M110 36 C130 20, 150 20, 170 36" fill="none" stroke="#2563EB" strokeWidth="2" strokeDasharray="4 3" />
+                <rect x="176" y="14" width="136" height="44" rx="8" fill="#EFF6FF" stroke="#2563EB" strokeWidth="1.8" />
+                <text x="244" y="40" textAnchor="middle" fontSize="11" fontWeight="700" fill="#191919">AI Whiteboard</text>
+              </svg>
+            </div>
 
-              <AuthForm
-                key={mode}
-                mode={mode}
-                onModeChange={setMode}
-                loginSubmitLabel="Log In to Whiteboard"
-                signupSubmitLabel="Open My Whiteboard"
-                loadingLabel="Opening Whiteboard..."
-                joinPrompt="Don't have an account?"
-                joinActionLabel="Create free account"
-              />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: '#6B6966', flexWrap: 'wrap', gap: 6 }}>
+              <span>✓ 20 AI lessons / mo</span>
+              <span>✓ Unlimited boards</span>
+              <span>✓ 8 export formats</span>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 7. Minimal Notion Footer */}
+      {/* 8. Minimal Notion Footer */}
       <footer style={{ borderTop: '1px solid rgba(55, 53, 47, 0.08)', background: '#FFFFFF', padding: '32px' }}>
         <div style={{ maxWidth: 1040, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -762,8 +849,8 @@ export const AuthGate: React.FC = () => {
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: 12 }}>
-            <button type="button" onClick={() => scrollToAuth('login')} className="mkt-nav-link" style={{ padding: 0 }}>Log in</button>
-            <button type="button" onClick={() => scrollToAuth('signup')} className="mkt-nav-link" style={{ padding: 0, color: '#191919', fontWeight: 600 }}>Get started free</button>
+            <button type="button" onClick={() => openAuth('login')} className="mkt-nav-link" style={{ padding: 0 }}>Log in</button>
+            <button type="button" onClick={() => openAuth('signup')} className="mkt-nav-link" style={{ padding: 0, color: '#191919', fontWeight: 600 }}>Get started free</button>
           </div>
         </div>
       </footer>

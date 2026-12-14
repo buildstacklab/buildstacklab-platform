@@ -1,40 +1,50 @@
 import { useState, useEffect, useCallback } from 'react';
 
-const STORAGE_KEY = 'learning_sidebar_collapsed';
+const DEFAULT_STORAGE_KEY = 'learning_sidebar_collapsed';
 const TOGGLE_EVENT = 'sidebar-collapse-toggle';
 
-export function useSidebarCollapse(options?: { enableKeyboardShortcut?: boolean }) {
-  const enableShortcut = options?.enableKeyboardShortcut ?? false;
+function readCollapsedState(storageKey: string, defaultCollapsed: boolean): boolean {
+  try {
+    const stored = localStorage.getItem(storageKey);
+    return stored === null ? defaultCollapsed : stored === 'true';
+  } catch {
+    return defaultCollapsed;
+  }
+}
 
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
+export function useSidebarCollapse(options?: {
+  enableKeyboardShortcut?: boolean;
+  storageKey?: string;
+  defaultCollapsed?: boolean;
+}) {
+  const enableShortcut = options?.enableKeyboardShortcut ?? false;
+  const storageKey = options?.storageKey ?? DEFAULT_STORAGE_KEY;
+  const defaultCollapsed = options?.defaultCollapsed ?? false;
+  const toggleEvent = `${TOGGLE_EVENT}:${storageKey}`;
+
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() =>
+    readCollapsedState(storageKey, defaultCollapsed),
+  );
 
   const setCollapsed = useCallback((next: boolean) => {
     setIsCollapsed(next);
     try {
-      localStorage.setItem(STORAGE_KEY, String(next));
-      window.dispatchEvent(new Event(TOGGLE_EVENT));
+      localStorage.setItem(storageKey, String(next));
+      window.dispatchEvent(new Event(toggleEvent));
     } catch {}
-  }, []);
+  }, [storageKey, toggleEvent]);
 
   useEffect(() => {
     const sync = () => {
-      try {
-        setIsCollapsed(localStorage.getItem(STORAGE_KEY) === 'true');
-      } catch {}
+      setIsCollapsed(readCollapsedState(storageKey, defaultCollapsed));
     };
-    window.addEventListener(TOGGLE_EVENT, sync);
+    window.addEventListener(toggleEvent, sync);
     window.addEventListener('storage', sync);
     return () => {
-      window.removeEventListener(TOGGLE_EVENT, sync);
+      window.removeEventListener(toggleEvent, sync);
       window.removeEventListener('storage', sync);
     };
-  }, []);
+  }, [storageKey, defaultCollapsed, toggleEvent]);
 
   useEffect(() => {
     if (!enableShortcut) return;
