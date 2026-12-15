@@ -2,6 +2,7 @@ import { getStroke } from 'perfect-freehand';
 import rough from 'roughjs';
 import type { Drawable } from 'roughjs/bin/core';
 import { futural } from 'hersheytext/hersheytext.min.json';
+import { drawEnterpriseTextBlock, isEnterpriseBoardStyle } from './boardRenderStyle';
 import {
   EMS_FELIX_GLYPHS,
   EMS_READABILITY_ITALIC_GLYPHS,
@@ -104,6 +105,7 @@ const FALLBACK_HERSHEY = futural as HersheyFontJson;
 const LAYOUT_CACHE = new Map<string, HandwrittenLayout>();
 const MAX_LAYOUT_CACHE = 960;
 const ROUGH_GEN = rough.generator({ options: { roughness: 1.25, bowing: 1.15, disableMultiStroke: false } });
+const ENTERPRISE_GEN = rough.generator({ options: { roughness: 0, bowing: 0, disableMultiStroke: true } });
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -753,6 +755,14 @@ export function drawHandwrittenText(
     normalizedTimeOverride?: number;
   }
 ): DrawHandwritingResult {
+  if (isEnterpriseBoardStyle()) {
+    return drawEnterpriseTextBlock(ctx, text, x, y, opts.normalizedTimeOverride ?? progress, {
+      color: opts.color,
+      fontSize: opts.fontSize,
+      maxWidth: opts.maxWidth,
+      weight: (opts.fontSize ?? 20) >= 22 ? 600 : 500,
+    });
+  }
   const fontSize = opts.fontSize ?? 20;
   const maxWidth = opts.maxWidth ?? 680;
   const style = opts.style ?? 'print';
@@ -846,6 +856,15 @@ export function drawAlignedHandwrittenText(
     normalizedTimeOverride?: number;
   }
 ): DrawHandwritingResult {
+  if (isEnterpriseBoardStyle()) {
+    return drawEnterpriseTextBlock(ctx, text, x, y, opts.normalizedTimeOverride ?? progress, {
+      color: opts.color,
+      fontSize: opts.fontSize,
+      maxWidth: opts.maxWidth,
+      align: opts.align,
+      weight: (opts.fontSize ?? 20) >= 22 ? 600 : 500,
+    });
+  }
   const fontSize = opts.fontSize ?? 20;
   const maxWidth = opts.maxWidth ?? 680;
   const style = opts.style ?? 'print';
@@ -1011,5 +1030,5 @@ export function drawRoughDrawableProgressively(
 }
 
 export function getSharedRoughGenerator() {
-  return ROUGH_GEN;
+  return isEnterpriseBoardStyle() ? ENTERPRISE_GEN : ROUGH_GEN;
 }

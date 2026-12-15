@@ -14,6 +14,7 @@ import com.leetcode.problem.dto.WhiteboardStreamBeatEvent;
 import com.leetcode.problem.security.SecurityUtils;
 import com.leetcode.problem.service.DodoBillingService;
 import com.leetcode.problem.service.SavedWhiteboardService;
+import com.leetcode.problem.service.SvgStrokeLibraryService;
 import com.leetcode.problem.service.TeachingBoardService;
 import com.leetcode.problem.service.VisualAssetService;
 import com.leetcode.problem.service.VoiceSynthesisService;
@@ -57,6 +58,7 @@ public class TeachingBoardController {
     private final WhiteboardPdfService whiteboardPdfService;
     private final DodoBillingService dodoBillingService;
     private final VisualAssetService visualAssetService;
+    private SvgStrokeLibraryService svgStrokeLibraryService;
 
     public TeachingBoardController(TeachingBoardService teachingBoardService,
                                    VoiceSynthesisService voiceSynthesisService,
@@ -249,6 +251,28 @@ public class TeachingBoardController {
         SavedWhiteboardDetailDto saved = savedWhiteboardService.getSavedById(id);
         byte[] pdfBytes = whiteboardPdfService.buildLessonPdf(saved.getTitle(), saved.getLesson(), null);
         return pdfResponse(pdfBytes, saved.getTitle(), saved.getTopic());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSvgStrokeLibraryService(SvgStrokeLibraryService svgStrokeLibraryService) {
+        this.svgStrokeLibraryService = svgStrokeLibraryService;
+    }
+
+    /** Serves imported/cached SVG stamp sprites (Bioicons, NIH BioArt, Iconify) with strict SVG CSP. */
+    @GetMapping("/assets/svg-stamp/{queryKey}")
+    public ResponseEntity<byte[]> getCachedSvgStamp(@PathVariable String queryKey) {
+        if (svgStrokeLibraryService == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return svgStrokeLibraryService.loadStampSvg(queryKey)
+                .map(bytes -> ResponseEntity.ok()
+                        .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                        .header("X-Content-Type-Options", "nosniff")
+                        .header("Content-Security-Policy",
+                                "default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                        .contentType(MediaType.parseMediaType("image/svg+xml"))
+                        .body(bytes))
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     /** Serves cached/local hero illustration assets with immutable CDN-friendly caching headers. */

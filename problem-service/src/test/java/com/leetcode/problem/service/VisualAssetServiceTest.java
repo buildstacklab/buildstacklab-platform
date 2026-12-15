@@ -286,4 +286,12 @@ class VisualAssetServiceTest {
         assertEquals(2, pending.getMissCount());
         assertTrue(pending.getPendingAliasesJson().contains("heat_pump_vapor_compression"));
     }
+
+    @Test
+    void inferRenderTypeDefaultsToSvgAndNormalizesDelimiters() {
+        assertEquals("SVG", VisualAssetService.inferRenderType("mosfet_substrate", "p-type bulk", false));
+        assertEquals("SVG", VisualAssetService.inferRenderType("human_heart_anatomy", "cardiac chambers", false));
+        assertEquals("SVG", VisualAssetService.inferRenderType("mosfet_substrate", "p-type bulk", true));
+        assertEquals("RASTER", VisualAssetService.inferRenderType("human_heart_anatomy", "cardiac chambers", true));
+    }
 }

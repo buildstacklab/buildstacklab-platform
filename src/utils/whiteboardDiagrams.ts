@@ -1,5 +1,6 @@
 import type { Drawable } from 'roughjs/bin/core';
 import type { TeachingBoardElementDto } from '../services/apiTypes';
+import { getActiveBoardRenderStyle } from './boardRenderStyle';
 import {
   type InkTip,
   drawAlignedHandwrittenText,
@@ -93,11 +94,12 @@ export interface TimelineSpec {
 const SHARED_ROUGH_CACHE = new Map<string, Drawable>();
 
 export function getCachedRoughDrawable(key: string, build: () => Drawable): Drawable {
-  let hit = SHARED_ROUGH_CACHE.get(key);
+  const scopedKey = `${getActiveBoardRenderStyle()}_${key}`;
+  let hit = SHARED_ROUGH_CACHE.get(scopedKey);
   if (!hit) {
     if (SHARED_ROUGH_CACHE.size > 500) SHARED_ROUGH_CACHE.clear();
     hit = build();
-    SHARED_ROUGH_CACHE.set(key, hit);
+    SHARED_ROUGH_CACHE.set(scopedKey, hit);
   }
   return hit;
 }

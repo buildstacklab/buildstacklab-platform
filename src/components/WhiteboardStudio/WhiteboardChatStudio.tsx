@@ -322,7 +322,7 @@ export const WhiteboardChatStudio: React.FC<WhiteboardChatStudioProps> = ({ onBa
         targetMinutes: 6,
       });
 
-      const lesson = await api.generateTeachingBoardLesson(payload);
+      const lesson = await api.generateTeachingBoardLessonStrict(payload);
       if (!lesson || !lesson.steps || lesson.steps.length === 0) {
         setErrorMsg('Could not generate whiteboard scenes cleanly. Please try again.');
         return;

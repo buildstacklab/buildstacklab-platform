@@ -1,5 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, useImperativeHandle } from 'react';
 import {
+  type BoardRenderStyle,
+  setActiveBoardRenderStyle,
+} from '../../utils/boardRenderStyle';
+import {
   Play,
   Pause,
   SkipBack,
@@ -265,6 +269,15 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const [speed, setSpeed] = useState(1);
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
   const [isNightMode, setIsNightMode] = useState(true);
+  const [renderStyle, setRenderStyle] = useState<BoardRenderStyle>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('bsl_wb_render_style') === 'enterprise'
+        ? 'enterprise'
+        : 'sketch';
+    } catch {
+      return 'sketch';
+    }
+  });
   const [cursorStyle, setCursorStyle] = useState<BoardCursorStyle>('hand_marker');
   const [autoCamera, setAutoCamera] = useState(false);
 
@@ -574,8 +587,9 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       pan,
       zoom,
       isNightMode,
+      renderStyle,
     });
-  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, userStrokes, activeStroke, pan, zoom, isNightMode, containerSize]);
+  }, [steps, activeStepIdx, stepProgress, currentAudioMs, activeWordTimings, cursorStyle, userStrokes, activeStroke, pan, zoom, isNightMode, renderStyle, containerSize]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -847,6 +861,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     const cleanLesson = buildSerializableLesson();
     if (!cleanLesson || !cleanLesson.steps?.length) return;
     const opts = { isNightMode, title: cleanLesson.title || title };
+    setActiveBoardRenderStyle(renderStyle);
     const result =
       scope === 'current'
         ? exportSceneImage(cleanLesson, activeStepIdx, format, opts)
@@ -1272,6 +1287,24 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
                 style={{ ...btnStyle(autoCamera ? 'active-soft' : 'idle'), borderRadius: '999px', fontSize: '10.5px', padding: '4px 8px' }}
               >
                 {autoCamera ? 'Cam: Auto' : 'Cam: Fixed'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRenderStyle((prev) => {
+                    const next: BoardRenderStyle = prev === 'sketch' ? 'enterprise' : 'sketch';
+                    try {
+                      window.localStorage.setItem('bsl_wb_render_style', next);
+                    } catch {
+                      // Ignore storage errors in restricted browsing modes.
+                    }
+                    return next;
+                  });
+                }}
+                title={renderStyle === 'enterprise' ? 'Style: Enterprise Clean (click for Sketch)' : 'Style: Sketch Handwritten (click for Enterprise Clean)'}
+                style={{ ...btnStyle(renderStyle === 'enterprise' ? 'active-soft' : 'idle'), borderRadius: '999px', fontSize: '10.5px', padding: '4px 8px' }}
+              >
+                {renderStyle === 'enterprise' ? 'Enterprise' : 'Sketch'}
               </button>
               <button
                 type="button"

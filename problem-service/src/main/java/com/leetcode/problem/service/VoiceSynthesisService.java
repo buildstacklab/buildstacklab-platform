@@ -67,9 +67,20 @@ public class VoiceSynthesisService {
         this("elevenlabs", "", "af_heart", 60_000L, apiKey, defaultVoiceId, modelId, voiceCacheDir, objectMapper);
     }
 
+    public VoiceSynthesisService(String providerOrderRaw, String kokoroUrl, String kokoroDefaultVoice, long kokoroTimeoutMs,
+                                 String apiKey, String defaultVoiceId, String modelId,
+                                 String voiceCacheDir, ObjectMapper objectMapper) {
+        this(providerOrderRaw, "", "local-piper-key", "en_US-lessac-medium", 10_000L, kokoroUrl, kokoroDefaultVoice, kokoroTimeoutMs,
+                apiKey, defaultVoiceId, modelId, voiceCacheDir, objectMapper);
+    }
+
     @Autowired
     public VoiceSynthesisService(
-            @Value("${tts.provider-order:kokoro,elevenlabs}") String providerOrderRaw,
+            @Value("${tts.provider-order:piper,kokoro,elevenlabs}") String providerOrderRaw,
+            @Value("${piper.tts.url:}") String piperUrl,
+            @Value("${piper.tts.api-key:${PIPER_API_KEY:local-piper-key}}") String piperApiKey,
+            @Value("${piper.tts.voice:en_US-lessac-medium}") String piperDefaultVoice,
+            @Value("${piper.tts.timeout-ms:10000}") long piperTimeoutMs,
             @Value("${kokoro.tts.url:}") String kokoroUrl,
             @Value("${kokoro.tts.voice:af_heart}") String kokoroDefaultVoice,
             @Value("${kokoro.tts.timeout-ms:60000}") long kokoroTimeoutMs,
@@ -81,6 +92,7 @@ public class VoiceSynthesisService {
         this(
                 orderProviders(
                         providerOrderRaw,
+                        new OpenAiSpeechTtsProvider("piper", piperUrl, piperApiKey, piperDefaultVoice, piperTimeoutMs, objectMapper),
                         new KokoroTtsProvider(kokoroUrl, kokoroDefaultVoice, kokoroTimeoutMs, objectMapper),
                         new ElevenLabsTtsProvider(apiKey, defaultVoiceId, modelId, objectMapper)
                 ),
@@ -103,8 +115,11 @@ public class VoiceSynthesisService {
         this.voicePresets = loadVoicePresets(objectMapper);
     }
 
-    private static List<TtsProvider> orderProviders(String orderRaw, TtsProvider kokoro, TtsProvider elevenLabs) {
-        Map<String, TtsProvider> available = Map.of(kokoro.id(), kokoro, elevenLabs.id(), elevenLabs);
+    private static List<TtsProvider> orderProviders(String orderRaw, TtsProvider... candidates) {
+        Map<String, TtsProvider> available = new LinkedHashMap<>();
+        for (TtsProvider c : candidates) {
+            available.put(c.id(), c);
+        }
         List<TtsProvider> ordered = new ArrayList<>();
         if (orderRaw != null && !orderRaw.isBlank()) {
             for (String token : orderRaw.split(",")) {
@@ -115,7 +130,7 @@ public class VoiceSynthesisService {
                 }
             }
         }
-        for (TtsProvider fallback : List.of(kokoro, elevenLabs)) {
+        for (TtsProvider fallback : candidates) {
             if (!ordered.contains(fallback)) {
                 ordered.add(fallback);
             }

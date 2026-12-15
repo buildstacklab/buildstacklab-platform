@@ -591,6 +591,7 @@ export interface VectorOpDto {
   y2?: number;
   text?: string;
   color?: string;
+  colorMode?: string;
   fill?: boolean;
   dashed?: boolean;
   phase?: number;

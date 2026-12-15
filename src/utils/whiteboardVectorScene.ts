@@ -1,5 +1,6 @@
 import type { Drawable } from 'roughjs/bin/core';
 import type { TeachingBoardElementDto, VectorOpDto } from '../services/apiTypes';
+import { isEnterpriseBoardStyle } from './boardRenderStyle';
 import {
   type InkTip,
   drawAlignedHandwrittenText,
@@ -17,6 +18,7 @@ import {
   fitInkLabel,
   getCachedRoughDrawable,
   hashDiagramSeed,
+  traceRoundedRect,
 } from './whiteboardDiagrams';
 
 const SCENE_W = 400;
@@ -80,7 +82,7 @@ export async function preloadHeroImages(
   for (const step of steps) {
     for (const el of step.elements ?? []) {
       for (const op of el.vectorOps ?? []) {
-        if (op.op === 'hero_image') {
+        if (op.op === 'hero_image' || op.op === 'sprite_svg') {
           const url = (op.d || op.text || '').trim();
           if (url) urls.add(url);
         }
@@ -450,6 +452,8 @@ function buildScaledVectorDrawable(
 interface ResolvedTextLayout {
   x: number;
   y: number;
+  origX: number;
+  origY: number;
   maxW: number;
   fontSize: number;
 }
@@ -509,7 +513,7 @@ function resolveTextOpLayouts(
     }
     const maxW = Math.max(36, Math.min(c.estW, boardX + boardW - c.x - 4));
     placed.push({ x: c.x, y: chosenY, w: maxW, h: labelH });
-    layouts.set(c.idx, { x: c.x, y: chosenY, maxW, fontSize });
+    layouts.set(c.idx, { x: c.x, y: chosenY, origX: c.x, origY: c.y, maxW, fontSize });
   }
   return layouts;
 }
@@ -537,13 +541,15 @@ function renderSingleVectorOp(
   const opAccent = palette.accents[colorKey] || fallbackAccent;
   const strokeColor = colorKey === 'slate' ? palette.textPrimary : opAccent.stroke;
 
-  if (kind === 'hero_image') {
+  if (kind === 'hero_image' || kind === 'sprite_svg') {
+    const isSprite = kind === 'sprite_svg';
+    const isMulticolorSprite = isSprite && (op.colorMode || '').toUpperCase() === 'MULTICOLOR';
     const url = (op.d || op.text || '').trim();
     if (!url) return null;
     const hx = ox + (op.x ?? 12) * scale;
     const hy = oy + (op.y ?? 10) * scale;
-    const hw = Math.max(48, (op.w ?? 376) * scale);
-    const hh = Math.max(48, (op.h ?? 260) * scale);
+    const hw = Math.max(isSprite ? 24 : 48, (op.w ?? (isSprite ? 96 : 376)) * scale);
+    const hh = Math.max(isSprite ? 24 : 48, (op.h ?? (isSprite ? 96 : 260)) * scale);
     const entry = getOrLoadHeroImage(url);
     const wipe = clampDiagramValue(slot, 0, 1);
     if (entry?.loaded && entry.img.naturalWidth > 0 && entry.img.naturalHeight > 0) {
@@ -553,14 +559,32 @@ function renderSingleVectorOp(
       const dx = hx + (hw - dw) * 0.5;
       const dy = hy + (hh - dh) * 0.5;
       ctx.save();
+      if ((!isSprite && isEnterpriseBoardStyle()) || (isMulticolorSprite && !palette.isPaper)) {
+        // Frame hero cards in Enterprise mode, or give multicolor sprites a soft backing pill in Chalkboard mode.
+        ctx.save();
+        ctx.globalAlpha *= Math.min(1, wipe * 1.4);
+        traceRoundedRect(ctx, hx - 4, hy - 4, hw + 8, hh + 8, 10);
+        ctx.fillStyle = isMulticolorSprite && !palette.isPaper
+          ? 'rgba(248, 250, 252, 0.90)'
+          : (palette.isPaper ? '#FFFFFF' : '#1E293B');
+        ctx.fill();
+        if (!isSprite) {
+          ctx.strokeStyle = palette.sectionBorder;
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
       ctx.beginPath();
       ctx.rect(hx, hy, hw * wipe, hh);
       ctx.clip();
-      if (palette.isPaper) {
-        ctx.globalCompositeOperation = 'multiply';
-      } else {
-        ctx.globalCompositeOperation = 'screen';
-        ctx.filter = 'invert(1) hue-rotate(180deg)';
+      if (!isMulticolorSprite) {
+        if (palette.isPaper) {
+          ctx.globalCompositeOperation = 'multiply';
+        } else {
+          ctx.globalCompositeOperation = 'screen';
+          ctx.filter = 'invert(1) hue-rotate(180deg)';
+        }
       }
       ctx.globalAlpha *= Math.min(1, wipe * 1.35);
       ctx.drawImage(entry.img, dx, dy, dw, dh);
@@ -625,10 +649,36 @@ function renderSingleVectorOp(
     // Backing pill keeps text legible over hero_image linework in both Paper Ink and Chalkboard modes.
     const fitted = fitInkLabel(label, fontSize, availW);
     const bgW = Math.min(availW, Math.max(28, fitted.length * fontSize * 0.56 + 8));
+    if (layout && Math.hypot(tx - layout.origX, ty - layout.origY) > 22) {
+      // Draw a subtle leader line + dot back to the original anchor when collision staggering moves a label.
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, slot * 1.4) * 0.55;
+      ctx.strokeStyle = strokeColor;
+      ctx.fillStyle = strokeColor;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(layout.origX, layout.origY, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(layout.origX, layout.origY);
+      ctx.lineTo(tx + 6, ty + fontSize * 0.5);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.save();
-    ctx.globalAlpha *= Math.min(1, slot * 1.4) * 0.88;
-    ctx.fillStyle = palette.sectionBg;
-    ctx.fillRect(tx - 3, ty - 1, bgW, fontSize + 5);
+    if (isEnterpriseBoardStyle()) {
+      ctx.globalAlpha *= Math.min(1, slot * 1.4) * 0.95;
+      traceRoundedRect(ctx, tx - 4, ty - 2, bgW + 2, fontSize + 7, 6);
+      ctx.fillStyle = palette.sectionBg;
+      ctx.fill();
+      ctx.strokeStyle = palette.sectionBorder;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    } else {
+      ctx.globalAlpha *= Math.min(1, slot * 1.4) * 0.88;
+      ctx.fillStyle = palette.sectionBg;
+      ctx.fillRect(tx - 3, ty - 1, bgW, fontSize + 5);
+    }
     ctx.restore();
     const res = drawAlignedHandwrittenText(ctx, fitted, tx, ty, slot, {
       color: colorKey === 'slate' ? palette.textPrimary : opAccent.text,

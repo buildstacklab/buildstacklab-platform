@@ -4,6 +4,12 @@ import type {
   VoiceWordTimingDto,
 } from '../services/apiTypes';
 import type { Drawable } from 'roughjs/bin/core';
+import {
+  type BoardRenderStyle,
+  drawEnterpriseDotGridBackdrop,
+  getActiveBoardRenderStyle,
+  setActiveBoardRenderStyle,
+} from './boardRenderStyle';
 import type { HandwritingFontStyle, InkTip } from './handwritingInk';
 import {
   buildHandwrittenLayout,
@@ -2177,20 +2183,29 @@ export function renderTeachingBoardCanvas(
     pan: { x: number; y: number };
     zoom: number;
     isNightMode: boolean;
+    renderStyle?: BoardRenderStyle;
   }
 ): BoardFrameState {
   const palette = opts.isNightMode ? DARK_PALETTE : PAPER_PALETTE;
+  const prevStyle = getActiveBoardRenderStyle();
+  const activeStyle = opts.renderStyle ?? prevStyle;
+  setActiveBoardRenderStyle(activeStyle);
   ctx.save();
 
-  renderPhysicalBoardBackdrop(ctx, width, height, {
-    backdropInner: palette.backdropInner,
-    backdropOuter: palette.backdropOuter,
-    gridColor: palette.grid,
-    pan: opts.pan,
-    zoom: opts.zoom,
-    isPaper: palette.isPaper,
-    showReferenceGrid: !opts.continuousBoard && !opts.studioFrame,
-  });
+  try {
+    if (activeStyle === 'enterprise') {
+      drawEnterpriseDotGridBackdrop(ctx, width, height, palette.isPaper, opts.pan, opts.zoom);
+    } else {
+      renderPhysicalBoardBackdrop(ctx, width, height, {
+        backdropInner: palette.backdropInner,
+        backdropOuter: palette.backdropOuter,
+        gridColor: palette.grid,
+        pan: opts.pan,
+        zoom: opts.zoom,
+        isPaper: palette.isPaper,
+        showReferenceGrid: !opts.continuousBoard && !opts.studioFrame,
+      });
+    }
 
   ctx.save();
   ctx.translate(opts.pan.x, opts.pan.y);
@@ -2302,4 +2317,7 @@ export function renderTeachingBoardCanvas(
   ctx.restore();
   ctx.restore();
   return frameState;
+  } finally {
+    setActiveBoardRenderStyle(prevStyle);
+  }
 }

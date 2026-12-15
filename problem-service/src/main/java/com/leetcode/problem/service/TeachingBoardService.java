@@ -369,19 +369,46 @@ public class TeachingBoardService {
         return assembleStudioLesson(plan, visuals, title, topic, targetMinutes);
     }
 
+    private static final int MAX_NEW_HERO_ENQUEUES_PER_LESSON = 3;
+
     /** Resolves Pass-1 heroAsset requests against VisualAssetService ($0 runtime) and pre-maps 0..1000 anchors. */
     void hydrateHeroAssets(PedagogyPlan plan) {
         if (visualAssetService == null || plan == null || plan.steps == null) return;
+
+        // Aggregate requestedAnchors across all beats per canonicalKey so a single master diagram
+        // gets all anchors needed across the entire lesson in one backfill job.
+        Map<String, String> keyToDesc = new LinkedHashMap<>();
+        Map<String, java.util.Set<String>> keyToAnchors = new LinkedHashMap<>();
         for (PedagogyStepPlan step : plan.steps) {
             if (step == null || step.heroAsset == null || step.heroAsset.canonicalKey == null
                     || step.heroAsset.canonicalKey.isBlank()) {
                 continue;
             }
-            Optional<VisualAssetService.ResolvedHeroAsset> resolved = visualAssetService.resolveOrQueue(
-                    step.heroAsset.canonicalKey,
-                    step.heroAsset.promptDescription,
-                    step.heroAsset.requestedAnchors
-            );
+            String normKey = VisualAssetService.normalizeCanonicalKey(step.heroAsset.canonicalKey);
+            if (normKey.isEmpty()) continue;
+            if (!keyToDesc.containsKey(normKey) && step.heroAsset.promptDescription != null
+                    && !step.heroAsset.promptDescription.isBlank()) {
+                keyToDesc.put(normKey, step.heroAsset.promptDescription);
+            }
+            java.util.Set<String> anchors = keyToAnchors.computeIfAbsent(normKey, k -> new java.util.LinkedHashSet<>());
+            if (step.heroAsset.requestedAnchors != null) {
+                for (String a : step.heroAsset.requestedAnchors) {
+                    if (a != null && !a.isBlank()) anchors.add(a.trim());
+                }
+            }
+        }
+
+        Map<String, ResolvedHeroContext> resolvedByKey = new java.util.HashMap<>();
+        int enqueuedCount = 0;
+        for (Map.Entry<String, java.util.Set<String>> entry : keyToAnchors.entrySet()) {
+            String normKey = entry.getKey();
+            boolean allowQueue = enqueuedCount < MAX_NEW_HERO_ENQUEUES_PER_LESSON;
+            List<String> mergedAnchors = new ArrayList<>(entry.getValue());
+            String desc = keyToDesc.get(normKey);
+
+            Optional<VisualAssetService.ResolvedHeroAsset> resolved = allowQueue
+                    ? visualAssetService.resolveOrQueue(normKey, desc, mergedAnchors)
+                    : visualAssetService.resolveOrQueue(normKey, desc, mergedAnchors, false);
             if (resolved.isPresent()) {
                 VisualAssetService.ResolvedHeroAsset asset = resolved.get();
                 Map<String, double[]> mapped = new LinkedHashMap<>();
@@ -390,8 +417,22 @@ public class TeachingBoardService {
                             e.getValue(), HERO_BOX_X, HERO_BOX_Y, HERO_BOX_W, HERO_BOX_H);
                     mapped.put(e.getKey(), new double[]{Math.round(pt[0]), Math.round(pt[1])});
                 }
-                step.resolvedHero = new ResolvedHeroContext(
-                        asset.cdnUrl(), HERO_BOX_X, HERO_BOX_Y, HERO_BOX_W, HERO_BOX_H, mapped);
+                resolvedByKey.put(normKey, new ResolvedHeroContext(
+                        asset.cdnUrl(), HERO_BOX_X, HERO_BOX_Y, HERO_BOX_W, HERO_BOX_H, mapped));
+            } else if (allowQueue) {
+                enqueuedCount++;
+            } else {
+                log.warn("Skipped hero backfill enqueue for '{}' (exceeded max {} new assets per lesson)",
+                        normKey, MAX_NEW_HERO_ENQUEUES_PER_LESSON);
+            }
+        }
+
+        for (PedagogyStepPlan step : plan.steps) {
+            if (step == null || step.heroAsset == null || step.heroAsset.canonicalKey == null) continue;
+            String normKey = VisualAssetService.normalizeCanonicalKey(step.heroAsset.canonicalKey);
+            ResolvedHeroContext ctx = resolvedByKey.get(normKey);
+            if (ctx != null) {
+                step.resolvedHero = ctx;
             }
         }
     }
@@ -727,8 +768,8 @@ public class TeachingBoardService {
         if (planStep.boardLines != null) {
             for (String raw : planStep.boardLines) {
                 if (raw == null || raw.isBlank()) continue;
-                lines.add(abbreviate(raw.trim(), 46));
-                if (lines.size() >= 5) return lines;
+                lines.add(abbreviate(raw.trim(), 64));
+                if (lines.size() >= 6) return lines;
             }
             if (!lines.isEmpty()) return lines;
         }

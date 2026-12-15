@@ -188,16 +188,149 @@ public class SvgStrokeLibraryService {
             if (!out.isEmpty()) return out;
         }
 
-        String rawSvg = lookupOrFetchSvg(normalizedQuery);
+        String rawSvg = null;
+        CachedSvgIcon dbStamp = lookupCachedStamp(normalizedQuery);
+        if (dbStamp != null) {
+            if ("SPRITE_SVG".equalsIgnoreCase(dbStamp.getRenderMode())) {
+                return List.of(toSpriteOp(dbStamp, slotX, slotY, slotW, slotH, phase));
+            }
+            rawSvg = dbStamp.getSvgXml();
+        }
+        if (rawSvg == null || rawSvg.isBlank()) {
+            rawSvg = lookupOrFetchSvg(normalizedQuery);
+        }
         if ((rawSvg == null || rawSvg.isBlank()) && normalizedQuery.contains(" ")) {
             String[] tokens = normalizedQuery.split(" ");
             String fallbackNoun = tokens[tokens.length - 1];
             if (!fallbackNoun.equals(normalizedQuery)) {
-                rawSvg = lookupOrFetchSvg(fallbackNoun);
+                CachedSvgIcon fallbackStamp = lookupCachedStamp(fallbackNoun);
+                if (fallbackStamp != null && "SPRITE_SVG".equalsIgnoreCase(fallbackStamp.getRenderMode())) {
+                    return List.of(toSpriteOp(fallbackStamp, slotX, slotY, slotW, slotH, phase));
+                }
+                rawSvg = (fallbackStamp != null) ? fallbackStamp.getSvgXml() : lookupOrFetchSvg(fallbackNoun);
             }
         }
         if (rawSvg == null || rawSvg.isBlank()) return List.of();
         return parseSvgToVectorOps(rawSvg, slotX, slotY, slotW, slotH, color, phase);
+    }
+
+    public record StampImportRequest(
+            String queryKey,
+            String normalizedQuery,
+            String svgXml,
+            String sourceProvider,
+            String renderMode,
+            String colorMode,
+            String licenseSpdx,
+            String attributionJson,
+            String keywordsText) {}
+
+    public int importStamps(List<StampImportRequest> stamps) {
+        if (cachedSvgIconRepository == null || stamps == null || stamps.isEmpty()) return 0;
+        List<CachedSvgIcon> entities = new ArrayList<>(stamps.size());
+        for (StampImportRequest req : stamps) {
+            if (req == null || req.queryKey() == null || req.queryKey().isBlank()
+                    || req.svgXml() == null || !req.svgXml().contains("<svg")) {
+                continue;
+            }
+            String cleanXml;
+            try {
+                cleanXml = new String(
+                        SvgSanitizer.sanitize(req.svgXml().getBytes(StandardCharsets.UTF_8)),
+                        StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                log.debug("Rejected imported stamp {} by SvgSanitizer: {}", req.queryKey(), e.getMessage());
+                continue;
+            }
+            CachedSvgIcon entity = new CachedSvgIcon(
+                    req.queryKey(),
+                    req.normalizedQuery() != null ? req.normalizedQuery() : req.queryKey(),
+                    cleanXml);
+            if (req.sourceProvider() != null) entity.setSourceProvider(req.sourceProvider());
+            if (req.renderMode() != null) entity.setRenderMode(req.renderMode());
+            if (req.colorMode() != null) entity.setColorMode(req.colorMode());
+            entity.setLicenseSpdx(req.licenseSpdx());
+            entity.setAttributionJson(req.attributionJson());
+            String kw = req.keywordsText() != null ? req.keywordsText().trim() : "";
+            entity.setKeywordsText(kw.isEmpty() ? null : " " + kw + " ");
+            entities.add(entity);
+            svgCache.put(req.queryKey(), cleanXml);
+            if (req.normalizedQuery() != null) {
+                svgCache.remove(shaKey(req.normalizedQuery()));
+            }
+        }
+        cachedSvgIconRepository.saveAll(entities);
+        return entities.size();
+    }
+
+    public java.util.Optional<byte[]> loadStampSvg(String queryKey) {
+        if (queryKey == null || queryKey.isBlank() || !queryKey.matches("[A-Za-z0-9_-]{4,128}")) {
+            return java.util.Optional.empty();
+        }
+        String mem = svgCache.get(queryKey);
+        if (mem != null && mem.contains("<svg")) {
+            return java.util.Optional.of(mem.getBytes(StandardCharsets.UTF_8));
+        }
+        if (cachedSvgIconRepository == null) return java.util.Optional.empty();
+        return cachedSvgIconRepository.findById(queryKey)
+                .map(CachedSvgIcon::getSvgXml)
+                .filter(xml -> xml != null && xml.contains("<svg"))
+                .map(xml -> {
+                    svgCache.put(queryKey, xml);
+                    return xml.getBytes(StandardCharsets.UTF_8);
+                });
+    }
+
+    private static final Map<String, Integer> PROVIDER_PRIORITY = Map.of(
+            "bioicons", 100,
+            "nih_bioart", 95,
+            "wikimedia_commons", 80,
+            "openclipart", 75,
+            "iconify", 60,
+            "svg_stack", 40
+    );
+
+    private CachedSvgIcon lookupCachedStamp(String normalizedQuery) {
+        if (cachedSvgIconRepository == null || normalizedQuery == null || normalizedQuery.isBlank()) return null;
+        try {
+            String key = shaKey(normalizedQuery);
+            java.util.Optional<CachedSvgIcon> exact = cachedSvgIconRepository.findById(key);
+            if (exact.isPresent()) return exact.get();
+
+            java.util.Optional<CachedSvgIcon> byName = cachedSvgIconRepository.findFirstByNormalizedQueryIgnoreCase(normalizedQuery);
+            if (byName.isPresent()) return byName.get();
+
+            String[] tokens = normalizedQuery.split("\\s+");
+            String token = tokens[tokens.length - 1];
+            if (token.length() >= 3) {
+                List<CachedSvgIcon> hits = cachedSvgIconRepository.findTop20ByKeywordsTextContainingIgnoreCase(" " + token + " ");
+                if (!hits.isEmpty()) {
+                    return hits.stream()
+                            .max(java.util.Comparator.comparingInt(
+                                    h -> PROVIDER_PRIORITY.getOrDefault(
+                                            h.getSourceProvider() != null ? h.getSourceProvider().toLowerCase(Locale.ROOT) : "",
+                                            50)))
+                            .orElse(hits.get(0));
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Stamp DB lookup failed for {}: {}", normalizedQuery, e.getMessage());
+        }
+        return null;
+    }
+
+    private static VectorOpDto toSpriteOp(
+            CachedSvgIcon stamp, double slotX, double slotY, double slotW, double slotH, int phase) {
+        VectorOpDto op = new VectorOpDto();
+        op.setOp("sprite_svg");
+        op.setD("/api/teaching-board/assets/svg-stamp/" + stamp.getQueryKey());
+        op.setColorMode(stamp.getColorMode() != null ? stamp.getColorMode() : "MULTICOLOR");
+        op.setX(Math.round(slotX));
+        op.setY(Math.round(slotY));
+        op.setW(Math.round(slotW));
+        op.setH(Math.round(slotH));
+        op.setPhase(phase);
+        return op;
     }
 
     private static String wrapPathsAsSvg(List<String> paths) {

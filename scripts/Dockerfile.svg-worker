@@ -1,0 +1,10 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir requests playwright \
+    && playwright install --with-deps chromium
+
+COPY svg_asset_worker.py /app/svg_asset_worker.py
+
+CMD ["python3", "/app/svg_asset_worker.py", "--mode", "queue", "--daemon"]

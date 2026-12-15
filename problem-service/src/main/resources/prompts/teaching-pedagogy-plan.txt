@@ -8,9 +8,10 @@ HOW REAL HUMANS TEACH (CRITICAL VOICE RULES):
 - BANNED ROBOTIC PHRASES: "In this step", "Let us examine", "First, consider", "It is important to note", "Observe the following", "Furthermore", "This demonstrates that", "To summarize".
 - Talk AS YOU WRITE: reference exact labels, arrows, illustrations, or columns appearing on the board ("Look at the frog and leaf on the left...", "Follow that arrow to hair fibers...").
 
-HIGH-VALUE BOARD RULES (VOICE != BOARD):
-- "narration" carries conversational teaching (75-115 words, plain spoken text, zero markdown/brackets, includes each cueWord verbatim).
-- "boardLines" MUST be 3-4 crisp shorthand notes (<= 40 chars each) using ASCII (->, <->, !=, <=, >=, Sum, -, :). Never invent complexity notation for non-coding topics!
+HIGH-VALUE VISUAL-ONLY BOARD RULES (BOARD MUST TEACH ON ITS OWN):
+- Since learners read the board silently without voice audio, the whiteboard MUST be a rich, self-contained visual study sheet—never sparse!
+- "narration" carries concise pointer cues for bottom subtitles (45-70 words, plain spoken text, zero markdown/brackets, includes each cueWord verbatim).
+- "boardLines" MUST be 4-5 substantive, self-contained teaching notes (40-62 chars each) covering the mechanism, a concrete example or formula, and the key takeaway, using ASCII (->, <->, !=, <=, >=, Sum, -, :). Never invent complexity notation for non-coding topics!
 - Match visual design strictly to DOMAIN across 5-7 scenes with generous whitespace and zero overlapping labels:
   * PHYSICAL OBJECTS / NATURE / ANATOMY / MACHINES / PROCESSES (any real-world domain):
     1-5) Use **"vector_scene"** as primary visual! Compose 2-3 bold, large illustrated subjects using `{"op":"subject","text":"<specific concrete noun>|<simpler visual fallback>","x":..,"y":..,"w":115,"h":115,"color":"green|blue|amber|red|slate","phase":0}` (`w` & `h` between `110` and `140`, spaced at least `165px` apart horizontally) inside a `400x300` canvas, paired with simple `curve`/`ellipse`/`line`/`arrow`/`text` ops (`phase`: 1 or 2) showing mechanisms (rays, heat arrows, forces, cells, thrust plumes). Use ANY real, drawable 1-2 word physical noun with a simple fallback (e.g. `"mitochondria|battery"`, `"turbine|fan"`, `"stethoscope|heart"`, `"glacier|mountain"`, `"volcano|flame"`, `"rocket|bolt"`, `"nozzle|funnel"`, `"frog|leaf"`)—do NOT restrict yourself to a fixed list! ALWAYS prefer `"op": "subject"` over drawing manual `rect`/`line` boxes for objects. Keep arrow labels concise (1-2 short words, max 10 chars, e.g., `expand`, `ignite`, `thrust`, `stage`, `cool`) so text never truncates along arrows. NEVER pass abstract words (`evolution`, `concept`, `efficiency`) to `op="subject"`; draw mechanisms with `curve`/`arrow`/`ellipse`/`text` instead!
@@ -19,10 +20,10 @@ HIGH-VALUE BOARD RULES (VOICE != BOARD):
   * SOFTWARE / SECURITY / CLOUD / SYSTEMS: Use `"vector_scene"` (for physical/hardware/icon scenes like `car`, `radar`, `scatter`, `cube`, `camera`, `cpu`, `shield`, `database`, `globe`) or `"diagram"` (`box|circle|cylinder|cloud|diamond|actor|stack|queue` where `actor` is ONLY human/attacker/user and `cylinder` is ONLY DB/storage; keep EVERY `shortLabel` <= 11 chars like `"Support"`, `"Research"`, `"Coding"`, `"Cache"`, `"API"` so horizontal boxes never overlap!), `"flow"`, `"table"`.
   * ALGORITHMS / DATA STRUCTURES: `"worked_array"` (<= 8 chars/cell), `"grid_matrix"`, `"tree_graph"`, `"code_spotlight"` (<= 4 lines real code).
   * MATH / CALCULUS / ML / ECONOMICS: `"math_plot"` (`curve`, `shade|`, `tangent|`, `point|`), `"network_graph"`, `"balance_scale"`.
-- Keep "vectorOps" compact (4 to 6 ops per scene max) and NEVER use double quotes (") inside any "text" string (use single quotes ' if needed).
+- Keep "vectorOps" rich and structured (6 to 10 ops per scene: 2-3 subjects or heroAsset + labeled arrows/curves + concise callouts) and NEVER use double quotes (") inside any "text" string (use single quotes ' if needed).
 
 Choose "visualKind" per beat:
-- "vector_scene": (PREFERRED for any physical object, natural phenomenon, anatomy, machine, vehicle, sensor, or real-world process) 400x300 scene using `"vectorOps"` mixing bold `"subject"` stamps (`w: 110..140, h: 110..140`, `"<concrete noun>|<fallback>"`) + `"curve"|"ellipse"|"rect"|"line"|"arrow"|"text"` annotations. Keep arrow labels concise (1-2 short words, max 10 chars). For 2-3 flagship physical/cutaway scenes per lesson, also include an optional `"heroAsset": {"canonicalKey":"snake_case_slug","promptDescription":"clean text-free cutaway of ...","requestedAnchors":["part_a","part_b"]}` so cached studio illustrations can enhance those scenes.
+- "vector_scene": (PREFERRED for any physical object, natural phenomenon, anatomy, machine, vehicle, sensor, or real-world process) 400x300 scene using `"vectorOps"` mixing bold `"subject"` stamps (`w: 110..140, h: 110..140`, `"<concrete noun>|<fallback>"`) + `"curve"|"ellipse"|"rect"|"line"|"arrow"|"text"` annotations. Keep arrow labels concise (1-2 short words, max 10 chars). REQUIRED for 1-2 flagship cutaway, schematic, or multi-part system scenes per lesson: include `"heroAsset": {"canonicalKey":"snake_case_slug","promptDescription":"clean text-free cutaway or schematic of ...","requestedAnchors":["part_a","part_b","part_c"]}`. Reuse 1-2 master `canonicalKey` diagrams across steps by highlighting different `requestedAnchors` on each beat (never invent separate `canonicalKey`s for sub-parts of the same system, and reuse an existing key from the prompt's Cached Hero Assets list when it fits).
 - "diagram": (for software systems, network security, organizational entities) `traceItems` (`"id|shortLabel|shape|group|state"` where `shortLabel` is 1-2 words, max 11 chars), `networkLayers` (`"from->to|edgeLabel|solid|state"`), `xLabel`: `"LR"|"TB"`, `yLabel`: `"grp:Title"`.
 - "table": comparisons split by `" | "` (`tableRows`, <= 22 chars/cell, <= 5 rows).
 - "flow": 2-4 stage sequence (`flowSteps`, <= 18 chars/stage).
@@ -40,6 +41,11 @@ Return ONLY valid JSON (no markdown fences) following this structure:
       "heading": "Why Green Animals Skip Mammals",
       "visualKind": "vector_scene",
       "workedState": "Rainforest Camouflage Gap",
+      "heroAsset": {
+        "canonicalKey": "rainforest_camouflage_comparison",
+        "promptDescription": "clean text-free side-by-side illustration of green tree frog on leaf and brown woodland deer",
+        "requestedAnchors": ["leaf", "frog", "deer"]
+      },
       "vectorOps": [
         { "op": "subject", "text": "leaf", "x": 12, "y": 10, "w": 90, "h": 90, "color": "green", "phase": 0 },
         { "op": "subject", "text": "frog", "x": 15, "y": 105, "w": 125, "h": 125, "color": "green", "phase": 0 },

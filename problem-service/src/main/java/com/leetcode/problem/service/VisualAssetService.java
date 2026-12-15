@@ -146,6 +146,7 @@ public class VisualAssetService {
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
     private volatile Boolean postgresDb;
+    private volatile boolean rasterEnabled = false;
     private final VisualAssetVectorIndex assetIndex = new VisualAssetVectorIndex();
     private final VisualAssetVectorIndex queueIndex = new VisualAssetVectorIndex();
     private final Map<String, ResolvedHeroAsset> memoryCache = Collections.synchronizedMap(
@@ -215,6 +216,11 @@ public class VisualAssetService {
         this.aliasRepository = aliasRepository;
     }
 
+    @Value("${teaching-board.assets.raster-enabled:false}")
+    public void setRasterEnabled(boolean rasterEnabled) {
+        this.rasterEnabled = rasterEnabled;
+    }
+
     /** Warms the in-memory similarity & token index from persisted assets and active queue items. */
     @PostConstruct
     void warmIndexes() {
@@ -249,6 +255,15 @@ public class VisualAssetService {
      * On miss, coalesces into an existing active queue item or enqueues a new backfill job.
      */
     public Optional<ResolvedHeroAsset> resolveOrQueue(String rawKey, String description, List<String> anchorNames) {
+        return resolveOrQueue(rawKey, description, anchorNames, true);
+    }
+
+    /**
+     * Resolves a hero asset via L1 cache -> exact DB -> alias table -> semantic/lexical index.
+     * When {@code allowQueue} is true, misses coalesce into an existing active queue item or enqueue a new backfill job.
+     */
+    public Optional<ResolvedHeroAsset> resolveOrQueue(
+            String rawKey, String description, List<String> anchorNames, boolean allowQueue) {
         String key = normalizeCanonicalKey(rawKey);
         if (key.isEmpty())
             return Optional.empty();
@@ -302,7 +317,9 @@ public class VisualAssetService {
             }
         }
 
-        queueMiss(key, queryDesc, anchorNames);
+        if (allowQueue) {
+            queueMiss(key, queryDesc, anchorNames);
+        }
         return Optional.empty();
     }
 
@@ -625,12 +642,10 @@ public class VisualAssetService {
     private static final Pattern TRAILING_NOISE_SUFFIX = Pattern.compile(
             "(?:_(?:diagrams?|illustrations?|schematics?|charts?|figures?|images?|visuals?|drawings?))+$");
 
-    // Route structured/layered schematics to the zero-GPU LLM SVG worker; organic/physical cutaways default to RASTER.
-    private static final Pattern SVG_TOPIC_PATTERN = Pattern.compile(
-            "(?i)\\b(flowchart|architecture|circuit|schematic|tree|graph|trie|heap|stack|queue|"
-                    + "network|protocol|handshake|pipeline|state_machine|fsm|gate|alu|cpu|memory|cache|"
-                    + "semiconductor|pn_junction|solar_cell|diode|transistor|mosfet|plot|matrix|layer)\\b"
-                    + "|(pn_junction|solar_cell|flowchart|circuit|architecture|state_machine)");
+    // Tight allowlist for organic/anatomical/photorealistic subjects when raster-enabled=true; everything else defaults to SVG.
+    private static final Pattern RASTER_TOPIC_PATTERN = Pattern.compile(
+            "(?i)\\b(anatomy|organ|heart|brain|lung|kidney|liver|cell ultrastructure|"
+                    + "engine cutaway|turbine cutaway|photorealistic|wildlife|botanical)\\b");
 
     static String normalizeCanonicalKey(String raw) {
         if (raw == null)
@@ -646,8 +661,18 @@ public class VisualAssetService {
     }
 
     static String inferRenderType(String canonicalKey, String description) {
-        String combined = (canonicalKey == null ? "" : canonicalKey) + " " + (description == null ? "" : description);
-        return SVG_TOPIC_PATTERN.matcher(combined).find() ? "SVG" : "RASTER";
+        return inferRenderType(canonicalKey, description, false);
+    }
+
+    static String inferRenderType(String canonicalKey, String description, boolean rasterEnabled) {
+        if (!rasterEnabled) {
+            return "SVG";
+        }
+        String normalized = ((canonicalKey == null ? "" : canonicalKey) + " " + (description == null ? "" : description))
+                .toLowerCase(Locale.ROOT)
+                .replace('_', ' ')
+                .replace('-', ' ');
+        return RASTER_TOPIC_PATTERN.matcher(normalized).find() ? "RASTER" : "SVG";
     }
 
     private ResolvedHeroAsset toResolved(VisualAsset entity) {
@@ -734,7 +759,7 @@ public class VisualAssetService {
                         })
                         .orElseGet(() -> {
                             AssetBackfillQueueItem created = new AssetBackfillQueueItem(key, desc, anchorsJson);
-                            created.setRenderType(inferRenderType(key, desc));
+                            created.setRenderType(inferRenderType(key, desc, rasterEnabled));
                             return created;
                         });
                 backfillQueueRepository.save(item);

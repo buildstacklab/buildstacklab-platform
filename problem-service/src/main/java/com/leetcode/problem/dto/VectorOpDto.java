@@ -43,6 +43,9 @@ public class VectorOpDto {
     @Schema(description = "Semantic color: slate | blue | green | amber | red | violet")
     private String color;
 
+    @Schema(description = "Sprite color mode: MONOCHROME | MULTICOLOR (when op=sprite_svg)")
+    private String colorMode;
+
     @Schema(description = "Whether shape renders a translucent soft ink fill wash")
     private boolean fill;
 
@@ -86,6 +89,9 @@ public class VectorOpDto {
 
     public String getColor() { return color; }
     public void setColor(String color) { this.color = color; }
+
+    public String getColorMode() { return colorMode; }
+    public void setColorMode(String colorMode) { this.colorMode = colorMode; }
 
     public boolean isFill() { return fill; }
     public void setFill(boolean fill) { this.fill = fill; }

@@ -19,11 +19,14 @@ import logging
 import os
 import random
 import re
+import signal
 import socket
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -265,18 +268,74 @@ _EXTRACT_JS = """() => {
 }"""
 
 
+class PlaywrightRenderer:
+    """Lazy, reusable Playwright Chromium session with periodic recycle and idle teardown."""
+
+    def __init__(self, recycle_every: int = 50, idle_close_seconds: float = 300.0) -> None:
+        self.recycle_every = max(1, recycle_every)
+        self.idle_close_seconds = max(30.0, idle_close_seconds)
+        self._pw: Any = None
+        self._browser: Any = None
+        self._render_count = 0
+        self._last_used = 0.0
+
+    def new_page(self) -> Any:
+        if self._browser is not None and self._render_count >= self.recycle_every:
+            log.info("Recycling Chromium after %d renders", self._render_count)
+            self.close()
+        if self._browser is None:
+            from playwright.sync_api import sync_playwright
+
+            self._pw = sync_playwright().start()
+            self._browser = self._pw.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+            self._render_count = 0
+        self._render_count += 1
+        self._last_used = time.monotonic()
+        try:
+            return self._browser.new_page(viewport={"width": 1000, "height": 1000})
+        except Exception:
+            # Reset wedged browser handle and retry once cleanly.
+            self.close()
+            from playwright.sync_api import sync_playwright
+
+            self._pw = sync_playwright().start()
+            self._browser = self._pw.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+            self._render_count = 1
+            self._last_used = time.monotonic()
+            return self._browser.new_page(viewport={"width": 1000, "height": 1000})
+
+    def close_if_idle(self) -> None:
+        if self._browser is not None and (time.monotonic() - self._last_used) >= self.idle_close_seconds:
+            log.info("Closing idle Chromium after %.0fs", self.idle_close_seconds)
+            self.close()
+
+    def close(self) -> None:
+        if self._browser is not None:
+            try:
+                self._browser.close()
+            except Exception:
+                pass
+            self._browser = None
+        if self._pw is not None:
+            try:
+                self._pw.stop()
+            except Exception:
+                pass
+            self._pw = None
+        self._render_count = 0
+
+
 def verify_and_extract_playwright(
     svg_text: str,
     requested_anchors: list[str],
     out_dir: Path,
     canonical_key: str,
+    renderer: PlaywrightRenderer | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[str], Path | None, Path | None]:
     """Stage 2: Renders SVG in headless Chromium, extracts 0..1000 anchors, and checks geometry."""
     xml_errors = validate_svg_xml(svg_text, requested_anchors)
     if xml_errors:
         return {}, xml_errors, None, None
-
-    from playwright.sync_api import sync_playwright
 
     clean_path = out_dir / f"{canonical_key}_clean.png"
     annotated_path = out_dir / f"{canonical_key}_annotated.png"
@@ -285,13 +344,13 @@ def verify_and_extract_playwright(
         f"{svg_text}</body></html>"
     )
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": 1000, "height": 1000})
+    owns_renderer = renderer is None
+    active_renderer = renderer or PlaywrightRenderer()
+    page = active_renderer.new_page()
+    try:
         page.set_content(html, wait_until="load")
         data = page.evaluate(_EXTRACT_JS)
         if "error" in data:
-            browser.close()
             return {}, [data["error"]], None, None
 
         # Render on an opaque #FFFFFF backdrop so dark ink (#111111) stays visible to the VLM judge.
@@ -325,7 +384,6 @@ def verify_and_extract_playwright(
                     geo_errors.append(f"Anchors '{centers[i][0]}' and '{centers[j][0]}' collapsed ({dist:.1f}px apart)")
 
         if geo_errors:
-            browser.close()
             return anchors, geo_errors, clean_path, None
 
         # Overlay red crosshairs + labels for Stage 3 visual judge
@@ -347,7 +405,14 @@ def verify_and_extract_playwright(
             anchors,
         )
         page.screenshot(path=str(annotated_path), omit_background=False)
-        browser.close()
+    finally:
+        try:
+            page.close()
+        except Exception:
+            if not owns_renderer:
+                active_renderer.close()
+        if owns_renderer:
+            active_renderer.close()
 
     return anchors, [], clean_path, annotated_path
 
@@ -501,6 +566,7 @@ def process_job(
     vlm_base_url: str,
     vlm_api_key: str,
     max_attempts: int = 3,
+    renderer: PlaywrightRenderer | None = None,
 ) -> bool:
     """Runs the 4-stage loop (Generate -> Verify & Extract -> Visual Critique/Repair)."""
     prev_svg: str | None = None
@@ -516,7 +582,7 @@ def process_job(
             continue
 
         anchors, geo_errors, clean_png, annotated_png = verify_and_extract_playwright(
-            svg_text, job.requested_anchors, out_dir, job.canonical_key
+            svg_text, job.requested_anchors, out_dir, job.canonical_key, renderer=renderer
         )
         if geo_errors:
             log.warning("[%s] Stage 2 rejected: %s", job.canonical_key, geo_errors)
@@ -544,10 +610,11 @@ def process_job(
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="BuildStackLab 4-Stage LLM SVG Asset Worker")
     p.add_argument("--mode", choices=("queue", "seed"), required=True)
-    p.add_argument("--backend-url", default=os.getenv("BACKEND_URL", "http://localhost:8081"))
+    p.add_argument("--backend-url", default=os.getenv("BACKEND_BASE_URL", os.getenv("BACKEND_URL", "http://localhost:8081")))
     p.add_argument("--worker-key", default=os.getenv("APP_TEACHING_BOARD_ASSET_WORKER_KEY", ""))
+    p.add_argument("--worker-id", default=os.getenv("WORKER_ID", f"svg-worker-{socket.gethostname()}"))
     p.add_argument("--llm-base-url", default=os.getenv("GROQ_API_BASE_URL", "https://api.groq.com/openai/v1"))
-    p.add_argument("--llm-api-key", default=os.getenv("GROQ_API_KEY", ""))
+    p.add_argument("--llm-api-key", default=os.getenv("SVG_WORKER_API_KEY", os.getenv("GROQ_API_KEY", "")))
     p.add_argument("--gen-model", default=os.getenv("SVG_GEN_MODEL", "openai/gpt-oss-120b"))
     p.add_argument("--judge-model", default=os.getenv("SVG_JUDGE_MODEL", ""))
     p.add_argument("--vlm-base-url", default=os.getenv("VLM_API_BASE_URL", ""))
@@ -556,14 +623,78 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--out-dir", type=Path, default=Path("./svg-out"))
     p.add_argument("--register", action="store_true", help="Also upload --mode seed outputs to backend")
     p.add_argument("--limit", type=int, default=20)
-    p.add_argument("--lease-seconds", type=int, default=900)
+    p.add_argument("--lease-seconds", type=int, default=int(os.getenv("LEASE_SECONDS", "600")))
+    p.add_argument("--daemon", action="store_true", help="Poll queue continuously until SIGTERM/SIGINT")
+    p.add_argument("--poll-interval", type=float, default=float(os.getenv("POLL_INTERVAL_SECONDS", "10")))
+    p.add_argument("--max-poll-interval", type=float, default=float(os.getenv("MAX_POLL_INTERVAL_SECONDS", "30")))
+    p.add_argument("--max-jobs-per-hour", type=int, default=int(os.getenv("MAX_JOBS_PER_HOUR", "25")))
+    p.add_argument("--max-consecutive-429", type=int, default=int(os.getenv("MAX_CONSECUTIVE_429_BAILOUT", "5")))
     return p.parse_args()
+
+
+def _run_jobs(
+    jobs: list[SvgJob],
+    args: argparse.Namespace,
+    client: TeachingBoardSvgClient | None,
+    renderer: PlaywrightRenderer,
+    judge_model: str | None,
+    vlm_base: str,
+    vlm_key: str,
+    hourly_timestamps: deque[float],
+    stop_event: threading.Event,
+) -> tuple[int, int]:
+    """Processes a batch of jobs; returns (processed_count, consecutive_429_count)."""
+    processed = 0
+    consecutive_429 = 0
+    for job in jobs:
+        if stop_event.is_set():
+            break
+        if args.max_jobs_per_hour > 0:
+            now = time.monotonic()
+            while hourly_timestamps and (now - hourly_timestamps[0]) >= 3600.0:
+                hourly_timestamps.popleft()
+            if len(hourly_timestamps) >= args.max_jobs_per_hour:
+                log.warning("Hourly job cap (%d) reached; pausing queue drain", args.max_jobs_per_hour)
+                break
+
+        ok = process_job(
+            job, args.out_dir, args.llm_base_url, args.llm_api_key,
+            args.gen_model, judge_model, vlm_base, vlm_key, renderer=renderer,
+        )
+        processed += 1
+        hourly_timestamps.append(time.monotonic())
+
+        if not ok:
+            log.error("[%s] Failed: %s", job.canonical_key, job.error)
+            if "429" in (job.error or ""):
+                consecutive_429 += 1
+            else:
+                consecutive_429 = 0
+            if client and args.mode == "queue":
+                client.fail(job.canonical_key, job.error or "svg_generation_failed")
+            if consecutive_429 >= args.max_consecutive_429:
+                log.error("Hit %d consecutive 429 failures; cooling down", consecutive_429)
+                break
+            continue
+
+        consecutive_429 = 0
+        assert job.svg_text is not None
+        (args.out_dir / f"{job.canonical_key}.svg").write_text(job.svg_text, encoding="utf-8")
+        (args.out_dir / f"{job.canonical_key}.json").write_text(
+            json.dumps({"canonicalKey": job.canonical_key, "domainTag": job.domain_tag, "anchors": job.anchors}, indent=2),
+            encoding="utf-8",
+        )
+        log.info("[%s] Saved SVG + %d anchors locally", job.canonical_key, len(job.anchors))
+        if client:
+            res = client.register(job)
+            log.info("[%s] Registered -> %s", job.canonical_key, res.get("cdnUrl"))
+    return processed, consecutive_429
 
 
 def main() -> int:
     args = parse_args()
     if not args.llm_api_key:
-        log.error("Missing --llm-api-key or GROQ_API_KEY")
+        log.error("Missing --llm-api-key or SVG_WORKER_API_KEY / GROQ_API_KEY")
         return 2
 
     vlm_base = args.vlm_base_url or args.llm_base_url
@@ -578,48 +709,88 @@ def main() -> int:
             return 2
         client = TeachingBoardSvgClient(args.backend_url, args.worker_key)
 
-    if args.mode == "seed":
-        if not args.seed_file or not args.seed_file.is_file():
-            log.error("--seed-file is required in seed mode")
-            return 2
-        jobs = []
-        for line in args.seed_file.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            jobs.append(SvgJob(
-                canonical_key=row["canonicalKey"],
-                prompt_description=row["promptDescription"],
-                requested_anchors=row.get("requestedAnchors", []),
-                domain_tag=row.get("domainTag", "general"),
-            ))
-    else:
+    stop_event = threading.Event()
+
+    def _handle_signal(signum: int, _frame: Any) -> None:
+        log.info("Received signal %d; finishing active work and shutting down", signum)
+        stop_event.set()
+
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
+    renderer = PlaywrightRenderer()
+    hourly_timestamps: deque[float] = deque()
+
+    try:
+        if args.mode == "seed":
+            if not args.seed_file or not args.seed_file.is_file():
+                log.error("--seed-file is required in seed mode")
+                return 2
+            jobs = []
+            for line in args.seed_file.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                jobs.append(SvgJob(
+                    canonical_key=row["canonicalKey"],
+                    prompt_description=row["promptDescription"],
+                    requested_anchors=row.get("requestedAnchors", []),
+                    domain_tag=row.get("domainTag", "general"),
+                ))
+            _run_jobs(jobs, args, client, renderer, judge_model, vlm_base, vlm_key, hourly_timestamps, stop_event)
+            return 0
+
         assert client is not None
-        worker_id = f"svg-worker-{socket.gethostname()}"
-        jobs = client.claim_svg(worker_id, args.limit, args.lease_seconds)
-        log.info("Claimed %d SVG backfill jobs", len(jobs))
+        if not args.daemon:
+            jobs = client.claim_svg(args.worker_id, args.limit, args.lease_seconds)
+            log.info("Claimed %d SVG backfill jobs", len(jobs))
+            _run_jobs(jobs, args, client, renderer, judge_model, vlm_base, vlm_key, hourly_timestamps, stop_event)
+            return 0
 
-    for job in jobs:
-        ok = process_job(
-            job, args.out_dir, args.llm_base_url, args.llm_api_key,
-            args.gen_model, judge_model, vlm_base, vlm_key,
-        )
-        if not ok:
-            log.error("[%s] Failed: %s", job.canonical_key, job.error)
-            if client and args.mode == "queue":
-                client.fail(job.canonical_key, job.error or "svg_generation_failed")
-            continue
+        base_wait = max(2.0, args.poll_interval)
+        max_wait = max(base_wait, args.max_poll_interval)
+        current_wait = base_wait
+        log.info("Starting SVG daemon worker=%s poll=%.1fs..%.1fs", args.worker_id, base_wait, max_wait)
 
-        assert job.svg_text is not None
-        (args.out_dir / f"{job.canonical_key}.svg").write_text(job.svg_text, encoding="utf-8")
-        (args.out_dir / f"{job.canonical_key}.json").write_text(
-            json.dumps({"canonicalKey": job.canonical_key, "domainTag": job.domain_tag, "anchors": job.anchors}, indent=2),
-            encoding="utf-8",
-        )
-        log.info("[%s] Saved SVG + %d anchors locally", job.canonical_key, len(job.anchors))
-        if client:
-            res = client.register(job)
-            log.info("[%s] Registered -> %s", job.canonical_key, res.get("cdnUrl"))
+        while not stop_event.is_set():
+            if args.max_jobs_per_hour > 0:
+                now = time.monotonic()
+                while hourly_timestamps and (now - hourly_timestamps[0]) >= 3600.0:
+                    hourly_timestamps.popleft()
+                if len(hourly_timestamps) >= args.max_jobs_per_hour:
+                    wait_s = min(60.0, max(5.0, 3600.0 - (now - hourly_timestamps[0])))
+                    log.info("Hourly job cap (%d) reached; waiting %.0fs before claiming", args.max_jobs_per_hour, wait_s)
+                    renderer.close_if_idle()
+                    stop_event.wait(wait_s)
+                    continue
+
+            try:
+                claim_limit = args.limit
+                if args.max_jobs_per_hour > 0:
+                    claim_limit = max(1, min(args.limit, args.max_jobs_per_hour - len(hourly_timestamps)))
+                jobs = client.claim_svg(args.worker_id, claim_limit, args.lease_seconds)
+            except Exception as exc:
+                log.warning("Queue claim failed (%s); retrying in %.1fs", exc, current_wait)
+                stop_event.wait(current_wait)
+                current_wait = min(max_wait, current_wait * 1.5)
+                continue
+
+            if not jobs:
+                renderer.close_if_idle()
+                stop_event.wait(current_wait)
+                current_wait = min(max_wait, current_wait * 1.5)
+                continue
+
+            log.info("Claimed %d SVG backfill jobs", len(jobs))
+            _, consecutive_429 = _run_jobs(
+                jobs, args, client, renderer, judge_model, vlm_base, vlm_key, hourly_timestamps, stop_event
+            )
+            if consecutive_429 >= args.max_consecutive_429:
+                log.warning("Cooling down 300s after %d consecutive 429 errors", consecutive_429)
+                stop_event.wait(300.0)
+            current_wait = base_wait
+    finally:
+        renderer.close()
 
     return 0
 
