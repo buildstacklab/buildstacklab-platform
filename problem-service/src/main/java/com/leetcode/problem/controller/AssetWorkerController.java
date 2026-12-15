@@ -1,7 +1,9 @@
 package com.leetcode.problem.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leetcode.problem.service.SvgStrokeLibraryService;
 import com.leetcode.problem.service.VisualAssetService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,10 +31,20 @@ public class AssetWorkerController {
     public record FailRequest(String error) {}
 
     private final VisualAssetService visualAssetService;
+    private final SvgStrokeLibraryService svgStrokeLibraryService;
     private final ObjectMapper objectMapper;
 
     public AssetWorkerController(VisualAssetService visualAssetService, ObjectMapper objectMapper) {
+        this(visualAssetService, null, objectMapper);
+    }
+
+    @Autowired
+    public AssetWorkerController(
+            VisualAssetService visualAssetService,
+            @Autowired(required = false) SvgStrokeLibraryService svgStrokeLibraryService,
+            ObjectMapper objectMapper) {
         this.visualAssetService = visualAssetService;
+        this.svgStrokeLibraryService = svgStrokeLibraryService;
         this.objectMapper = objectMapper;
     }
 
@@ -62,5 +74,12 @@ public class AssetWorkerController {
                 objectMapper.readValue(metadataJson, VisualAssetService.RegisterAssetMetadata.class);
         VisualAssetService.ResolvedHeroAsset saved = visualAssetService.registerUploadedAsset(file.getBytes(), meta);
         return ResponseEntity.ok(saved);
+    }
+
+    @PostMapping(value = "/stamps/import", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, Integer>> importStamps(
+            @RequestBody List<SvgStrokeLibraryService.StampImportRequest> stamps) {
+        int count = svgStrokeLibraryService != null ? svgStrokeLibraryService.importStamps(stamps) : 0;
+        return ResponseEntity.ok(Map.of("imported", count));
     }
 }

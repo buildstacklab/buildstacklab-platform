@@ -183,9 +183,7 @@ export function useTeachingVoicePlayback({
       if (catalog) {
         setVoiceCatalog(catalog);
         if (catalog.available) {
-          if (!userToggledStudioRef.current) {
-            setStudioVoiceEnabled(true);
-          }
+          // Audio temporarily sunset: keep studioVoiceEnabled=false until TTS latency/sync is polished.
           const presets = catalog.voices || [];
           setSelectedVoiceId((prev) => {
             if (prev && presets.some((v) => v.id === prev)) return prev;
@@ -267,13 +265,25 @@ export function useTeachingVoicePlayback({
     ? buildVoiceClipCacheKey(activeStepIdx, selectedVoiceId || voiceCatalog?.defaultVoiceId || '', staticNarration)
     : '';
 
-  // Look-ahead prefetch for next static scene (paused cleanly while live Q&A stream is synthesizing)
+  // Eagerly warm Scene 0 audio as soon as the catalog and lesson are ready so playback starts faster.
+  useEffect(() => {
+    if (!catalogResolved || !studioVoiceEnabled || !voiceCatalog?.available) return;
+    const first = steps[0] as (TeachingBoardStepDto & { _liveQaLayout?: boolean }) | undefined;
+    if (!first?._liveQaLayout && first?.narration) {
+      void fetchStepClip(0, first.narration);
+    }
+  }, [catalogResolved, studioVoiceEnabled, voiceCatalog, steps, fetchStepClip]);
+
+  // Look-ahead prefetch for next 2 static scenes (paused cleanly while live Q&A stream is synthesizing)
   useEffect(() => {
     if (!isPlaying || !studioVoiceEnabled || (isLiveQaStep && !liveQaStreamComplete)) return;
-    const nextIdx = activeStepIdx + 1;
-    const nextStep = steps[nextIdx];
-    if (!nextStep?.narration) return;
-    void fetchStepClip(nextIdx, nextStep.narration);
+    for (const offset of [1, 2]) {
+      const idx = activeStepIdx + offset;
+      const step = steps[idx];
+      if (step?.narration) {
+        void fetchStepClip(idx, step.narration);
+      }
+    }
   }, [isPlaying, studioVoiceEnabled, isLiveQaStep, liveQaStreamComplete, activeStepIdx, steps, fetchStepClip]);
 
   // Live queued sentence-clip scheduler (keeps playing beat 0 audio smoothly while beats 1..N arrive)

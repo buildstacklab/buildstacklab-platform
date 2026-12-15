@@ -252,4 +252,35 @@ class VoiceSynthesisServiceTest {
         assertTrue(rawBytes.isPresent());
         assertEquals(7, rawBytes.get().length);
     }
+
+    @Test
+    void openAiSpeechProviderNormalizesStemAndParsesExactWavDuration() {
+        assertEquals("p n junction to O of log N",
+                OpenAiSpeechTtsProvider.normalizeStemSpeech("**p-n** junction -> O(log N)"));
+
+        // Minimal 44-byte RIFF/WAVE header: byteRate=44100, dataSize=88200 => exact 2000ms
+        byte[] wav = new byte[44];
+        wav[0] = 'R'; wav[1] = 'I'; wav[2] = 'F'; wav[3] = 'F';
+        wav[8] = 'W'; wav[9] = 'A'; wav[10] = 'V'; wav[11] = 'E';
+        int byteRate = 44100;
+        wav[28] = (byte) (byteRate & 0xFF);
+        wav[29] = (byte) ((byteRate >> 8) & 0xFF);
+        wav[30] = (byte) ((byteRate >> 16) & 0xFF);
+        wav[31] = (byte) ((byteRate >> 24) & 0xFF);
+        wav[36] = 'd'; wav[37] = 'a'; wav[38] = 't'; wav[39] = 'a';
+        // Put 22050 bytes of actual payload after header => 500ms at 44100 B/s
+        byte[] fullWav = new byte[44 + 22050];
+        System.arraycopy(wav, 0, fullWav, 0, 44);
+        int dataSize = 22050;
+        fullWav[40] = (byte) (dataSize & 0xFF);
+        fullWav[41] = (byte) ((dataSize >> 8) & 0xFF);
+        fullWav[42] = (byte) ((dataSize >> 16) & 0xFF);
+        fullWav[43] = (byte) ((dataSize >> 24) & 0xFF);
+
+        assertEquals(500, OpenAiSpeechTtsProvider.parseWavDurationMs(fullWav, "Hello world", 1.0));
+        List<VoiceWordTimingDto> words = OpenAiSpeechTtsProvider.buildWeightedWordTimings("Hello, world.", 500);
+        assertEquals(2, words.size());
+        assertEquals(0, words.get(0).getStartMs());
+        assertEquals(500, words.get(1).getEndMs());
+    }
 }

@@ -25,6 +25,24 @@ public class CachedSvgIcon {
     @Column(name = "svg_xml", nullable = false, columnDefinition = "TEXT")
     private String svgXml;
 
+    @Column(name = "source_provider", length = 32, nullable = false)
+    private String sourceProvider = "iconify";
+
+    @Column(name = "render_mode", length = 16, nullable = false)
+    private String renderMode = "STROKE_OPS";
+
+    @Column(name = "color_mode", length = 16, nullable = false)
+    private String colorMode = "MONOCHROME";
+
+    @Column(name = "license_spdx", length = 32)
+    private String licenseSpdx;
+
+    @Column(name = "attribution_json", columnDefinition = "TEXT")
+    private String attributionJson;
+
+    @Column(name = "keywords_text", columnDefinition = "TEXT")
+    private String keywordsText;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
@@ -45,6 +63,24 @@ public class CachedSvgIcon {
 
     public String getSvgXml() { return svgXml; }
     public void setSvgXml(String svgXml) { this.svgXml = svgXml; }
+
+    public String getSourceProvider() { return sourceProvider; }
+    public void setSourceProvider(String sourceProvider) { this.sourceProvider = sourceProvider; }
+
+    public String getRenderMode() { return renderMode; }
+    public void setRenderMode(String renderMode) { this.renderMode = renderMode; }
+
+    public String getColorMode() { return colorMode; }
+    public void setColorMode(String colorMode) { this.colorMode = colorMode; }
+
+    public String getLicenseSpdx() { return licenseSpdx; }
+    public void setLicenseSpdx(String licenseSpdx) { this.licenseSpdx = licenseSpdx; }
+
+    public String getAttributionJson() { return attributionJson; }
+    public void setAttributionJson(String attributionJson) { this.attributionJson = attributionJson; }
+
+    public String getKeywordsText() { return keywordsText; }
+    public void setKeywordsText(String keywordsText) { this.keywordsText = keywordsText; }
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }

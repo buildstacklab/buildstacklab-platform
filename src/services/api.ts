@@ -423,6 +423,10 @@ export const api = {
   generateTeachingBoardLesson: (req: TeachingBoardRequest): Promise<TeachingBoardLessonDto | null> =>
     sdkClient.tryCall(async () => await sdkClient.teachingBoard.generateTeachingBoardLesson({ teachingBoardRequest: req }), null),
 
+  // Throws normalized BuildStackApiError (401/402/429/500) so Studio UI shows the real failure reason.
+  generateTeachingBoardLessonStrict: (req: TeachingBoardRequest): Promise<TeachingBoardLessonDto> =>
+    callNormalized<TeachingBoardLessonDto>(sdkClient.teachingBoard.generateTeachingBoardLesson({ teachingBoardRequest: req })),
+
   streamWhiteboardAsk: async (
     req: AskWhiteboardRequest,
     onEvent: (event: WhiteboardStreamBeatEvent) => void,
