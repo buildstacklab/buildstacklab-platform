@@ -55,12 +55,13 @@ class SvgStrokeLibraryServiceTest {
         assertEquals("path", pathOp.getOp());
         assertEquals("green", pathOp.getColor());
         assertEquals(1, pathOp.getPhase());
-        assertFalse(pathOp.isFill(), "fill=none group must stay outline-only");
+        assertTrue(pathOp.isFill(), "primary silhouette path should be promoted for 2.4px + 12% tint");
         assertTrue(pathOp.getD().contains("a "), "relative arc command must remain valid");
         assertTrue(pathOp.getD().contains(" 0 1 "), "compressed SVGO arc flags '01' must split cleanly");
 
         VectorOpDto circleOp = ops.get(1);
         assertEquals("circle", circleOp.getOp());
+        assertFalse(circleOp.isFill(), "secondary circle detail must stay outline-only");
         assertTrue(circleOp.getX() >= 40 && circleOp.getX() <= 160);
         assertTrue(circleOp.getY() >= 50 && circleOp.getY() <= 170);
 
@@ -73,7 +74,7 @@ class SvgStrokeLibraryServiceTest {
         List<VectorOpDto> relOps = SvgStrokeLibraryService.parseSvgToVectorOps(relStartSvg, 150, 80, 100, 100, "green", 0);
         assertEquals(1, relOps.size());
         assertTrue(relOps.get(0).getD().startsWith("m 200 123 "), "leading m must be translated into slot (200, 123): " + relOps.get(0).getD());
-        assertFalse(relOps.get(0).isFill(), "currentColor icon must render as clean outline stroke");
+        assertTrue(relOps.get(0).isFill(), "single primary path should be promoted for 2.4px + 12% tint");
     }
 
     @Test
@@ -82,22 +83,22 @@ class SvgStrokeLibraryServiceTest {
         SvgStrokeLibraryService.RemoteHttp fakeHttp = url -> {
             calls.incrementAndGet();
             if (url.contains("/search?")) {
-                return "{\"icons\":[\"lucide:eye\",\"solar:eye-bold\"]}";
+                return "{\"icons\":[\"lucide:binoculars\",\"solar:binoculars-bold\"]}";
             }
-            if (url.endsWith("/lucide/eye.svg")) {
+            if (url.endsWith("/lucide/binoculars.svg")) {
                 return "<svg viewBox=\"0 0 24 24\"><g fill=\"none\"><path d=\"M2 12 C6 4 18 4 22 12\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></g></svg>";
             }
             return null;
         };
 
         SvgStrokeLibraryService svc1 = new SvgStrokeLibraryService(fakeHttp, tempDir.toString(), objectMapper);
-        List<VectorOpDto> first = svc1.resolveSubjectOps("eye", 20, 20, 100, 100, "blue", 0);
+        List<VectorOpDto> first = svc1.resolveSubjectOps("binoculars", 20, 20, 100, 100, "blue", 0);
         assertEquals(2, first.size());
         assertEquals(2, calls.get(), "initial lookup should issue search + svg fetch");
 
         // Second lookup on fresh service instance must hit disk cache cleanly with zero network traffic
         SvgStrokeLibraryService svc2 = new SvgStrokeLibraryService(fakeHttp, tempDir.toString(), objectMapper);
-        List<VectorOpDto> second = svc2.resolveSubjectOps("eye", 200, 40, 100, 100, "green", 1);
+        List<VectorOpDto> second = svc2.resolveSubjectOps("binoculars", 200, 40, 100, 100, "green", 1);
         assertEquals(2, second.size());
         assertEquals(2, calls.get(), "disk cache must prevent redundant HTTP calls across restarts");
         assertNotEquals(first.get(0).getD(), second.get(0).getD(), "different target slots must reposition coordinates");
@@ -109,7 +110,11 @@ class SvgStrokeLibraryServiceTest {
             throw new RuntimeException("offline");
         };
         SvgStrokeLibraryService svc = new SvgStrokeLibraryService(failingHttp, "", objectMapper);
-        List<VectorOpDto> ops = svc.resolveSubjectOps("green frog", 10, 10, 100, 100, "green", 0);
-        assertTrue(ops.isEmpty());
+        List<VectorOpDto> ops = svc.resolveSubjectOps("zxqvwk", 10, 10, 100, 100, "green", 0);
+        assertTrue(ops.isEmpty(), "network failure on non-Tier-1 noun should return empty gracefully");
+
+        // Pipe fallback ("obscure_thing|nozzle") must fall back to Tier-1 "nozzle" cleanly when offline
+        List<VectorOpDto> piped = svc.resolveSubjectOps("obscure_thing|nozzle", 10, 10, 100, 100, "amber", 0);
+        assertFalse(piped.isEmpty(), "pipe fallback should resolve second candidate");
     }
 }

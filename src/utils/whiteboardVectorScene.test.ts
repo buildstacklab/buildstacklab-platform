@@ -189,6 +189,28 @@ const TEST_PALETTE: DiagramPalette = {
   };
   drawVectorScenePrimitive(subjectMock.ctx, subjectScene, 48, 88, 440, 245, 1.0, TEST_PALETTE.accents.green, TEST_PALETTE);
   assert.ok(subjectMock.strokeCount() >= 3, 'subject badge, 0-sized labeled ellipse, and x2/y2 curve must all stroke');
+
+  // 6. Row-aligned text ops (e.g. hero anchor labels) stagger vertically instead of overlapping
+  const fillRectCalls: { x: number; y: number; w: number; h: number }[] = [];
+  const labelMock = createMockCanvas();
+  (labelMock.ctx as unknown as { fillRect: (x: number, y: number, w: number, h: number) => void }).fillRect = (x, y, w, h) => {
+    fillRectCalls.push({ x, y, w, h });
+  };
+  const crowdedLabels: TeachingBoardElementDto = {
+    id: 'vs_crowded_labels',
+    type: 'vector_scene',
+    text: 'Heat Pump Loop',
+    vectorOps: [
+      { op: 'text', text: 'Compressor', x: 80, y: 155, color: 'blue', phase: 2 },
+      { op: 'text', text: 'Condenser', x: 163, y: 155, color: 'red', phase: 2 },
+      { op: 'text', text: 'Expansion Valve', x: 247, y: 155, color: 'amber', phase: 2 },
+      { op: 'text', text: 'Evaporator', x: 295, y: 155, color: 'green', phase: 2 },
+    ],
+  };
+  drawVectorScenePrimitive(labelMock.ctx, crowdedLabels, 48, 88, 440, 245, 1.0, TEST_PALETTE.accents.blue, TEST_PALETTE);
+  assert.equal(fillRectCalls.length, 4, 'each text op should render a backing pill');
+  const uniqueYs = new Set(fillRectCalls.map((r) => Math.round(r.y)));
+  assert.ok(uniqueYs.size >= 2, `crowded row labels must stagger into distinct y rows, got ${[...uniqueYs]}`);
 }
 
 console.log('OK: whiteboardVectorScene');

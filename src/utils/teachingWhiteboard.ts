@@ -334,11 +334,9 @@ function createInkTokenResolver(
   };
 }
 
-/** Uses flowing casual font script for short plain-English margin notes, and crisp casual print for equations/code. */
-export function chooseAnnotationInkStyle(text: string): HandwritingFontStyle {
-  const trimmed = (text || '').trim();
-  if (!trimmed || trimmed.length > 28) return 'print';
-  return /[0-9()=<>[\]{}/\\*_+^±×÷·²³¹°]/.test(trimmed) ? 'print' : 'cursive';
+/** Uses crisp casual print uniformly across all board annotations. */
+export function chooseAnnotationInkStyle(_text: string): HandwritingFontStyle {
+  return 'print';
 }
 
 function drawHeading(

@@ -8,6 +8,7 @@ import com.leetcode.problem.dto.TeachingBoardRequest;
 import com.leetcode.problem.dto.TeachingBoardStepDto;
 import com.leetcode.problem.dto.TeachingVoiceAlignedDto;
 import com.leetcode.problem.dto.TeachingVoiceRequest;
+import com.leetcode.problem.dto.VectorOpDto;
 import com.leetcode.problem.dto.VoiceWordTimingDto;
 import com.leetcode.problem.dto.WhiteboardStreamBeatEvent;
 import org.junit.jupiter.api.Test;
@@ -15,12 +16,14 @@ import org.mockito.Mockito;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
@@ -821,5 +824,148 @@ class TeachingBoardServiceTest {
         assertTrue(tableItems.size() >= 3);
         assertEquals("Green | traps heat", tableItems.get(1));
         assertEquals("Brown | sheds heat", tableItems.get(2));
+    }
+
+    @Test
+    void sanitizeVectorSceneTextStripsLatexAndCjkArtifacts() {
+        assertEquals("v x i=Power", TeachingBoardService.toInkSafeAscii(
+                TeachingBoardService.sanitizeVectorSceneText("$v\\times i=Power$")));
+        assertEquals("AC -> bridge -> DC", TeachingBoardService.toInkSafeAscii(
+                TeachingBoardService.sanitizeVectorSceneText("$AC\\rightarrow bridge\\rightarrow DC$")));
+        assertEquals("eta=20-25% -> usable", TeachingBoardService.toInkSafeAscii(
+                TeachingBoardService.sanitizeVectorSceneText("$\\eta=20-25\\%\\rightarrow usable$")));
+        assertEquals("", TeachingBoardService.sanitizeVectorSceneText("本"));
+    }
+
+    @Test
+    void deduplicatesNearbyCaseInsensitiveVectorTextLabels() {
+        VectorOpDto first = new VectorOpDto();
+        first.setOp("text");
+        first.setX(100);
+        first.setY(120);
+        first.setText("P-type");
+
+        VectorOpDto dup = new VectorOpDto();
+        dup.setOp("text");
+        dup.setX(120);
+        dup.setY(132);
+        dup.setText("p-type");
+
+        TeachingBoardElementDto vec = new TeachingBoardElementDto("vector_scene", "Solar Cell", 56, 102, 460, 260, 0, 0, "blue", List.of());
+        vec.setVectorOps(List.of(first, dup));
+        TeachingBoardStepDto step = new TeachingBoardStepDto(1, "Solar", "P-type and N-type layers.", 20, List.of(vec));
+        TeachingBoardLessonDto lesson = new TeachingBoardLessonDto("Solar", "Solar", "Summary", 4, "Physics", List.of(step));
+
+        TeachingBoardService service = new TeachingBoardService(Mockito.mock(GroqChatClient.class), objectMapper, null, null);
+        service.normalizeLesson(lesson, "Solar", "Solar", 4, "Physics");
+
+        List<VectorOpDto> ops = lesson.getSteps().get(0).getElements().get(0).getVectorOps();
+        assertEquals(1, ops.size(), "Nearby duplicate 'p-type' label must be dropped");
+        assertEquals("P-type", ops.get(0).getText());
+    }
+
+    @Test
+    void hydratesCachedHeroAssetAndStripsHallucinatedHeroUrls() throws Exception {
+        GroqChatClient mockGroq = Mockito.mock(GroqChatClient.class);
+        when(mockGroq.isConfigured()).thenReturn(true);
+        when(mockGroq.modelChain()).thenReturn(List.of("llama-3.3-70b-versatile"));
+
+        VisualAssetService mockAssets = Mockito.mock(VisualAssetService.class);
+        when(mockAssets.resolveOrQueue(eq("heat_pump_loop"), anyString(), any()))
+                .thenReturn(Optional.of(new VisualAssetService.ResolvedHeroAsset(
+                        "heat_pump_loop",
+                        "/api/teaching-board/assets/heat_pump_loop.webp",
+                        Map.of("compressor", new VisualAssetService.AnchorPoint(500, 250))
+                )));
+
+        String pass1Json = """
+                {
+                  "title": "Heat Pump",
+                  "topic": "Thermodynamics",
+                  "summary": "Moves heat using a closed loop.",
+                  "concreteExample": "Refrigerator loop",
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "heading": "Vapor Compression",
+                      "visualKind": "vector_scene",
+                      "workedState": "Loop",
+                      "heroAsset": {
+                        "canonicalKey": "heat_pump_loop",
+                        "promptDescription": "cutaway of heat pump loop",
+                        "requestedAnchors": ["compressor"]
+                      },
+                      "vectorOps": [
+                        { "op": "curve", "x": 100, "y": 200, "x2": 200, "y2": 82, "color": "blue", "text": "flow", "phase": 1 }
+                      ],
+                      "narration": "Look at the compressor at the top of the loop.",
+                      "takeaway": "Loop moves heat.",
+                      "cueWords": ["compressor"]
+                    },
+                    {
+                      "stepNumber": 2,
+                      "heading": "Uncached Topic",
+                      "visualKind": "vector_scene",
+                      "workedState": "Fallback",
+                      "vectorOps": [
+                        { "op": "circle", "x": 150, "y": 150, "w": 60, "h": 60, "color": "amber", "phase": 0 }
+                      ],
+                      "narration": "This step has no hero asset.",
+                      "takeaway": "Fallback vector scene.",
+                      "cueWords": ["step"]
+                    }
+                  ]
+                }
+                """;
+        String pass2Json = """
+                {
+                  "steps": [
+                    {
+                      "stepNumber": 1,
+                      "keepPrevious": false,
+                      "elements": [
+                        { "id": "h1", "type": "heading", "zone": "header", "action": "draw", "text": "Vapor Compression", "x": 48, "y": 26, "color": "slate", "triggerWord": "", "gesture": "reveal" },
+                        {
+                          "id": "vis1", "type": "vector_scene", "zone": "left_visual", "action": "draw", "text": "Loop", "color": "blue", "triggerWord": "compressor", "gesture": "sketch",
+                          "vectorOps": [
+                            { "op": "hero_image", "text": "/api/teaching-board/assets/heat_pump_loop.webp", "x": 56, "y": 28, "w": 288, "h": 216, "phase": 0 },
+                            { "op": "curve", "x": 100, "y": 200, "x2": 200, "y2": 82, "color": "blue", "text": "flow", "phase": 1 }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "stepNumber": 2,
+                      "keepPrevious": false,
+                      "elements": [
+                        { "id": "h2", "type": "heading", "zone": "header", "action": "draw", "text": "Uncached Topic", "x": 48, "y": 26, "color": "slate", "triggerWord": "", "gesture": "reveal" },
+                        {
+                          "id": "vis2", "type": "vector_scene", "zone": "left_visual", "action": "draw", "text": "Fallback", "color": "amber", "triggerWord": "step", "gesture": "sketch",
+                          "vectorOps": [
+                            { "op": "hero_image", "text": "https://evil.example.com/hallucinated.png", "x": 56, "y": 28, "w": 288, "h": 216, "phase": 0 },
+                            { "op": "circle", "x": 150, "y": 150, "w": 60, "h": 60, "color": "amber", "phase": 0 }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """;
+        when(mockGroq.complete(anyString(), any(), any()))
+                .thenReturn(pass1Json)
+                .thenReturn(pass2Json);
+
+        TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper, null, null, mockAssets);
+        TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
+                "Heat Pump", "How a heat pump works", "Physics", 4));
+
+        List<VectorOpDto> step1Ops = lesson.getSteps().get(0).getElements().get(1).getVectorOps();
+        assertTrue(step1Ops.stream().anyMatch(op -> "hero_image".equals(op.getOp())
+                && "/api/teaching-board/assets/heat_pump_loop.webp".equals(op.getText())),
+                "Step 1 must keep the verified resolved hero_image URL");
+
+        List<VectorOpDto> step2Ops = lesson.getSteps().get(1).getElements().get(1).getVectorOps();
+        assertTrue(step2Ops.stream().noneMatch(op -> "hero_image".equals(op.getOp())),
+                "Hallucinated hero_image URL on uncached step must be stripped");
     }
 }

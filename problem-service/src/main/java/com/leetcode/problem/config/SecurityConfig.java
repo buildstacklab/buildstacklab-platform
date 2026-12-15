@@ -2,11 +2,13 @@ package com.leetcode.problem.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leetcode.problem.controller.GlobalExceptionHandler;
+import com.leetcode.problem.security.AssetWorkerAuthFilter;
 import com.leetcode.problem.security.JwtAuthenticationFilter;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
@@ -68,6 +70,21 @@ public class SecurityConfig {
     }
 
     @Bean
+    @Order(1)
+    public SecurityFilterChain assetWorkerSecurityChain(
+            HttpSecurity http,
+            AssetWorkerAuthFilter workerAuthFilter) throws Exception {
+        return http
+                .securityMatcher("/api/internal/asset-worker/**")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .addFilterBefore(workerAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .authorizeHttpRequests(auth -> auth.anyRequest().hasRole("ASSET_WORKER"))
+                .build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
             .cors(Customizer.withDefaults())
@@ -83,6 +100,7 @@ public class SecurityConfig {
                 auth.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                     .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/share/**").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/teaching-board/assets/**").permitAll()
                     .requestMatchers("/api/health", "/api/auth/login", "/api/auth/signup", "/api/auth/refresh", "/api/billing/webhook").permitAll();
                 if (apiDocsEnabled) {
                     auth.requestMatchers("/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**",
