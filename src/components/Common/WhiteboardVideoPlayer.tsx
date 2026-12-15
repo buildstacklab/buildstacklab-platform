@@ -18,7 +18,6 @@ import {
   RotateCcw,
   Captions,
   Loader2,
-  Radio,
   Maximize2,
   Minimize2,
   Scan,
@@ -53,6 +52,7 @@ import { WhiteboardPdfPreviewModal } from './WhiteboardPdfPreviewModal';
 import { useTeachingVoicePlayback } from '../../hooks/useTeachingVoicePlayback';
 import { useWhiteboardLiveQa } from '../../hooks/useWhiteboardLiveQa';
 import { finalizeQaStepForSave } from '../../utils/whiteboardStreamingQa';
+import { preloadHeroImages } from '../../utils/whiteboardVectorScene';
 import {
   BoardCamera,
   BoardCursorStyle,
@@ -195,6 +195,52 @@ function formatDurationClock(ms: number): string {
  * Reusable continuous multi-zone whiteboard movie player with aligned voice narration,
  * smooth virtual camera gliding, 80-120 micro-action scrubber, and WebM video export.
  */
+const HERO_DEMO_LESSON: TeachingBoardLessonDto = {
+  title: 'Heat Pump Loop (Hybrid Canvas Demo)',
+  topic: 'Thermodynamics & Heat Transfer',
+  summary: 'Style-locked cutaway illustration with multiply paper blending and animated flow particles.',
+  sourceMode: 'DEMO',
+  steps: [
+    {
+      stepNumber: 1,
+      heading: 'How a Heat Pump Moves Thermal Energy',
+      narration: 'Cool refrigerant absorbs outdoor heat in the evaporator, gets compressed to high pressure, and releases warmth indoors before expanding back.',
+      durationSec: 18,
+      takeaway: 'COP = Qout / Pin > 1 because the loop moves existing heat rather than creating it.',
+      cueWords: ['evaporator', 'compressed', 'warmth'],
+      keepPrevious: false,
+      elements: [
+        { id: 'h1', type: 'heading', zone: 'header', action: 'draw', text: 'How a Heat Pump Moves Thermal Energy', x: 48, y: 26, color: 'slate', triggerWord: '', gesture: 'reveal' },
+        {
+          id: 'vis1',
+          type: 'vector_scene',
+          zone: 'left_visual',
+          action: 'draw',
+          text: 'Vapor-Compression Loop',
+          color: 'blue',
+          triggerWord: 'evaporator',
+          gesture: 'sketch',
+          vectorOps: [
+            { op: 'hero_image', text: '/test-assets/heat_pump_loop.webp', x: 56, y: 28, w: 288, h: 216, phase: 0 },
+            { op: 'curve', x: 108, y: 148, x2: 172, y2: 146, color: 'red', phase: 1 },
+            { op: 'curve', x: 172, y: 146, x2: 236, y2: 148, color: 'amber', phase: 1 },
+            { op: 'curve', x: 236, y: 148, x2: 273, y2: 148, color: 'blue', phase: 2 },
+            { op: 'pulse', x: 108, y: 148, w: 34, color: 'amber', phase: 1 },
+            { op: 'pulse', x: 172, y: 146, w: 34, color: 'red', phase: 1 },
+            { op: 'pulse', x: 236, y: 148, w: 30, color: 'blue', phase: 2 },
+            { op: 'pulse', x: 273, y: 148, w: 34, color: 'blue', phase: 2 },
+            { op: 'text', x: 56, y: 14, text: 'Compressor -> Condenser (High P)', color: 'red', phase: 1 },
+            { op: 'text', x: 56, y: 262, text: 'Expansion Valve -> Evaporator (Low P)', color: 'blue', phase: 2 },
+          ],
+        },
+        { id: 'n1', type: 'handwrite', zone: 'right_notes', action: 'draw', text: 'Evaporator: absorbs outdoor heat', color: 'blue', triggerWord: 'evaporator', gesture: 'write' },
+        { id: 'n2', type: 'handwrite', zone: 'right_notes', action: 'draw', text: 'Compressor: raises P & temp', color: 'amber', triggerWord: 'compressed', gesture: 'write' },
+        { id: 'n3', type: 'handwrite', zone: 'right_notes', action: 'draw', text: 'Condenser: releases indoor warmth', color: 'red', triggerWord: 'warmth', gesture: 'write' },
+      ],
+    },
+  ],
+};
+
 export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   lesson,
   title,
@@ -256,8 +302,10 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   const recordAudioCtxRef = useRef<AudioContext | null>(null);
   const recordAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
 
-  const baseSteps: TeachingBoardStepDto[] = useMemo(() => lesson?.steps ?? [], [lesson]);
-  const playerSessionKey = lesson ?? (dataId ? `empty:${dataId}` : null);
+  const isHeroDemo = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === 'hero';
+  const activeSourceLesson = isHeroDemo ? HERO_DEMO_LESSON : lesson;
+  const baseSteps: TeachingBoardStepDto[] = useMemo(() => activeSourceLesson?.steps ?? [], [activeSourceLesson]);
+  const playerSessionKey = activeSourceLesson ?? (dataId ? `empty:${dataId}` : null);
 
   const {
     qaSteps,
@@ -278,8 +326,8 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
   );
 
   const effectiveLesson: TeachingBoardLessonDto | null = useMemo(() => {
-    if (lesson) {
-      return qaSteps.length > 0 ? { ...lesson, steps: rawSteps } : lesson;
+    if (activeSourceLesson) {
+      return qaSteps.length > 0 ? { ...activeSourceLesson, steps: rawSteps } : activeSourceLesson;
     }
     if (qaSteps.length === 0) return null;
     return {
@@ -289,7 +337,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
       sourceMode: 'LIVE_QA',
       steps: rawSteps,
     };
-  }, [lesson, qaSteps.length, rawSteps, title, saveContext?.topic]);
+  }, [activeSourceLesson, qaSteps.length, rawSteps, title, saveContext?.topic]);
 
   const animateCameraTo = useCallback((targetRect: BoardRect, durationMs = 460) => {
     const wrap = containerRef.current;
@@ -390,9 +438,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
   const {
     studioVoiceEnabled,
-    voiceOptions,
     selectedVoiceId,
-    selectVoicePreset,
     activeWordTimings,
     stepWordTimingsMap,
     stopAudioPlayback,
@@ -760,6 +806,7 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
     onError?.(null);
     setIsExportingPdf(true);
     try {
+      await preloadHeroImages(cleanLesson.steps);
       const sceneImages = renderLessonSceneSnapshots(cleanLesson);
       const blob = await api.exportWhiteboardPdf({
         title: cleanLesson.title || title,
@@ -1122,20 +1169,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
 
           <button
             type="button"
-            disabled
-            title="Ask Board is currently in Beta and disabled in this release."
-            aria-label="Ask Board (Beta - disabled)"
-            style={{
-              ...btnStyle('idle', true),
-              padding: '5px 10px',
-            }}
-          >
-            <MessageSquare size={13} />
-            <span>Ask Board (Beta)</span>
-          </button>
-
-          <button
-            type="button"
             onClick={toggleFullview}
             title={isFullview ? 'Exit Fullview (Esc / F)' : 'Expand Whiteboard to Fullview (F)'}
             style={{ ...btnStyle(isFullview ? 'active-primary' : 'idle'), padding: '5px 8px' }}
@@ -1478,31 +1511,6 @@ export const WhiteboardVideoPlayer: React.FC<WhiteboardVideoPlayerProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              disabled
-              title="Studio Voice is currently in Beta and disabled in this release."
-              aria-label="Studio Voice (Beta - disabled)"
-              style={{ ...btnStyle('idle', true), borderRadius: '999px', padding: '5px 10px' }}
-            >
-              <Radio size={12} />
-              <span>Studio Voice (Beta)</span>
-            </button>
-            {studioVoiceEnabled && voiceOptions.length > 0 && (
-              <select
-                value={selectedVoiceId}
-                onChange={(e) => selectVoicePreset(e.target.value)}
-                aria-label="Studio voice preset"
-                title="Select local Kokoro neural narrator voice"
-                style={{ ...btnStyle('idle'), borderRadius: '999px', padding: '5px 10px', maxWidth: '175px' }}
-              >
-                {voiceOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            )}
             <select
               value={speed}
               onChange={(e) => setSpeed(Number(e.target.value))}

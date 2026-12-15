@@ -15,6 +15,7 @@ import com.leetcode.problem.security.SecurityUtils;
 import com.leetcode.problem.service.DodoBillingService;
 import com.leetcode.problem.service.SavedWhiteboardService;
 import com.leetcode.problem.service.TeachingBoardService;
+import com.leetcode.problem.service.VisualAssetService;
 import com.leetcode.problem.service.VoiceSynthesisService;
 import com.leetcode.problem.service.WhiteboardPdfService;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -55,17 +56,29 @@ public class TeachingBoardController {
     private final SavedWhiteboardService savedWhiteboardService;
     private final WhiteboardPdfService whiteboardPdfService;
     private final DodoBillingService dodoBillingService;
+    private final VisualAssetService visualAssetService;
 
     public TeachingBoardController(TeachingBoardService teachingBoardService,
                                    VoiceSynthesisService voiceSynthesisService,
                                    SavedWhiteboardService savedWhiteboardService,
                                    WhiteboardPdfService whiteboardPdfService,
                                    DodoBillingService dodoBillingService) {
+        this(teachingBoardService, voiceSynthesisService, savedWhiteboardService, whiteboardPdfService, dodoBillingService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TeachingBoardController(TeachingBoardService teachingBoardService,
+                                   VoiceSynthesisService voiceSynthesisService,
+                                   SavedWhiteboardService savedWhiteboardService,
+                                   WhiteboardPdfService whiteboardPdfService,
+                                   DodoBillingService dodoBillingService,
+                                   VisualAssetService visualAssetService) {
         this.teachingBoardService = teachingBoardService;
         this.voiceSynthesisService = voiceSynthesisService;
         this.savedWhiteboardService = savedWhiteboardService;
         this.whiteboardPdfService = whiteboardPdfService;
         this.dodoBillingService = dodoBillingService;
+        this.visualAssetService = visualAssetService;
     }
 
     @PostMapping(value = "/lesson", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -236,6 +249,37 @@ public class TeachingBoardController {
         SavedWhiteboardDetailDto saved = savedWhiteboardService.getSavedById(id);
         byte[] pdfBytes = whiteboardPdfService.buildLessonPdf(saved.getTitle(), saved.getLesson(), null);
         return pdfResponse(pdfBytes, saved.getTitle(), saved.getTopic());
+    }
+
+    /** Serves cached/local hero illustration assets with immutable CDN-friendly caching headers. */
+    @GetMapping("/assets/{fileName:.+}")
+    public ResponseEntity<byte[]> getTeachingHeroAsset(@PathVariable String fileName) {
+        if (visualAssetService == null) {
+            return ResponseEntity.notFound().build();
+        }
+        MediaType mediaType = resolveAssetMediaType(fileName);
+        boolean isSvg = fileName != null && fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".svg");
+        return visualAssetService.loadLocalAsset(fileName)
+                .map(bytes -> {
+                    ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                            .header(HttpHeaders.CACHE_CONTROL, "public, max-age=31536000, immutable")
+                            .header("X-Content-Type-Options", "nosniff");
+                    if (isSvg) {
+                        // Block script/plugin execution on direct navigation without `sandbox` tainting same-origin <canvas> exports.
+                        builder.header("Content-Security-Policy",
+                                "default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+                    }
+                    return builder.contentType(mediaType).body(bytes);
+                })
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private static MediaType resolveAssetMediaType(String fileName) {
+        String lower = fileName == null ? "" : fileName.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".webp")) return MediaType.parseMediaType("image/webp");
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return MediaType.IMAGE_JPEG;
+        if (lower.endsWith(".svg")) return MediaType.parseMediaType("image/svg+xml");
+        return MediaType.IMAGE_PNG;
     }
 
     private static ResponseEntity<byte[]> pdfResponse(byte[] pdfBytes, String primaryTitle, String fallbackTitle) {

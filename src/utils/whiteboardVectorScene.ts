@@ -22,6 +22,114 @@ import {
 const SCENE_W = 400;
 const SCENE_H = 300;
 const MAX_SVG_OPS = 72;
+const MAX_HERO_IMAGE_CACHE = 64;
+
+interface CachedHeroImage {
+  img: HTMLImageElement;
+  ready: Promise<boolean>;
+  loaded: boolean;
+  error: boolean;
+}
+
+const HERO_IMAGE_CACHE = new Map<string, CachedHeroImage>();
+
+function getOrLoadHeroImage(url: string): CachedHeroImage | null {
+  if (!url || typeof Image === 'undefined') return null;
+  const cached = HERO_IMAGE_CACHE.get(url);
+  if (cached) {
+    HERO_IMAGE_CACHE.delete(url);
+    HERO_IMAGE_CACHE.set(url, cached);
+    return cached;
+  }
+  if (HERO_IMAGE_CACHE.size >= MAX_HERO_IMAGE_CACHE) {
+    const oldest = HERO_IMAGE_CACHE.keys().next().value;
+    if (oldest) HERO_IMAGE_CACHE.delete(oldest);
+  }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.decoding = 'async';
+  const entry: CachedHeroImage = { img, ready: Promise.resolve(false), loaded: false, error: false };
+  entry.ready = new Promise<boolean>((resolve) => {
+    const finish = (ok: boolean) => {
+      entry.loaded = ok;
+      entry.error = !ok;
+      if (!ok) HERO_IMAGE_CACHE.delete(url);
+      resolve(ok);
+    };
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(() => finish(true), () => finish(true));
+      } else {
+        finish(true);
+      }
+    };
+    img.onerror = () => finish(false);
+    img.src = url;
+  });
+  HERO_IMAGE_CACHE.set(url, entry);
+  return entry;
+}
+
+/** Preloads and decodes all hero_image URLs across lesson steps before PDF snapshot export. */
+export async function preloadHeroImages(
+  steps: ReadonlyArray<{ elements?: ReadonlyArray<{ vectorOps?: ReadonlyArray<VectorOpDto> }> }>,
+  timeoutMs = 6000
+): Promise<void> {
+  if (typeof Image === 'undefined' || !steps || steps.length === 0) return;
+  const urls = new Set<string>();
+  for (const step of steps) {
+    for (const el of step.elements ?? []) {
+      for (const op of el.vectorOps ?? []) {
+        if (op.op === 'hero_image') {
+          const url = (op.d || op.text || '').trim();
+          if (url) urls.add(url);
+        }
+      }
+    }
+  }
+  if (urls.size === 0) return;
+  const loads = Promise.allSettled([...urls].map((u) => getOrLoadHeroImage(u)?.ready ?? Promise.resolve(false)));
+  const timer = new Promise<void>((resolve) => setTimeout(resolve, timeoutMs));
+  await Promise.race([loads, timer]);
+}
+
+/** Draws subtle glowing energy pulses traveling along an arrow or quadratic curve path. */
+function drawFlowParticles(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  ctrlX: number,
+  ctrlY: number,
+  x2: number,
+  y2: number,
+  isCurve: boolean,
+  slot: number,
+  nowMs: number,
+  color: string
+): void {
+  const fade = clampDiagramValue((slot - 0.65) / 0.35, 0, 1);
+  if (fade <= 0.02 || Math.hypot(x2 - x1, y2 - y1) < 18) return;
+  const basePhase = (nowMs / 2200) % 1;
+  ctx.save();
+  for (let i = 0; i < 2; i++) {
+    const t = (basePhase + i * 0.5) % 1;
+    const omt = 1 - t;
+    const px = isCurve ? omt * omt * x1 + 2 * omt * t * ctrlX + t * t * x2 : x1 + (x2 - x1) * t;
+    const py = isCurve ? omt * omt * y1 + 2 * omt * t * ctrlY + t * t * y2 : y1 + (y2 - y1) * t;
+    const edgeFade = Math.sin(t * Math.PI);
+    ctx.globalAlpha = fade * edgeFade * 0.24;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(px, py, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = fade * edgeFade * 0.92;
+    ctx.beginPath();
+    ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
 
 const SVG_CMD_ARITY: Record<string, number> = {
   M: 2, L: 2, T: 2,
@@ -339,6 +447,73 @@ function buildScaledVectorDrawable(
   }
 }
 
+interface ResolvedTextLayout {
+  x: number;
+  y: number;
+  maxW: number;
+  fontSize: number;
+}
+
+/**
+ * Resolves screen coordinates for `text` ops and staggers vertically when
+ * horizontal neighbors (e.g. row-aligned hero anchors) would otherwise overlap.
+ */
+function resolveTextOpLayouts(
+  ops: ReadonlyArray<VectorOpDto>,
+  ox: number,
+  oy: number,
+  scale: number,
+  boardX: number,
+  boardY: number,
+  boardW: number,
+  boardH: number
+): Map<number, ResolvedTextLayout> {
+  const layouts = new Map<number, ResolvedTextLayout>();
+  const fontSize = Math.max(10.5, Math.min(16, 13.5 * Math.max(0.78, scale)));
+  const labelH = Math.ceil(fontSize + 6);
+  const minY = boardY + 4;
+  const maxY = boardY + Math.max(24, boardH - labelH - 2);
+  const candidates: { idx: number; x: number; y: number; estW: number }[] = [];
+
+  ops.forEach((op, idx) => {
+    if ((op.op || '').toLowerCase() !== 'text') return;
+    const label = (op.text || '').trim();
+    if (!label) return;
+    const tx = clampDiagramValue(ox + (op.x ?? 0) * scale, boardX + 4, boardX + boardW - 36);
+    const ty = clampDiagramValue(oy + (op.y ?? 0) * scale, minY, maxY);
+    const estW = Math.min(boardX + boardW - tx - 4, Math.max(44, label.length * fontSize * 0.56 + 10));
+    candidates.push({ idx, x: tx, y: ty, estW });
+  });
+
+  candidates.sort((a, b) => a.x - b.x || a.y - b.y);
+  const placed: { x: number; y: number; w: number; h: number }[] = [];
+  const step = labelH + 4;
+  const overlaps = (x: number, y: number, w: number) =>
+    placed.some((p) => x < p.x + p.w + 4 && x + w + 4 > p.x && Math.abs(y - p.y) < labelH);
+
+  for (const c of candidates) {
+    let chosenY = c.y;
+    if (overlaps(c.x, chosenY, c.estW)) {
+      for (let k = 1; k <= 4; k++) {
+        const up = clampDiagramValue(c.y - k * step, minY, maxY);
+        if (!overlaps(c.x, up, c.estW)) {
+          chosenY = up;
+          break;
+        }
+        const down = clampDiagramValue(c.y + k * step, minY, maxY);
+        if (!overlaps(c.x, down, c.estW)) {
+          chosenY = down;
+          break;
+        }
+      }
+    }
+    const maxW = Math.max(36, Math.min(c.estW, boardX + boardW - c.x - 4));
+    placed.push({ x: c.x, y: chosenY, w: maxW, h: labelH });
+    layouts.set(c.idx, { x: c.x, y: chosenY, maxW, fontSize });
+  }
+  return layouts;
+}
+
 function renderSingleVectorOp(
   ctx: CanvasRenderingContext2D,
   op: VectorOpDto,
@@ -353,12 +528,69 @@ function renderSingleVectorOp(
   boardH: number,
   seed: number,
   fallbackAccent: DiagramAccentStyle,
-  palette: DiagramPalette
+  palette: DiagramPalette,
+  nowMs: number,
+  textLayouts?: ReadonlyMap<number, ResolvedTextLayout>
 ): InkTip | null {
   const kind = (op.op || '').toLowerCase();
   const colorKey = (op.color || '').toLowerCase();
   const opAccent = palette.accents[colorKey] || fallbackAccent;
   const strokeColor = colorKey === 'slate' ? palette.textPrimary : opAccent.stroke;
+
+  if (kind === 'hero_image') {
+    const url = (op.d || op.text || '').trim();
+    if (!url) return null;
+    const hx = ox + (op.x ?? 12) * scale;
+    const hy = oy + (op.y ?? 10) * scale;
+    const hw = Math.max(48, (op.w ?? 376) * scale);
+    const hh = Math.max(48, (op.h ?? 260) * scale);
+    const entry = getOrLoadHeroImage(url);
+    const wipe = clampDiagramValue(slot, 0, 1);
+    if (entry?.loaded && entry.img.naturalWidth > 0 && entry.img.naturalHeight > 0) {
+      const fit = Math.min(hw / entry.img.naturalWidth, hh / entry.img.naturalHeight);
+      const dw = entry.img.naturalWidth * fit;
+      const dh = entry.img.naturalHeight * fit;
+      const dx = hx + (hw - dw) * 0.5;
+      const dy = hy + (hh - dh) * 0.5;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(hx, hy, hw * wipe, hh);
+      ctx.clip();
+      if (palette.isPaper) {
+        ctx.globalCompositeOperation = 'multiply';
+      } else {
+        ctx.globalCompositeOperation = 'screen';
+        ctx.filter = 'invert(1) hue-rotate(180deg)';
+      }
+      ctx.globalAlpha *= Math.min(1, wipe * 1.35);
+      ctx.drawImage(entry.img, dx, dy, dw, dh);
+      ctx.restore();
+    } else if (!entry?.error) {
+      ctx.save();
+      ctx.globalAlpha *= 0.25 * wipe;
+      ctx.strokeStyle = strokeColor;
+      ctx.setLineDash([5, 5]);
+      ctx.strokeRect(hx, hy, hw, hh);
+      ctx.restore();
+    }
+    return wipe < 0.98 ? { x: hx + hw * wipe, y: hy + hh * 0.5, active: true, gesture: 'sketch' } : null;
+  }
+
+  if (kind === 'pulse') {
+    const px = ox + (op.x ?? 0) * scale;
+    const py = oy + (op.y ?? 0) * scale;
+    const baseR = Math.max(10, ((op.w ?? 34) * 0.5) * scale);
+    const r = baseR * (0.92 + 0.14 * Math.sin(nowMs / 320));
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, slot * 1.4) * 0.45;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return null;
+  }
 
   if (kind === 'subject') {
     const label = (op.text || '').trim();
@@ -385,11 +617,20 @@ function renderSingleVectorOp(
   if (kind === 'text') {
     const label = (op.text || '').trim();
     if (!label) return null;
-    const fontSize = Math.max(10.5, Math.min(16, 13.5 * Math.max(0.78, scale)));
-    const tx = clampDiagramValue(ox + (op.x ?? 0) * scale, boardX + 4, boardX + boardW - 36);
-    const ty = clampDiagramValue(oy + (op.y ?? 0) * scale, boardY + 4, boardY + Math.max(24, boardH - 18));
-    const availW = Math.max(36, boardX + boardW - tx - 4);
-    const res = drawAlignedHandwrittenText(ctx, fitInkLabel(label, fontSize, availW), tx, ty, slot, {
+    const layout = textLayouts?.get(idx);
+    const fontSize = layout?.fontSize ?? Math.max(10.5, Math.min(16, 13.5 * Math.max(0.78, scale)));
+    const tx = layout?.x ?? clampDiagramValue(ox + (op.x ?? 0) * scale, boardX + 4, boardX + boardW - 36);
+    const ty = layout?.y ?? clampDiagramValue(oy + (op.y ?? 0) * scale, boardY + 4, boardY + Math.max(24, boardH - 18));
+    const availW = layout?.maxW ?? Math.max(36, boardX + boardW - tx - 4);
+    // Backing pill keeps text legible over hero_image linework in both Paper Ink and Chalkboard modes.
+    const fitted = fitInkLabel(label, fontSize, availW);
+    const bgW = Math.min(availW, Math.max(28, fitted.length * fontSize * 0.56 + 8));
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, slot * 1.4) * 0.88;
+    ctx.fillStyle = palette.sectionBg;
+    ctx.fillRect(tx - 3, ty - 1, bgW, fontSize + 5);
+    ctx.restore();
+    const res = drawAlignedHandwrittenText(ctx, fitted, tx, ty, slot, {
       color: colorKey === 'slate' ? palette.textPrimary : opAccent.text,
       fontSize,
       maxWidth: availW,
@@ -401,12 +642,13 @@ function renderSingleVectorOp(
   }
 
   const keyBase = `vs_${seed}_${idx}_${Math.round(ox)}_${Math.round(oy)}_${Math.round(scale * 100)}`;
-  const supportsFill = kind === 'path' || kind === 'rect' || kind === 'circle' || kind === 'ellipse' || kind === 'poly';
+  const isClosedPath = kind !== 'path' || (typeof op.d === 'string' && /[zZ]\s*$/.test(op.d.trim()));
+  const supportsFill = (kind === 'path' && isClosedPath) || kind === 'rect' || kind === 'circle' || kind === 'ellipse' || kind === 'poly';
   if (op.fill && supportsFill && slot > 0.35) {
     const fillDrawable = buildScaledVectorDrawable(op, `${keyBase}_fl`, ox, oy, scale, seed + idx * 7 + 3, opAccent.fill);
     if (fillDrawable) {
       ctx.save();
-      ctx.globalAlpha *= 0.24;
+      ctx.globalAlpha *= 0.12;
       drawRoughDrawableProgressively(ctx, fillDrawable, clampDiagramValue((slot - 0.35) / 0.65, 0, 1), opAccent.fill, 2.0);
       ctx.restore();
     }
@@ -415,9 +657,14 @@ function renderSingleVectorOp(
   const drawable = buildScaledVectorDrawable(op, `${keyBase}_st`, ox, oy, scale, seed + idx * 7);
   if (!drawable) return null;
 
+  // Primary subject silhouettes (op.fill=true) use 2.4px; inner detail paths (op.fill=false) use 1.35px regardless of animation phase.
+  const isDetailStroke = kind === 'path' && op.fill === false;
+  const strokeWeight = isDetailStroke ? 1.35 : 2.4;
   ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   if (op.dashed) ctx.setLineDash([7, 5]);
-  const tip = drawRoughDrawableProgressively(ctx, drawable, slot, strokeColor, 2.05);
+  const tip = drawRoughDrawableProgressively(ctx, drawable, slot, strokeColor, strokeWeight);
   ctx.restore();
 
   if (kind === 'arrow' || kind === 'curve') {
@@ -425,22 +672,29 @@ function renderSingleVectorOp(
     const y1 = oy + (op.y ?? 0) * scale;
     const x2 = ox + (op.x2 ?? (op.x ?? 0) + 40) * scale;
     const y2 = oy + (op.y2 ?? op.y ?? 0) * scale;
+    const ctrlX = (x1 + x2) * 0.5;
+    const ctrlY = Math.min(y1, y2) - 18 * scale;
+    drawFlowParticles(ctx, x1, y1, ctrlX, ctrlY, x2, y2, kind === 'curve', slot, nowMs, strokeColor);
     if (kind === 'arrow' && slot > 0.72) {
       drawInkArrowHead(ctx, x2, y2, Math.atan2(y2 - y1, x2 - x1), strokeColor, 7.5);
     }
     if (op.text && slot > 0.55) {
-      const lbl = fitInkLabel(op.text, 11.5, 68);
+      // Scale font down slightly for >8-char labels and widen box so words like "accelerate" don't clip.
+      const labelFs = op.text.length > 8 ? 10.0 : 11.5;
+      const maxLblW = 104;
+      const lbl = fitInkLabel(op.text, labelFs, maxLblW);
       const mostlyVertical = Math.abs(x2 - x1) < 18;
-      const mx = mostlyVertical ? (x1 + x2) * 0.5 + 8 : (x1 + x2) * 0.5 - 34;
+      const mx = mostlyVertical ? (x1 + x2) * 0.5 + 8 : (x1 + x2) * 0.5 - maxLblW * 0.5;
       const my = mostlyVertical ? (y1 + y2) * 0.5 - 8 : (y1 + y2) * 0.5 - 21;
+      const bgW = Math.min(maxLblW, Math.max(56, lbl.length * labelFs * 0.62 + 10));
       ctx.save();
       ctx.fillStyle = palette.sectionBg;
-      ctx.fillRect(mostlyVertical ? mx - 2 : mx + 6, my - 1, mostlyVertical ? 58 : 56, 15);
+      ctx.fillRect(mostlyVertical ? mx - 2 : (x1 + x2) * 0.5 - bgW * 0.5, my - 1, bgW, 15);
       ctx.restore();
       drawAlignedHandwrittenText(ctx, lbl, mx, my, (slot - 0.55) / 0.45, {
         color: opAccent.text,
-        fontSize: 11.5,
-        maxWidth: 68,
+        fontSize: labelFs,
+        maxWidth: maxLblW,
         style: 'print',
         penWidth: 1.2,
         align: mostlyVertical ? 'left' : 'center',
@@ -508,13 +762,15 @@ export function drawVectorScenePrimitive(
   const weights = nonEmptyPhases.map((e) => Math.max(0.15, e.b.length));
   const sceneProg = caption ? clampDiagramValue((p - 0.08) / 0.92, 0, 1) : clampDiagramValue(p, 0, 1);
 
+  const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+  const textLayouts = resolveTextOpLayouts(ops, ox, oy, scale, x, y, w, h);
   nonEmptyPhases.forEach((group, gIdx) => {
     const phProg = nonEmptyPhases.length === 1 ? sceneProg : allocWeightedSlot(sceneProg, gIdx, weights);
     if (phProg <= 0.005) return;
     group.b.forEach(({ op, origIdx }, itemIdx) => {
       const slot = allocSequentialSlot(phProg, itemIdx, group.b.length);
       if (slot <= 0.005) return;
-      const t = renderSingleVectorOp(ctx, op, slot, origIdx, ox, oy, scale, x, y, w, h, seed, accent, palette);
+      const t = renderSingleVectorOp(ctx, op, slot, origIdx, ox, oy, scale, x, y, w, h, seed, accent, palette, nowMs, textLayouts);
       if (t) tip = t;
     });
   });

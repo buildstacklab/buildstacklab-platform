@@ -736,8 +736,9 @@ function drawDiagramEdge(
 
   const spanDist = Math.hypot(ex - sx, ey - sy);
   if (edge.label && slot > 0.55 && spanDist >= 22) {
-    const labelFs = spanDist < 72 ? 9.0 : 9.5;
-    const maxLblW = Math.min(116, Math.max(56, spanDist + 16));
+    // Give short spans enough horizontal room and slightly smaller ink for longer words (e.g. "expansion") so labels don't clip.
+    const labelFs = edge.label.length > 8 || spanDist < 72 ? 8.5 : 9.5;
+    const maxLblW = Math.min(132, Math.max(84, spanDist + 28));
     const lbl = fitInkLabel(edge.label, labelFs, maxLblW);
     const dims = measureHandwrittenText(lbl, labelFs, maxLblW, 'print');
     const pillW = Math.max(22, Math.min(maxLblW + 6, dims.width + 8));
@@ -924,10 +925,11 @@ export function drawDiagramPrimitive(
         const safeBox = hasIcon
           ? {
               x: node.x + 2,
-              y: node.y + Math.max(26, node.height - 17),
+              y: node.y + Math.max(24, node.height - 20),
               width: Math.max(32, node.width - 4),
-              height: 16,
-              minFontSize: 9.5,
+              // Allow 2-line wrapping on narrow icon nodes so 2-word labels don't collide with sibling nodes.
+              height: node.width < 110 ? 24 : 16,
+              minFontSize: 8.5,
             }
           : getShapeTextBounds(node);
         const baseFs = (hasIcon || node.shape === 'actor') ? 11.5 : Math.min(13, Math.max(10, safeBox.height * 0.34));

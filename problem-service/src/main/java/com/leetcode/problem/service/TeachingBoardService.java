@@ -84,7 +84,7 @@ public class TeachingBoardService {
             "vector_scene", "grid_matrix", "diagram", "math_plot"
     );
     private static final Set<String> ALLOWED_VECTOR_OPS = Set.of(
-            "subject", "path", "curve", "poly", "line", "rect", "ellipse", "circle", "arrow", "text"
+            "subject", "hero_image", "pulse", "path", "curve", "poly", "line", "rect", "ellipse", "circle", "arrow", "text"
     );
     private static final Set<String> CONCEPT_STOP_WORDS = Set.of(
             "about", "after", "all", "also", "and", "another", "any", "are", "because", "been",
@@ -109,10 +109,16 @@ public class TeachingBoardService {
     private static final Set<String> ALLOWED_ZONES = Set.of("header", "left_visual", "right_notes", "bottom_code", "overlay");
     private static final Set<String> ALLOWED_ACTIONS = Set.of("draw", "mutate", "highlight", "cross_out", "erase", "move_pointer", "summarize");
 
+    private static final double HERO_BOX_X = 56;
+    private static final double HERO_BOX_Y = 28;
+    private static final double HERO_BOX_W = 288;
+    private static final double HERO_BOX_H = 216;
+
     private final GroqChatClient groqChatClient;
     private final ObjectMapper objectMapper;
     private final VoiceSynthesisService voiceSynthesisService;
     private final SvgStrokeLibraryService svgStrokeLibraryService;
+    private final VisualAssetService visualAssetService;
     private final Map<String, String> promptCache = Collections.synchronizedMap(new LinkedHashMap<>());
 
     private final Map<String, TeachingBoardLessonDto> lessonCache = Collections.synchronizedMap(
@@ -134,15 +140,24 @@ public class TeachingBoardService {
         this(groqChatClient, objectMapper, voiceSynthesisService, null);
     }
 
-    @Autowired
     public TeachingBoardService(GroqChatClient groqChatClient,
                                 ObjectMapper objectMapper,
                                 VoiceSynthesisService voiceSynthesisService,
                                 SvgStrokeLibraryService svgStrokeLibraryService) {
+        this(groqChatClient, objectMapper, voiceSynthesisService, svgStrokeLibraryService, null);
+    }
+
+    @Autowired
+    public TeachingBoardService(GroqChatClient groqChatClient,
+                                ObjectMapper objectMapper,
+                                VoiceSynthesisService voiceSynthesisService,
+                                SvgStrokeLibraryService svgStrokeLibraryService,
+                                VisualAssetService visualAssetService) {
         this.groqChatClient = groqChatClient;
         this.objectMapper = objectMapper;
         this.voiceSynthesisService = voiceSynthesisService;
         this.svgStrokeLibraryService = svgStrokeLibraryService;
+        this.visualAssetService = visualAssetService;
     }
 
     /**
@@ -348,17 +363,59 @@ public class TeachingBoardService {
             return null;
         }
         cleanPlanNarrations(plan);
+        hydrateHeroAssets(plan);
 
         VisualDirectorPlan visuals = runPass2VisualDirector(plan);
         return assembleStudioLesson(plan, visuals, title, topic, targetMinutes);
     }
 
+    /** Resolves Pass-1 heroAsset requests against VisualAssetService ($0 runtime) and pre-maps 0..1000 anchors. */
+    void hydrateHeroAssets(PedagogyPlan plan) {
+        if (visualAssetService == null || plan == null || plan.steps == null) return;
+        for (PedagogyStepPlan step : plan.steps) {
+            if (step == null || step.heroAsset == null || step.heroAsset.canonicalKey == null
+                    || step.heroAsset.canonicalKey.isBlank()) {
+                continue;
+            }
+            Optional<VisualAssetService.ResolvedHeroAsset> resolved = visualAssetService.resolveOrQueue(
+                    step.heroAsset.canonicalKey,
+                    step.heroAsset.promptDescription,
+                    step.heroAsset.requestedAnchors
+            );
+            if (resolved.isPresent()) {
+                VisualAssetService.ResolvedHeroAsset asset = resolved.get();
+                Map<String, double[]> mapped = new LinkedHashMap<>();
+                for (Map.Entry<String, VisualAssetService.AnchorPoint> e : asset.anchors().entrySet()) {
+                    double[] pt = VisualAssetService.mapAnchorToCanvas(
+                            e.getValue(), HERO_BOX_X, HERO_BOX_Y, HERO_BOX_W, HERO_BOX_H);
+                    mapped.put(e.getKey(), new double[]{Math.round(pt[0]), Math.round(pt[1])});
+                }
+                step.resolvedHero = new ResolvedHeroContext(
+                        asset.cdnUrl(), HERO_BOX_X, HERO_BOX_Y, HERO_BOX_W, HERO_BOX_H, mapped);
+            }
+        }
+    }
+
+    /** Supplies Pass 1 with existing cached keys + exact anchor names so the planner reuses assets instead of drifting. */
+    private String buildHeroRagHint(String query) {
+        if (visualAssetService == null) return "";
+        List<VisualAssetService.RagCandidate> candidates = visualAssetService.findRagCandidates(query, 5);
+        if (candidates.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("\nExisting Cached Hero Assets (reuse exact canonicalKey & anchor names if fitting):\n");
+        for (VisualAssetService.RagCandidate c : candidates) {
+            sb.append("- ").append(c.canonicalKey()).append(" anchors=").append(c.anchors()).append('\n');
+        }
+        return sb.toString();
+    }
+
     private PedagogyPlan runPass1PedagogyPlan(String title, String topic, int targetMinutes, String content) {
         String systemPrompt = loadPrompt(PASS1_PROMPT_RESOURCE, LEGACY_PROMPT_RESOURCE);
         int targetSteps = Math.max(6, Math.min(10, targetMinutes + 2));
+        String ragHint = buildHeroRagHint(title + " " + topic);
         String userPrompt = "Title: " + title + "\n"
                 + "Focus: " + topic + "\n"
-                + "Target Duration: " + targetMinutes + " min (" + targetSteps + " scenes)\n\n"
+                + "Target Duration: " + targetMinutes + " min (" + targetSteps + " scenes)\n"
+                + ragHint + "\n"
                 + "Source Material:\n" + content;
 
         GroqChatClient.ChatOptions options = GroqChatClient.ChatOptions.ofText(
@@ -414,6 +471,7 @@ public class TeachingBoardService {
                 cp.takeaway = src.takeaway;
                 cp.cueWords = src.cueWords;
                 cp.keepPrevious = src.keepPrevious;
+                cp.resolvedHero = src.resolvedHero;
                 slim.steps.add(cp);
             }
             String compactPlanJson = objectMapper.writeValueAsString(slim);
@@ -473,6 +531,7 @@ public class TeachingBoardService {
             List<TeachingBoardElementDto> elements = (vPlan != null && vPlan.elements != null && !vPlan.elements.isEmpty())
                     ? mergePass1VectorSceneIfDropped(vPlan.elements, p)
                     : synthesizeStudioElementsFromPlan(p, plan.concreteExample);
+            enforceHeroAssetIntegrity(elements, p.resolvedHero);
 
             TeachingBoardStepDto dto = new TeachingBoardStepDto(stepNo, p.heading, p.narration, 0, elements);
             dto.setTakeaway(nonBlankOr(p.takeaway, abbreviate(p.workedState, 90)));
@@ -716,7 +775,7 @@ public class TeachingBoardService {
                 step.setTakeaway(abbreviate(lesson.getSummary(), 96));
             }
             if (step.getTakeaway() != null) {
-                step.setTakeaway(toInkSafeAscii(step.getTakeaway()));
+                step.setTakeaway(toInkSafeAscii(sanitizeVectorSceneText(step.getTakeaway())));
             }
             normalizeElements(step, (lesson.getTitle() + " " + lesson.getTopic()).toLowerCase(Locale.ROOT));
             if (step.isKeepPrevious() && hasLeftHalfElement(step)) {
@@ -879,7 +938,7 @@ public class TeachingBoardService {
         splitCollapsedArrayItems(el);
         if (!"code_spotlight".equals(t) && !"code".equals(t)) {
             if (el.getText() != null) {
-                el.setText(toInkSafeAscii(el.getText()));
+                el.setText(toInkSafeAscii(sanitizeVectorSceneText(el.getText())));
             }
             if (el.getItems() != null && !el.getItems().isEmpty()) {
                 List<String> safeItems = new ArrayList<>(el.getItems().size());
@@ -1545,7 +1604,9 @@ public class TeachingBoardService {
         }
         int perSubjectBudget = Math.max(4, (MAX_VECTOR_OPS - Math.min(MAX_VECTOR_OPS / 2, nonSubjectCount)) / Math.max(1, subjectCount));
 
+        record PlacedLabel(double x, double y, String normText) {}
         List<VectorOpDto> out = new ArrayList<>(Math.min(MAX_VECTOR_OPS, rawOps.size() + subjectCount * 10));
+        List<PlacedLabel> placedLabels = new ArrayList<>();
         for (VectorOpDto src : rawOps) {
             if (src == null || out.size() >= MAX_VECTOR_OPS) break;
             String op = src.getOp() == null ? "" : src.getOp().trim().toLowerCase(Locale.ROOT);
@@ -1554,7 +1615,7 @@ public class TeachingBoardService {
             if ("subject".equals(op)) {
                 String c = src.getColor() == null ? "" : src.getColor().trim().toLowerCase(Locale.ROOT);
                 String slotColor = ALLOWED_COLORS.contains(c) ? c : defaultColor;
-                String query = abbreviate(toInkSafeAscii(nonBlankOr(src.getText(), "")), 40);
+                String query = abbreviate(toInkSafeAscii(nonBlankOr(src.getText(), "")), 56);
                 double sx = clamp(src.getX(), 4, 340);
                 double sy = clamp(src.getY(), 4, 240);
                 double sw = src.getW() >= 18 ? clamp(src.getW(), 24, 280) : 96;
@@ -1596,7 +1657,30 @@ public class TeachingBoardService {
             }
 
             VectorOpDto clean = sanitizeScalarVectorOp(src, defaultColor);
-            if (clean != null) out.add(clean);
+            if (clean != null) {
+                if (("text".equals(op) || "arrow".equals(op)) && clean.getText() != null && !clean.getText().isBlank()) {
+                    double lx = "arrow".equals(op) ? (clean.getX() + clean.getX2()) * 0.5 : clean.getX();
+                    double ly = "arrow".equals(op) ? (clean.getY() + clean.getY2()) * 0.5 - 16 : clean.getY();
+                    String normTxt = clean.getText().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+                    if ("text".equals(op)) {
+                        boolean duplicateNearby = false;
+                        for (PlacedLabel prev : placedLabels) {
+                            if (!normTxt.isEmpty() && prev.normText().equals(normTxt)
+                                    && Math.abs(lx - prev.x()) < 90 && Math.abs(ly - prev.y()) < 36) {
+                                duplicateNearby = true;
+                                break;
+                            }
+                            if (Math.abs(lx - prev.x()) < 48 && Math.abs(ly - prev.y()) < 18) {
+                                ly = (prev.y() + 18 <= 288) ? prev.y() + 18 : Math.max(18, prev.y() - 18);
+                            }
+                        }
+                        if (duplicateNearby) continue;
+                        clean.setY(ly);
+                    }
+                    placedLabels.add(new PlacedLabel(lx, ly, normTxt));
+                }
+                out.add(clean);
+            }
         }
         return out;
     }
@@ -1627,7 +1711,21 @@ public class TeachingBoardService {
             clean.setD(safeD.length() > 2000 ? safeD.substring(0, 2000) : safeD);
         }
         if (src.getText() != null && !src.getText().isBlank()) {
-            clean.setText(abbreviate(toInkSafeAscii(src.getText()), 80));
+            if ("hero_image".equals(op)) {
+                String rawUrl = src.getText().trim();
+                if ((rawUrl.startsWith("https://") || rawUrl.startsWith("/")) && rawUrl.length() <= 512) {
+                    clean.setText(rawUrl);
+                } else {
+                    return null;
+                }
+            } else {
+                String sanitized = sanitizeVectorSceneText(src.getText());
+                clean.setText(abbreviate(toInkSafeAscii(sanitized), 80));
+            }
+        }
+        // Drop stray bare numeric coordinate/index artifacts emitted as standalone text ops (keep equations like "F = ma").
+        if ("text".equals(op) && (clean.getText() == null || clean.getText().isBlank() || clean.getText().matches("^\\d{1,3}$"))) {
+            return null;
         }
         if (src.getPoints() != null && !src.getPoints().isEmpty()) {
             int cap = Math.min(64, src.getPoints().size());
@@ -1640,6 +1738,29 @@ public class TeachingBoardService {
             clean.setPoints(pts);
         }
         return clean;
+    }
+
+    private static final String[][] LATEX_TEXT_REPLACEMENTS = {
+            {"\\times", " × "}, {"\\cdot", " · "}, {"\\rightarrow", " -> "}, {"\\leftarrow", " <- "},
+            {"\\to", " -> "}, {"\\approx", " ~ "}, {"\\neq", " != "}, {"\\leq", " <= "}, {"\\geq", " >= "},
+            {"\\Delta", "Delta"}, {"\\Omega", "Ohm"}, {"\\pi", "pi"}, {"\\eta", "eta"}, {"\\degree", " deg"}
+    };
+
+    /** Strips raw LaTeX delimiters/commands and accidental CJK glyph hacks from vector_scene labels. */
+    static String sanitizeVectorSceneText(String raw) {
+        if (raw == null) return "";
+        String clean = raw.replace("$", "");
+        for (String[] pair : LATEX_TEXT_REPLACEMENTS) {
+            if (clean.contains(pair[0])) {
+                clean = clean.replace(pair[0], pair[1]);
+            }
+        }
+        return clean
+                .replaceAll("\\\\([%_{}&])", "$1")
+                .replaceAll("\\\\[a-zA-Z]+", " ")
+                .replaceAll("\\p{IsHan}+", "")
+                .replaceAll("\\s+", " ")
+                .trim();
     }
 
     private static String inferActionForType(String type) {
@@ -1865,6 +1986,78 @@ public class TeachingBoardService {
         public String takeaway;
         public List<String> cueWords = new ArrayList<>();
         public boolean keepPrevious;
+        public HeroAssetPlan heroAsset;
+        public ResolvedHeroContext resolvedHero;
+    }
+
+    /** Drops any LLM-hallucinated hero_image URLs and ensures resolved hero assets render in the 4:3 cutaway rect. */
+    private static void enforceHeroAssetIntegrity(List<TeachingBoardElementDto> elements, ResolvedHeroContext resolvedHero) {
+        if (elements == null) return;
+        String allowedUrl = resolvedHero != null ? resolvedHero.imageUrl : null;
+        for (TeachingBoardElementDto el : elements) {
+            if (el == null || !"vector_scene".equalsIgnoreCase(el.getType()) || el.getVectorOps() == null) continue;
+            List<VectorOpDto> filtered = new ArrayList<>(el.getVectorOps().size() + 1);
+            boolean hasValidHero = false;
+            for (VectorOpDto op : el.getVectorOps()) {
+                if (op != null && "hero_image".equalsIgnoreCase(op.getOp())) {
+                    if (allowedUrl != null && allowedUrl.equals(op.getText())) {
+                        hasValidHero = true;
+                        filtered.add(op);
+                    }
+                } else if (op != null && !(allowedUrl != null && "subject".equalsIgnoreCase(op.getOp()))) {
+                    // Strip text from curve/arrow connectors inside the hero artwork box so labels never collide over the image.
+                    if (allowedUrl != null && ("curve".equalsIgnoreCase(op.getOp()) || "arrow".equalsIgnoreCase(op.getOp()))) {
+                        double mx = (op.getX() + op.getX2()) * 0.5;
+                        double my = (op.getY() + op.getY2()) * 0.5;
+                        if (mx >= HERO_BOX_X && mx <= HERO_BOX_X + HERO_BOX_W
+                                && my >= HERO_BOX_Y && my <= HERO_BOX_Y + HERO_BOX_H) {
+                            op.setText(null);
+                        }
+                    }
+                    filtered.add(op);
+                }
+            }
+            if (allowedUrl != null && !hasValidHero) {
+                VectorOpDto heroOp = new VectorOpDto();
+                heroOp.setOp("hero_image");
+                heroOp.setText(allowedUrl);
+                heroOp.setX(resolvedHero.x);
+                heroOp.setY(resolvedHero.y);
+                heroOp.setW(resolvedHero.w);
+                heroOp.setH(resolvedHero.h);
+                heroOp.setPhase(0);
+                filtered.add(0, heroOp);
+            }
+            el.setVectorOps(filtered);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    static class HeroAssetPlan {
+        public String canonicalKey;
+        public String promptDescription;
+        public List<String> requestedAnchors = new ArrayList<>();
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    static class ResolvedHeroContext {
+        public String imageUrl;
+        public double x;
+        public double y;
+        public double w;
+        public double h;
+        public Map<String, double[]> anchors = new LinkedHashMap<>();
+
+        public ResolvedHeroContext() {}
+
+        public ResolvedHeroContext(String imageUrl, double x, double y, double w, double h, Map<String, double[]> anchors) {
+            this.imageUrl = imageUrl;
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+            this.anchors = anchors;
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

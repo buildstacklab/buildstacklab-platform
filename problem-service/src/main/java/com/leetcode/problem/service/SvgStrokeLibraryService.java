@@ -3,6 +3,8 @@ package com.leetcode.problem.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leetcode.problem.dto.VectorOpDto;
+import com.leetcode.problem.model.CachedSvgIcon;
+import com.leetcode.problem.repository.CachedSvgIconRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +67,7 @@ public class SvgStrokeLibraryService {
             Map.entry("material-symbols", 82),
             Map.entry("healthicons", 80),
             Map.entry("ph", 78),
+            Map.entry("carbon", 76),
             Map.entry("mdi", 72),
             Map.entry("game-icons", 68)
     );
@@ -85,6 +88,7 @@ public class SvgStrokeLibraryService {
     private final RemoteHttp http;
     private final ObjectMapper objectMapper;
     private final Path cacheDir;
+    private final CachedSvgIconRepository cachedSvgIconRepository;
     private final Map<String, String> svgCache = Collections.synchronizedMap(
             new LinkedHashMap<>(32, 0.75f, true) {
                 @Override
@@ -97,14 +101,24 @@ public class SvgStrokeLibraryService {
     @Autowired
     public SvgStrokeLibraryService(
             @Value("${teaching.svg-cache-dir:./data/svg-cache}") String svgCacheDir,
-            ObjectMapper objectMapper) {
-        this(defaultHttp(), svgCacheDir, objectMapper);
+            ObjectMapper objectMapper,
+            @Autowired(required = false) CachedSvgIconRepository cachedSvgIconRepository) {
+        this(defaultHttp(), svgCacheDir, objectMapper, cachedSvgIconRepository);
     }
 
     SvgStrokeLibraryService(RemoteHttp http, String svgCacheDir, ObjectMapper objectMapper) {
+        this(http, svgCacheDir, objectMapper, null);
+    }
+
+    SvgStrokeLibraryService(
+            RemoteHttp http,
+            String svgCacheDir,
+            ObjectMapper objectMapper,
+            CachedSvgIconRepository cachedSvgIconRepository) {
         this.http = http;
         this.objectMapper = objectMapper;
         this.cacheDir = (svgCacheDir == null || svgCacheDir.isBlank()) ? null : Paths.get(svgCacheDir.trim());
+        this.cachedSvgIconRepository = cachedSvgIconRepository;
     }
 
     private static RemoteHttp defaultHttp() {
@@ -128,13 +142,51 @@ public class SvgStrokeLibraryService {
     }
 
     /**
-     * Resolves a concise subject query (e.g. "green frog", "feather", "eye") to normalized
+     * Resolves a concise subject query (e.g. "green frog", "mitochondria|battery") to normalized
      * {@link VectorOpDto} shapes fitted inside `(slotX, slotY, slotW, slotH)` of a 400x300 scene.
      */
     public List<VectorOpDto> resolveSubjectOps(
             String query, double slotX, double slotY, double slotW, double slotH, String color, int phase) {
-        String normalizedQuery = sanitizeQuery(query);
-        if (normalizedQuery.isEmpty()) return List.of();
+        if (query == null || query.isBlank()) return List.of();
+        for (String candidate : query.split("\\|")) {
+            String normalizedQuery = sanitizeQuery(candidate);
+            if (normalizedQuery.isEmpty()) continue;
+            List<VectorOpDto> resolved = resolveSingleSubject(normalizedQuery, slotX, slotY, slotW, slotH, color, phase);
+            if (!resolved.isEmpty()) return resolved;
+        }
+        return List.of();
+    }
+
+    private List<VectorOpDto> resolveSingleSubject(
+            String normalizedQuery, double slotX, double slotY, double slotW, double slotH, String color, int phase) {
+        SubjectIconRegistry.IconSpec spec = SubjectIconRegistry.resolve(normalizedQuery);
+        // Scan multi-word queries right-to-left so phrases like "lidar sensor unit" still match "sensor".
+        if (spec == null && normalizedQuery.contains(" ")) {
+            String[] tokens = normalizedQuery.split(" ");
+            for (int i = tokens.length - 1; i >= 0 && spec == null; i--) {
+                spec = SubjectIconRegistry.resolve(tokens[i]);
+            }
+        }
+        if (spec != null) {
+            List<VectorOpDto> out = new ArrayList<>();
+            if (!spec.primaryPaths().isEmpty()) {
+                List<VectorOpDto> primary = parseSvgToVectorOps(
+                        wrapPathsAsSvg(spec.primaryPaths()), slotX, slotY, slotW, slotH, color, phase);
+                for (VectorOpDto op : primary) {
+                    op.setFill(true);
+                }
+                out.addAll(primary);
+            }
+            if (!spec.detailPaths().isEmpty()) {
+                List<VectorOpDto> detail = parseSvgToVectorOps(
+                        wrapPathsAsSvg(spec.detailPaths()), slotX, slotY, slotW, slotH, color, Math.max(phase + 1, 1));
+                for (VectorOpDto op : detail) {
+                    op.setFill(false);
+                }
+                out.addAll(detail);
+            }
+            if (!out.isEmpty()) return out;
+        }
 
         String rawSvg = lookupOrFetchSvg(normalizedQuery);
         if ((rawSvg == null || rawSvg.isBlank()) && normalizedQuery.contains(" ")) {
@@ -148,10 +200,32 @@ public class SvgStrokeLibraryService {
         return parseSvgToVectorOps(rawSvg, slotX, slotY, slotW, slotH, color, phase);
     }
 
+    private static String wrapPathsAsSvg(List<String> paths) {
+        StringBuilder sb = new StringBuilder("<svg viewBox=\"0 0 24 24\">");
+        for (String d : paths) {
+            sb.append("<path d=\"").append(d).append("\"/>");
+        }
+        sb.append("</svg>");
+        return sb.toString();
+    }
+
     String lookupOrFetchSvg(String normalizedQuery) {
         String key = shaKey(normalizedQuery);
         String mem = svgCache.get(key);
         if (mem != null) return mem.isEmpty() ? null : mem;
+
+        // Check persistent DB cache (Tier 2) before disk/Iconify so fetched icons survive container restarts.
+        if (cachedSvgIconRepository != null) {
+            try {
+                String dbSvg = cachedSvgIconRepository.findById(key).map(CachedSvgIcon::getSvgXml).orElse(null);
+                if (dbSvg != null && dbSvg.contains("<svg")) {
+                    svgCache.put(key, dbSvg);
+                    return dbSvg;
+                }
+            } catch (Exception e) {
+                log.debug("Unable to read DB SVG cache entry for {}: {}", normalizedQuery, e.getMessage());
+            }
+        }
 
         if (cacheDir != null) {
             try {
@@ -170,7 +244,7 @@ public class SvgStrokeLibraryService {
 
         try {
             String encoded = URLEncoder.encode(normalizedQuery, StandardCharsets.UTF_8);
-            String searchJson = http.get(ICONIFY_BASE + "/search?query=" + encoded + "&prefixes=lucide,tabler,ph,iconoir,heroicons&limit=16");
+            String searchJson = http.get(ICONIFY_BASE + "/search?query=" + encoded + "&prefixes=lucide,tabler,ph,iconoir,mdi,game-icons,healthicons,carbon&limit=20");
             if (searchJson == null || !searchJson.contains("\"icons\":[") || searchJson.contains("\"icons\":[]")) {
                 searchJson = http.get(ICONIFY_BASE + "/search?query=" + encoded + "&limit=16");
             }
@@ -209,6 +283,16 @@ public class SvgStrokeLibraryService {
             }
 
             svgCache.put(key, svgXml);
+            // Persist newly fetched Iconify SVG to PostgreSQL/H2 so future lessons load it at 0 ms without external API calls.
+            if (cachedSvgIconRepository != null) {
+                try {
+                    if (!cachedSvgIconRepository.existsById(key)) {
+                        cachedSvgIconRepository.save(new CachedSvgIcon(key, normalizedQuery, svgXml));
+                    }
+                } catch (Exception e) {
+                    log.debug("Unable to persist DB SVG cache entry for {}: {}", normalizedQuery, e.getMessage());
+                }
+            }
             if (cacheDir != null) {
                 Files.createDirectories(cacheDir);
                 Path target = cacheDir.resolve(key + ".svg");
@@ -353,6 +437,19 @@ public class SvgStrokeLibraryService {
                 default -> null;
             };
             if (op != null) ops.add(op);
+        }
+        // Promote the primary silhouette (longest path) so Tier-2 Iconify icons get the 2.4px outer stroke + 12% tint.
+        boolean anyFilled = ops.stream().anyMatch(VectorOpDto::isFill);
+        if (!anyFilled && !ops.isEmpty()) {
+            VectorOpDto primaryCandidate = ops.get(0);
+            int maxLen = -1;
+            for (VectorOpDto o : ops) {
+                if ("path".equals(o.getOp()) && o.getD() != null && o.getD().length() > maxLen) {
+                    maxLen = o.getD().length();
+                    primaryCandidate = o;
+                }
+            }
+            primaryCandidate.setFill(true);
         }
         return ops;
     }
