@@ -13,9 +13,15 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
@@ -25,6 +31,7 @@ public class ProblemIllustrationService {
 
     private static final Logger log = LoggerFactory.getLogger(ProblemIllustrationService.class);
     private static final String STORAGE_DIR = "./data/illustrations";
+    private static final int MAX_REMOTE_PDF_BYTES = 25 * 1024 * 1024;
 
     private final ProblemIllustrationRepository illustrationRepository;
     private final CloudStorageService cloudStorageService;
@@ -66,31 +73,131 @@ public class ProblemIllustrationService {
 
         // Clean filename
         String safeFilename = originalFilename.replaceAll("[^a-zA-Z0-9._-]", "_");
+        boolean isPdfExtension = safeFilename.toLowerCase(Locale.ROOT).endsWith(".pdf");
         String contentType = file.getContentType();
-        if (contentType == null || contentType.isBlank()) {
+        if (contentType == null || contentType.isBlank()
+                || ("application/octet-stream".equalsIgnoreCase(contentType) && isPdfExtension)) {
             contentType = detectContentType(safeFilename);
         }
 
-        // Validate image content type
-        if (!contentType.startsWith("image/") && !safeFilename.toLowerCase().endsWith(".svg")) {
-            throw new IllegalArgumentException("Only image files (PNG, JPEG, WebP, GIF, SVG) are supported for illustrations");
+        // Validate image or PDF content type
+        boolean isSupportedImage = contentType.startsWith("image/") || safeFilename.toLowerCase(Locale.ROOT).endsWith(".svg");
+        boolean isSupportedPdf = "application/pdf".equalsIgnoreCase(contentType) || isPdfExtension;
+        if (!isSupportedImage && !isSupportedPdf) {
+            throw new IllegalArgumentException("Only image files (PNG, JPEG, WebP, GIF, SVG) or PDF files are supported");
+        }
+        if (isSupportedPdf) {
+            contentType = "application/pdf";
         }
 
+        return persistAttachment(problemId, file.getBytes(), safeFilename, contentType, customTitle);
+    }
+
+    /** Downloads a remote PDF from a validated public http(s) URL and stores it as a problem attachment. */
+    @Transactional
+    public ProblemIllustrationDto importPdfFromUrl(String problemId, String rawUrl, String customTitle) throws IOException {
+        URI uri = validatePublicHttpUri(rawUrl);
+        HttpClient client = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+        HttpRequest req = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(25))
+                .header("Accept", "application/pdf,application/octet-stream;q=0.9,*/*;q=0.5")
+                .header("User-Agent", "BuildStackLab-AttachmentFetcher/1.0")
+                .GET()
+                .build();
+
+        HttpResponse<byte[]> resp;
+        try {
+            resp = client.send(req, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while downloading PDF URL", e);
+        }
+        if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+            throw new IllegalArgumentException("Failed to download PDF (HTTP " + resp.statusCode() + ")");
+        }
+        byte[] bytes = resp.body();
+        if (bytes == null || bytes.length == 0) {
+            throw new IllegalArgumentException("Downloaded PDF file is empty");
+        }
+        if (bytes.length > MAX_REMOTE_PDF_BYTES) {
+            throw new IllegalArgumentException("Downloaded PDF exceeds 25 MB limit");
+        }
+
+        String headerCt = resp.headers().firstValue("content-type").orElse("");
+        boolean hasPdfMagic = bytes.length >= 4 && bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F';
+        String path = uri.getPath() != null ? uri.getPath() : "";
+        if (!hasPdfMagic && !headerCt.toLowerCase(Locale.ROOT).contains("application/pdf")
+                && !path.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            throw new IllegalArgumentException("URL did not return a valid PDF document");
+        }
+
+        String rawName = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : "";
+        if (rawName.isBlank()) {
+            rawName = "document_" + System.currentTimeMillis() + ".pdf";
+        }
+        String safeFilename = rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (!safeFilename.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            safeFilename += ".pdf";
+        }
+        return persistAttachment(problemId, bytes, safeFilename, "application/pdf", customTitle);
+    }
+
+    static URI validatePublicHttpUri(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            throw new IllegalArgumentException("PDF URL cannot be empty");
+        }
+        URI uri;
+        try {
+            uri = URI.create(rawUrl.trim());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid PDF URL");
+        }
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+            throw new IllegalArgumentException("Only http and https URLs are supported");
+        }
+        String host = uri.getHost();
+        if (host == null || host.isBlank()) {
+            throw new IllegalArgumentException("URL host is missing");
+        }
+        String lowerHost = host.toLowerCase(Locale.ROOT);
+        if ("localhost".equals(lowerHost) || lowerHost.endsWith(".local") || lowerHost.endsWith(".internal")) {
+            throw new IllegalArgumentException("Private or local network URLs are not allowed");
+        }
+        try {
+            for (InetAddress addr : InetAddress.getAllByName(host)) {
+                if (addr.isAnyLocalAddress() || addr.isLoopbackAddress()
+                        || addr.isLinkLocalAddress() || addr.isSiteLocalAddress()) {
+                    throw new IllegalArgumentException("Private or local network URLs are not allowed");
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Unable to resolve URL host: " + host);
+        }
+        return uri;
+    }
+
+    private ProblemIllustrationDto persistAttachment(
+            String problemId,
+            byte[] fileBytes,
+            String safeFilename,
+            String contentType,
+            String customTitle) {
         String illustrationId = "ill_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         String userId = SecurityUtils.getCurrentUserId();
 
-        // Derived display title
         String displayTitle = (customTitle != null && !customTitle.isBlank())
                 ? customTitle.trim()
                 : extractDefaultTitle(safeFilename);
 
-        byte[] fileBytes = file.getBytes();
-        long fileSize = file.getSize();
-
-        // S3 cloud key for B2 Object Storage
+        long fileSize = fileBytes.length;
         String s3Key = "illustrations/" + problemId + "/" + illustrationId + "_" + safeFilename;
 
-        // 1. Persist to Relational Database (with full byte[] for offline and instant retrieval)
         ProblemIllustration entity = new ProblemIllustration(
                 illustrationId,
                 problemId,
@@ -103,11 +210,8 @@ public class ProblemIllustrationService {
                 fileBytes
         );
         ProblemIllustration saved = illustrationRepository.save(entity);
-
-        // 2. Save to local disk cache
         saveFileToDisk(problemId, illustrationId + "_" + safeFilename, fileBytes);
 
-        // 3. Asynchronously upload to Backblaze B2 Cloud Storage
         if (cloudStorageService != null && cloudStorageService.isConfigured()) {
             final String finalKey = s3Key;
             final String finalContentType = contentType;
@@ -242,6 +346,7 @@ public class ProblemIllustrationService {
         if (lower.endsWith(".webp")) return "image/webp";
         if (lower.endsWith(".svg")) return "image/svg+xml";
         if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".pdf")) return "application/pdf";
         return "application/octet-stream";
     }
 

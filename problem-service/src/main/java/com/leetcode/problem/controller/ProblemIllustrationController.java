@@ -30,12 +30,26 @@ public class ProblemIllustrationController {
         return ResponseEntity.ok(illustrationService.getIllustrations(problemId));
     }
 
+    public record ImportUrlRequest(String url, String title) {}
+
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ProblemIllustrationDto> uploadIllustration(
             @PathVariable String problemId,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "title", required = false) String title) throws IOException {
         ProblemIllustrationDto uploaded = illustrationService.uploadIllustration(problemId, file, title);
+        return ResponseEntity.status(HttpStatus.CREATED).body(uploaded);
+    }
+
+    @PostMapping(value = "/from-url", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ProblemIllustrationDto> importIllustrationFromUrl(
+            @PathVariable String problemId,
+            @RequestBody ImportUrlRequest body) throws IOException {
+        ProblemIllustrationDto uploaded = illustrationService.importPdfFromUrl(
+                problemId,
+                body != null ? body.url() : null,
+                body != null ? body.title() : null
+        );
         return ResponseEntity.status(HttpStatus.CREATED).body(uploaded);
     }
 
@@ -49,9 +63,14 @@ public class ProblemIllustrationController {
         String contentType = (dto != null && dto.getContentType() != null)
                 ? dto.getContentType()
                 : MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        String safeName = (dto != null && dto.getFilename() != null && !dto.getFilename().isBlank())
+                ? dto.getFilename().replaceAll("[^a-zA-Z0-9._-]", "_")
+                : illustrationId;
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, contentType)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + safeName + "\"")
+                .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
                 .body(bytes);
     }

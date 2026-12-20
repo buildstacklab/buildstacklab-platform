@@ -534,6 +534,13 @@ export const api = {
   uploadProblemIllustration: (problemId: string, file: File, title?: string): Promise<ProblemIllustrationDto> =>
     callNormalized<ProblemIllustrationDto>(sdkClient.illustrations.uploadIllustration({ problemId, file, title })),
 
+  importProblemAttachmentFromUrl: (problemId: string, url: string, title?: string): Promise<ProblemIllustrationDto> =>
+    apiJsonFetch<ProblemIllustrationDto>(
+      `/api/problems/${encodeURIComponent(problemId)}/illustrations/from-url`,
+      'POST',
+      { url, title }
+    ),
+
   updateProblemIllustrationTitle: (
     problemId: string,
     illustrationId: string,

@@ -122,7 +122,7 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = ({
 
         <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--pdf-border)', margin: '0 4px' }} />
 
-        <button type="button" onClick={onZoomOut} disabled={scale <= 0.6} className="pdf-icon-btn" title="Zoom out">
+        <button type="button" onClick={onZoomOut} disabled={scale <= 0.5} className="pdf-icon-btn" title="Zoom out (Ctrl+-)">
           <ZoomOut size={13} />
         </button>
         <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--pdf-text)', minWidth: '40px', textAlign: 'center' }}>

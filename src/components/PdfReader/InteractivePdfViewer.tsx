@@ -32,6 +32,8 @@ interface FloatingSelectionState {
   y: number;
 }
 
+const clampScale = (next: number) => Math.min(3.0, Math.max(0.5, Math.round(next * 100) / 100));
+
 function countOccurrences(haystack: string, needle: string): number {
   let count = 0;
   let pos = 0;
@@ -217,14 +219,40 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'f') {
         e.preventDefault();
         setIsSearchOpen(true);
+      } else if (key === '=' || key === '+') {
+        e.preventDefault();
+        setScale((p) => clampScale(p + 0.15));
+      } else if (key === '-' || key === '_') {
+        e.preventDefault();
+        setScale((p) => clampScale(p - 0.15));
+      } else if (key === '0') {
+        e.preventDefault();
+        setScale(1.2);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  // Support Chrome-style Ctrl+Wheel and trackpad pinch-to-zoom inside the PDF viewport.
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const step = Math.abs(e.deltaY) < 10 ? 0.08 : 0.15;
+      setScale((p) => clampScale(p + (e.deltaY < 0 ? step : -step)));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [pdfDoc, viewMode]);
 
   const handleMouseUp = useCallback(() => {
     window.setTimeout(() => {
@@ -288,8 +316,8 @@ export const InteractivePdfViewer: React.FC<InteractivePdfViewerProps> = ({
         highlightsCount={highlights.length}
         onToggleThumbnails={() => setShowThumbnails((p) => !p)}
         onGoToPage={scrollToPage}
-        onZoomIn={() => setScale((p) => Math.min(3.0, Math.round((p + 0.15) * 100) / 100))}
-        onZoomOut={() => setScale((p) => Math.max(0.6, Math.round((p - 0.15) * 100) / 100))}
+        onZoomIn={() => setScale((p) => clampScale(p + 0.15))}
+        onZoomOut={() => setScale((p) => clampScale(p - 0.15))}
         onFitWidth={handleFitWidth}
         onRotate={() => setRotation((p) => (p + 90) % 360)}
         onChangeViewMode={setViewMode}

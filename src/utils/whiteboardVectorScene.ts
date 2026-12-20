@@ -6,6 +6,7 @@ import {
   drawAlignedHandwrittenText,
   drawRoughDrawableProgressively,
   getSharedRoughGenerator,
+  measureHandwrittenText,
 } from './handwritingInk';
 import { allocSequentialSlot, allocWeightedSlot } from './sequentialStrokeHelper';
 import {
@@ -485,7 +486,8 @@ function resolveTextOpLayouts(
     if (!label) return;
     const tx = clampDiagramValue(ox + (op.x ?? 0) * scale, boardX + 4, boardX + boardW - 36);
     const ty = clampDiagramValue(oy + (op.y ?? 0) * scale, minY, maxY);
-    const estW = Math.min(boardX + boardW - tx - 4, Math.max(44, label.length * fontSize * 0.56 + 10));
+    const measuredW = measureHandwrittenText(label, fontSize, 2000, 'print').width + 12;
+    const estW = Math.min(boardX + boardW - tx - 4, Math.max(44, measuredW));
     candidates.push({ idx, x: tx, y: ty, estW });
   });
 
@@ -511,8 +513,8 @@ function resolveTextOpLayouts(
         }
       }
     }
-    const maxW = Math.max(36, Math.min(c.estW, boardX + boardW - c.x - 4));
-    placed.push({ x: c.x, y: chosenY, w: maxW, h: labelH });
+    const maxW = Math.max(36, boardX + boardW - c.x - 4);
+    placed.push({ x: c.x, y: chosenY, w: c.estW, h: labelH });
     layouts.set(c.idx, { x: c.x, y: chosenY, origX: c.x, origY: c.y, maxW, fontSize });
   }
   return layouts;
@@ -648,7 +650,7 @@ function renderSingleVectorOp(
     const availW = layout?.maxW ?? Math.max(36, boardX + boardW - tx - 4);
     // Backing pill keeps text legible over hero_image linework in both Paper Ink and Chalkboard modes.
     const fitted = fitInkLabel(label, fontSize, availW);
-    const bgW = Math.min(availW, Math.max(28, fitted.length * fontSize * 0.56 + 8));
+    const bgW = Math.min(availW, Math.max(28, measureHandwrittenText(fitted, fontSize, 2000, 'print').width + 8));
     if (layout && Math.hypot(tx - layout.origX, ty - layout.origY) > 22) {
       // Draw a subtle leader line + dot back to the original anchor when collision staggering moves a label.
       ctx.save();

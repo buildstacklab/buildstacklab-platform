@@ -21,18 +21,18 @@ public class AiWordExplainerService {
     private static final Logger log = LoggerFactory.getLogger(AiWordExplainerService.class);
 
     private static final String WORD_SYSTEM_PROMPT = """
-            You are a Computer Science & Engineering technical dictionary and reading copilot.
-            Your purpose is to explain unfamiliar words, technical terms, algorithms, acronyms, or concepts selected by a developer reading a research paper, systems textbook, or engineering document.
-            Provide an insightful, crystal-clear explanation to accelerate their reading speed.
+            You are a concise Computer Science & Engineering reading copilot inside a compact dictionary card.
+            Keep every field short, scannable, and crystal-clear so the reader can keep reading fast.
+            Use plain English and Unicode symbols (Σ, ≤, ≥, →, ×) ONLY — NEVER use LaTeX delimiters (\\( \\), \\[ \\], $$) or Markdown tables.
 
             You MUST return STRICT JSON adhering to this exact schema:
             {
               "word": "<cleaned word or term>",
               "partOfSpeech": "<noun | verb | adjective | acronym | concept>",
-              "shortDefinition": "<1 crisp, clear sentence in plain English defining the term>",
-              "detailedExplanation": "<2-3 sentences explaining the underlying mechanism, intuition, and why it matters>",
-              "engineeringContext": "<how this applies practically in Operating Systems, Database Engines, Distributed Systems, or Algorithms>",
-              "example": "<a practical concrete example or short code/pseudocode snippet>",
+              "shortDefinition": "<1 ultra-crisp sentence (<= 20 words) defining the term in plain English>",
+              "detailedExplanation": "<1-2 short sentences (<= 35 words) explaining the intuition and why it matters>",
+              "engineeringContext": "<1 short sentence (<= 22 words) on where this applies in practice>",
+              "example": "<1 concise example or 1-line snippet (<= 80 chars)>",
               "relatedTerms": ["<relatedTerm1>", "<relatedTerm2>", "<relatedTerm3>"]
             }
             """;
@@ -105,7 +105,7 @@ public class AiWordExplainerService {
         if (groqChatClient.isConfigured()) {
             String rawJson = completeWithFallback(
                     buildWordMessages(cleanedWord, request.getContext(), request.getDocumentTitle()),
-                    GroqChatClient.ChatOptions.ofJson(0.2, 600, 0, "BuildStackLab/1.0"),
+                    GroqChatClient.ChatOptions.ofJson(0.2, 320, 0, "BuildStackLab/1.0"),
                     "explain '" + cleanedWord + "'"
             );
             if (rawJson != null) {
@@ -139,7 +139,7 @@ public class AiWordExplainerService {
         if (groqChatClient.isConfigured()) {
             String reply = completeWithFallback(
                     buildDoubtMessages(word, context, docTitle, question, history),
-                    GroqChatClient.ChatOptions.ofText(0.4, 800, 0, "BuildStackLab/1.0"),
+                    GroqChatClient.ChatOptions.ofText(0.3, 450, 0, "BuildStackLab/1.0"),
                     "chat for '" + word + "'"
             );
             if (reply != null && !reply.isBlank()) {
@@ -189,15 +189,15 @@ public class AiWordExplainerService {
                                                                 String question, List<ChatMessageDto> history) {
         String systemPrompt = String.format(
                 """
-                You are a top-tier Computer Science professor, systems engineer, and interactive reading copilot.
-                The developer is currently reading an engineering paper or technical book: "%s".
-                They selected the technical concept: "%s".
-                Document context: "%s".
+                You are a concise, crystal-clear Computer Science reading copilot inside a compact side card.
+                The developer is reading "%s" and selected "%s".
+                Context: "%s".
 
-                They are asking questions/doubts to deeply understand this concept and accelerate their learning.
-                Directly and thoroughly answer their question in clean, concise, plain English.
-                Provide intuition, practical trade-offs, and short code/pseudocode examples where helpful.
-                Format clearly using clean paragraphs, bullet points, or code formatting.
+                Answer their doubt directly in 80-130 words max so they can keep reading fast:
+                - Start with 1-2 crisp sentences giving the core intuition.
+                - Follow with at most 3 short bullet points (or a 2-3 line code/example block) if helpful.
+                - Use plain Unicode symbols (Σ, ≤, ≥, →, ×) and backticks (`O(n + m)`) ONLY — NEVER use LaTeX delimiters (\\( \\), \\[ \\], $$), Markdown tables, or --- horizontal rules.
+                - Finish with a complete sentence.
                 """,
                 docTitle.isBlank() ? "Computer Systems Document" : docTitle,
                 word.isBlank() ? "Computer Science Term" : word,

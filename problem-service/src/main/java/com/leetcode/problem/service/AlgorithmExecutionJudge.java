@@ -83,8 +83,9 @@ public class AlgorithmExecutionJudge {
         } catch (Exception ex) {
             log.warn("Algorithm execution exception: {}", ex.getMessage(), ex);
             result.getLogs().add("Execution exception: " + ex.getMessage());
+            String errMsg = "Execution Error: " + (ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
             runner.markAllFailed(
-                    cases, result, SubmissionStatus.RUNTIME_ERROR, null, "Execution Error: " + ex.getMessage(), 0.0);
+                    cases, result, SubmissionStatus.RUNTIME_ERROR, errMsg, errMsg, 0.0);
         }
 
         double wallClockMs = Math.max(1.0, Math.round(((System.nanoTime() - startNanos) / 1_000_000.0) * 10.0) / 10.0);

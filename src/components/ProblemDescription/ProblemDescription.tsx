@@ -212,7 +212,7 @@ export const ProblemDescription: React.FC<ProblemDescriptionProps> = React.memo(
   }> = [
     { id: 'description', label: 'Instructions', icon: FileText },
     { id: 'whiteboard', label: 'Whiteboard', icon: PenTool },
-    { id: 'illustrations', label: 'Illustrations', icon: ImageIcon, badge: problem?.id && illustrationCount > 0 ? illustrationCount : undefined },
+    { id: 'illustrations', label: 'Attachments', icon: ImageIcon, badge: problem?.id && illustrationCount > 0 ? illustrationCount : undefined },
     { id: 'game', label: 'Game Intuition', icon: Gamepad2 },
     { id: 'editorial', label: 'Editorial', icon: BookOpen },
     { id: 'solutions', label: 'Solutions', icon: FlaskConical },
