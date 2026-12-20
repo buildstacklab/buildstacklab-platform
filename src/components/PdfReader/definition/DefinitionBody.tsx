@@ -1,6 +1,7 @@
 import React from 'react';
 import { Loader2, Lightbulb, ChevronDown, ChevronUp, MessageSquare } from 'lucide-react';
 import type { AiWordExplanationDto } from '../../../services/api';
+import { renderCopilotMessage } from './DoubtChatBody';
 import { PresetDoubtChips } from './PresetDoubtChips';
 
 interface DefinitionBodyProps {
@@ -69,8 +70,8 @@ export const DefinitionBody: React.FC<DefinitionBodyProps> = ({
         </div>
       ) : explanation ? (
         <>
-          <div style={{ fontSize: '13px', lineHeight: '1.6', color: '#F4F4F5', fontWeight: 500, letterSpacing: '-0.01em' }}>
-            {explanation.shortDefinition}
+          <div style={{ fontSize: '13px', lineHeight: '1.55', color: '#F4F4F5', fontWeight: 500, letterSpacing: '-0.01em' }}>
+            {renderCopilotMessage(explanation.shortDefinition)}
           </div>
 
           {explanation.engineeringContext && (
@@ -79,18 +80,18 @@ export const DefinitionBody: React.FC<DefinitionBodyProps> = ({
                 backgroundColor: 'rgba(251, 191, 36, 0.08)',
                 border: '1px solid rgba(251, 191, 36, 0.22)',
                 borderRadius: '8px',
-                padding: '10px 12px',
+                padding: '9px 12px',
                 display: 'flex',
                 gap: '9px',
                 alignItems: 'flex-start',
               }}
             >
               <Lightbulb size={14} color="#FBBF24" style={{ marginTop: '2px', flexShrink: 0 }} />
-              <div style={{ fontSize: '12px', color: '#E4D8B8', lineHeight: '1.55' }}>
-                <strong style={{ color: '#FBBF24', fontWeight: 600, display: 'block', marginBottom: '3px' }}>
-                  Systems Intuition
+              <div style={{ fontSize: '12px', color: '#E4D8B8', lineHeight: '1.5' }}>
+                <strong style={{ color: '#FBBF24', fontWeight: 600, display: 'block', marginBottom: '2px' }}>
+                  In Practice
                 </strong>
-                {explanation.engineeringContext}
+                {renderCopilotMessage(explanation.engineeringContext)}
               </div>
             </div>
           )}
@@ -142,7 +143,7 @@ export const DefinitionBody: React.FC<DefinitionBodyProps> = ({
                     whiteSpace: 'pre-wrap',
                   }}
                 >
-                  {explanation.detailedExplanation}
+                  {renderCopilotMessage(explanation.detailedExplanation)}
                 </div>
               )}
             </div>

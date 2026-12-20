@@ -13,13 +13,16 @@ import {
   Maximize2,
   Loader2,
   AlertCircle,
+  FileText,
+  Link2,
 } from 'lucide-react';
-import api, { ProblemIllustrationDto } from '../../services/api';
+import api, { CourseDocumentDto, ProblemIllustrationDto } from '../../services/api';
 import { extractClipboardImages } from '../../utils/clipboardImages';
 import { useClipboardFeedback } from '../../hooks/useClipboardFeedback';
 import ConfirmDialog from '../Modal/ConfirmDialog';
 import AuthorizedImage from '../Common/AuthorizedImage';
-import { IllustrationLightbox } from './IllustrationLightbox';
+import { IllustrationLightbox, isPdfAttachment } from './IllustrationLightbox';
+import { PdfReaderModal } from '../PdfReader/PdfReaderModal';
 
 interface ProblemIllustrationsCatalogProps {
   problemId: string;
@@ -57,8 +60,12 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitleText, setEditingTitleText] = useState('');
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [pdfPreviewItem, setPdfPreviewItem] = useState<ProblemIllustrationDto | null>(null);
   const [isFloatingWindow, setIsFloatingWindow] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ProblemIllustrationDto | null>(null);
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [pdfUrlInput, setPdfUrlInput] = useState('');
+  const [isImportingUrl, setIsImportingUrl] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const onCountChangeRef = useRef(onCountChange);
@@ -113,8 +120,9 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
         let uploadedCount = 0;
         for (let i = 0; i < files.length; i++) {
           const file = files[i];
-          if (!file.type.startsWith('image/') && !file.name.toLowerCase().endsWith('.svg')) {
-            setUploadError(`File "${file.name}" is not an image (PNG, JPG, WEBP, SVG, GIF required)`);
+          const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+          if (!file.type.startsWith('image/') && !file.name.toLowerCase().endsWith('.svg') && !isPdf) {
+            setUploadError(`File "${file.name}" is not supported (PNG, JPG, WEBP, SVG, GIF, or PDF required)`);
             continue;
           }
           await api.uploadProblemIllustration(problemId, file);
@@ -122,16 +130,35 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
         }
         await loadIllustrations(true);
         if (uploadedCount > 0) {
-          toast.trigger(isPasted ? 'Image pasted successfully' : `Uploaded ${uploadedCount} illustration${uploadedCount > 1 ? 's' : ''}`);
+          toast.trigger(isPasted ? 'Image pasted successfully' : `Uploaded ${uploadedCount} attachment${uploadedCount > 1 ? 's' : ''}`);
         }
       } catch (err: any) {
-        setUploadError(err.message || 'Failed to upload image illustration');
+        setUploadError(err.message || 'Failed to upload attachment');
       } finally {
         setIsUploading(false);
       }
     },
     [problemId, loadIllustrations, toast]
   );
+
+  const handleImportFromUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = pdfUrlInput.trim();
+    if (!trimmed || !problemId || isImportingUrl) return;
+    setIsImportingUrl(true);
+    setUploadError(null);
+    try {
+      await api.importProblemAttachmentFromUrl(problemId, trimmed);
+      setPdfUrlInput('');
+      setShowUrlInput(false);
+      await loadIllustrations(true);
+      toast.trigger('PDF downloaded and saved');
+    } catch (err: any) {
+      setUploadError(err.message || 'Failed to download PDF from URL');
+    } finally {
+      setIsImportingUrl(false);
+    }
+  };
 
   const handlePasteFromClipboard = async () => {
     setUploadError(null);
@@ -228,7 +255,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,image/gif"
+        accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,image/gif,application/pdf,.pdf"
         multiple
         style={{ display: 'none' }}
         onChange={(e) => {
@@ -243,7 +270,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <ImageIcon size={15} color="#191919" />
           <span style={{ fontSize: '13px', fontWeight: 600, color: '#191919', letterSpacing: '-0.01em' }}>
-            Problem Illustrations & Diagrams
+            Problem Attachments (Diagrams & PDFs)
           </span>
           <span className="pd-tab-badge">{illustrations.length}</span>
         </div>
@@ -257,12 +284,53 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
             </kbd>
           </button>
 
-          <button type="button" onClick={() => fileInputRef.current?.click()} disabled={isUploading} className="pic-secondary-btn">
+          <button type="button" onClick={() => fileInputRef.current?.click()} disabled={isUploading || isImportingUrl} className="pic-secondary-btn">
             <UploadCloud size={12} color="#6B6966" />
             <span>Upload</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setShowUrlInput((prev) => !prev)}
+            disabled={isUploading || isImportingUrl}
+            className="pic-secondary-btn"
+            title="Download and save a PDF from a URL"
+          >
+            <Link2 size={12} color="#6B6966" />
+            <span>PDF URL</span>
+          </button>
         </div>
       </div>
+
+      {showUrlInput && (
+        <form
+          onSubmit={(e) => void handleImportFromUrl(e)}
+          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 16px', borderBottom: '1px solid #E3E1DE', backgroundColor: '#FAFAF9', flexShrink: 0 }}
+        >
+          <Link2 size={13} color="#6B6966" style={{ flexShrink: 0 }} />
+          <input
+            type="url"
+            value={pdfUrlInput}
+            onChange={(e) => setPdfUrlInput(e.target.value)}
+            placeholder="Paste direct PDF download link (https://...)"
+            autoFocus
+            required
+            style={{ flex: 1, fontSize: '12px', padding: '6px 10px', borderRadius: '4px', border: '1px solid #D6D3CE', outline: 'none', backgroundColor: '#FFFFFF', color: '#191919' }}
+          />
+          <button type="submit" disabled={isImportingUrl || !pdfUrlInput.trim()} className="pic-primary-btn" style={{ padding: '6px 12px', fontSize: '11.5px' }}>
+            {isImportingUrl ? <Loader2 size={12} className="animate-spin" /> : null}
+            <span>{isImportingUrl ? 'Saving...' : 'Fetch & Save'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setShowUrlInput(false); setPdfUrlInput(''); }}
+            className="pic-secondary-btn"
+            style={{ padding: '6px 10px', fontSize: '11.5px' }}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
 
       {toast.activeKey && (
         <div style={{ position: 'absolute', top: '52px', left: '50%', transform: 'translateX(-50%)', padding: '6px 14px', borderRadius: '20px', backgroundColor: '#191919', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', zIndex: 100 }}>
@@ -286,8 +354,8 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
       {isDraggingOver && (
         <div style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(255, 255, 255, 0.94)', border: '2px dashed #000000', zIndex: 50, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px', pointerEvents: 'none' }}>
           <UploadCloud size={36} color="#000000" />
-          <span style={{ fontSize: '14px', fontWeight: 700, color: '#000000' }}>Drop image to upload</span>
-          <span style={{ fontSize: '11.5px', color: '#6B6966' }}>Release to add to illustrations</span>
+          <span style={{ fontSize: '14px', fontWeight: 700, color: '#000000' }}>Drop image or PDF to upload</span>
+          <span style={{ fontSize: '11.5px', color: '#6B6966' }}>Release to add to problem attachments</span>
         </div>
       )}
 
@@ -302,9 +370,9 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
             <div style={{ width: '44px', height: '44px', borderRadius: '50%', backgroundColor: '#FFFFFF', border: '1px solid #E3E1DE', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '12px', color: '#191919' }}>
               <Clipboard size={20} />
             </div>
-            <h3 style={{ fontSize: '13.5px', fontWeight: 600, color: '#000000', margin: '0 0 5px 0' }}>No illustrations attached yet</h3>
+            <h3 style={{ fontSize: '13.5px', fontWeight: 600, color: '#000000', margin: '0 0 5px 0' }}>No attachments yet</h3>
             <p style={{ fontSize: '12px', color: '#6B6966', margin: '0 0 16px 0', maxWidth: '320px', lineHeight: '1.5' }}>
-              Attach algorithm diagrams, tree sketches, or recurrence illustrations to <strong>{problemTitle || 'this problem'}</strong>.
+              Attach algorithm diagrams, tree sketches, or reference PDFs to <strong>{problemTitle || 'this problem'}</strong>.
             </p>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
               <button type="button" onClick={(e) => { e.stopPropagation(); void handlePasteFromClipboard(); }} className="pic-primary-btn" style={{ padding: '6px 14px', fontSize: '12px' }}>
@@ -315,14 +383,33 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                 <UploadCloud size={12} color="#6B6966" />
                 <span>Browse File</span>
               </button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); setShowUrlInput(true); }} className="pic-secondary-btn" style={{ padding: '6px 12px', fontSize: '12px' }}>
+                <Link2 size={12} color="#6B6966" />
+                <span>PDF URL</span>
+              </button>
             </div>
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '14px' }}>
-            {illustrations.map((item, idx) => (
+            {illustrations.map((item, idx) => {
+              const isPdf = isPdfAttachment(item);
+              return (
               <div key={item.id} className="pic-card">
-                <div onClick={() => setPreviewIndex(idx)} className="pic-card-thumb" title="Click to inspect full resolution">
-                  <AuthorizedImage src={item.url} alt={item.title} loading="lazy" />
+                <div
+                  onClick={() => (isPdf ? setPdfPreviewItem(item) : setPreviewIndex(idx))}
+                  className="pic-card-thumb"
+                  title={isPdf ? 'Click to open in PDF Reader (with Split Whiteboard)' : 'Click to inspect full resolution'}
+                >
+                  {isPdf ? (
+                    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '6px', backgroundColor: '#FEF2F2', color: '#B91C1C' }}>
+                      <FileText size={32} strokeWidth={1.6} />
+                      <span style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.06em', padding: '2px 7px', borderRadius: '4px', backgroundColor: '#FEE2E2', border: '1px solid #FECACA' }}>
+                        PDF DOCUMENT
+                      </span>
+                    </div>
+                  ) : (
+                    <AuthorizedImage src={item.url} alt={item.title} loading="lazy" />
+                  )}
                   <div style={{ position: 'absolute', top: '6px', right: '6px', padding: '2px 5px', borderRadius: '3px', backgroundColor: 'rgba(0, 0, 0, 0.75)', color: '#FFFFFF', fontSize: '9.5px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '3px' }}>
                     <Maximize2 size={9} />
                     <span>View</span>
@@ -373,7 +460,8 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      void copied.copy(`![${item.title}](${item.url})`, item.id);
+                      const md = isPdf ? `[${item.title}](${item.url})` : `![${item.title}](${item.url})`;
+                      void copied.copy(md, item.id);
                     }}
                     title="Copy Markdown code"
                     className="pic-secondary-btn"
@@ -386,10 +474,10 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <button
                       type="button"
-                      title="Download image"
+                      title={isPdf ? 'Download PDF' : 'Download image'}
                       onClick={(e) => {
                         e.stopPropagation();
-                        void api.downloadAuthorizedFile(item.url, item.filename || `${item.title}.png`);
+                        void api.downloadAuthorizedFile(item.url, item.filename || `${item.title}.${isPdf ? 'pdf' : 'png'}`);
                       }}
                       style={{ padding: '3px 5px', borderRadius: '3px', border: '1px solid #E3E1DE', backgroundColor: '#FFFFFF', color: '#4A4845', display: 'flex', alignItems: 'center', cursor: 'pointer' }}
                     >
@@ -410,10 +498,32 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
+
+      {pdfPreviewItem && (
+        <PdfReaderModal
+          isOpen={true}
+          onClose={() => setPdfPreviewItem(null)}
+          directFileUrl={pdfPreviewItem.url}
+          courseTitle={problemTitle}
+          document={
+            {
+              id: pdfPreviewItem.id,
+              courseId: '',
+              title: pdfPreviewItem.title,
+              filename: pdfPreviewItem.filename,
+              contentType: pdfPreviewItem.contentType,
+              fileSize: pdfPreviewItem.fileSize,
+              createdAt: pdfPreviewItem.createdAt,
+              extractedText: '',
+            } as CourseDocumentDto
+          }
+        />
+      )}
 
       {previewIndex !== null && illustrations[previewIndex] && (
         <IllustrationLightbox
@@ -432,7 +542,7 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
         isOpen={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDelete}
-        title="Delete Illustration?"
+        title="Delete Attachment?"
         icon={<Trash2 size={17} />}
         iconTone="danger"
         maxWidth={380}
@@ -444,7 +554,14 @@ export const ProblemIllustrationsCatalog: React.FC<ProblemIllustrationsCatalogPr
         highlightBox={
           deleteTarget && (
             <div style={{ width: '100%', height: '110px', borderRadius: '6px', backgroundColor: '#F7F6F5', border: '1px solid #EAE7E3', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <AuthorizedImage src={deleteTarget.url} alt={deleteTarget.title} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+              {isPdfAttachment(deleteTarget) ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#B91C1C', fontSize: '12px', fontWeight: 600 }}>
+                  <FileText size={22} />
+                  <span>{deleteTarget.filename || `${deleteTarget.title}.pdf`}</span>
+                </div>
+              ) : (
+                <AuthorizedImage src={deleteTarget.url} alt={deleteTarget.title} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+              )}
             </div>
           )
         }

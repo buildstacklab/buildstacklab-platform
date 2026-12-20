@@ -239,7 +239,15 @@ export const TestcaseConsole: React.FC<TestcaseConsoleProps> = ({
               submissionResult.status === 'COMPILATION_ERROR' ? (
                 renderErrorPanel('Compilation Error', <XCircle size={16} color="#DC2626" />, submissionResult.compileError || 'Compilation error in Java code')
               ) : submissionResult.status === 'RUNTIME_ERROR' ? (
-                renderErrorPanel('Runtime Exception', <AlertTriangle size={16} color="#DC2626" />, submissionResult.compileError || 'Runtime exception occurred during execution', submissionResult.runtimeMs)
+                renderErrorPanel(
+                  'Runtime Exception',
+                  <AlertTriangle size={16} color="#DC2626" />,
+                  submissionResult.compileError ||
+                    submissionResult.testCaseResults?.[0]?.actualOutput ||
+                    submissionResult.logs?.[0] ||
+                    'Runtime exception occurred during execution',
+                  submissionResult.runtimeMs
+                )
               ) : (
                 <>
                   <div style={{

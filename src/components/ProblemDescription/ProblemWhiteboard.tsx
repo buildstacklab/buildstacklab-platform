@@ -77,12 +77,12 @@ export const ProblemWhiteboard: React.FC<ProblemWhiteboardProps> = ({
     <button
       type="button"
       onClick={onOpenIllustrations}
-      title="View & manage problem illustrations / diagrams"
+      title="View & manage problem attachments (diagrams & PDFs)"
       className="wb-icon-btn"
       style={{ padding: '4px 7px' }}
     >
       <ImageIcon size={12} />
-      <span>Diagrams</span>
+      <span>Attachments</span>
     </button>
   ) : null;
 

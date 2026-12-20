@@ -3,11 +3,14 @@ package com.leetcode.problem.security;
 import com.leetcode.problem.model.Course;
 import com.leetcode.problem.model.CourseDocument;
 import com.leetcode.problem.model.Problem;
+import com.leetcode.problem.model.ProblemIllustration;
 import com.leetcode.problem.model.TestCase;
 import com.leetcode.problem.repository.CourseDocumentRepository;
 import com.leetcode.problem.repository.CourseRepository;
+import com.leetcode.problem.repository.ProblemIllustrationRepository;
 import com.leetcode.problem.repository.ProblemRepository;
 import com.leetcode.problem.repository.TestCaseRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 
@@ -23,6 +26,7 @@ public class ResourceAccessPolicy {
     private final CourseDocumentRepository courseDocumentRepository;
     private final ProblemRepository problemRepository;
     private final TestCaseRepository testCaseRepository;
+    private ProblemIllustrationRepository illustrationRepository;
 
     public ResourceAccessPolicy(
             CourseRepository courseRepository,
@@ -33,6 +37,11 @@ public class ResourceAccessPolicy {
         this.courseDocumentRepository = courseDocumentRepository;
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
+    }
+
+    @Autowired(required = false)
+    public void setIllustrationRepository(ProblemIllustrationRepository illustrationRepository) {
+        this.illustrationRepository = illustrationRepository;
     }
 
     public boolean canReadCourse(String courseId) {
@@ -94,6 +103,12 @@ public class ResourceAccessPolicy {
     }
 
     public boolean canReadDocument(String courseId, String docId) {
+        if ((courseId == null || courseId.isBlank()) && docId != null && docId.startsWith("ill_")
+                && illustrationRepository != null) {
+            ProblemIllustration ill = illustrationRepository.findById(docId)
+                    .orElseThrow(() -> new NoSuchElementException("Illustration not found with id: " + docId));
+            return canReadProblem(ill.getProblemId());
+        }
         CourseDocument doc = findDocOrThrow(docId);
         verifyCourseMatch(courseId, doc);
         return canReadCourse(doc.getCourseId());

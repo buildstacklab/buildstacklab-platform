@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ZoomOut,
@@ -13,11 +13,20 @@ import {
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
+  FileText,
   Move,
 } from 'lucide-react';
 import api, { ProblemIllustrationDto } from '../../services/api';
 import { useFloatingWindow } from '../../hooks/useFloatingWindow';
 import AuthorizedImage from '../Common/AuthorizedImage';
+import { InteractivePdfViewer, type SelectedTextCoords } from '../PdfReader/InteractivePdfViewer';
+import { FloatingAiDefinitionCard } from '../PdfReader/FloatingAiDefinitionCard';
+import { cleanSelectedTerm } from '../PdfReader/utils/selection';
+
+export function isPdfAttachment(item?: Pick<ProblemIllustrationDto, 'contentType' | 'filename'> | null): boolean {
+  if (!item) return false;
+  return item.contentType?.toLowerCase() === 'application/pdf' || /\.pdf$/i.test(item.filename || '');
+}
 
 interface IllustrationLightboxProps {
   items: ProblemIllustrationDto[];
@@ -53,6 +62,12 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const [activeHandle, setActiveHandle] = useState<string | null>(null);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [floatingCard, setFloatingCard] = useState<{
+    word: string;
+    context?: string;
+    position: SelectedTextCoords | null;
+  } | null>(null);
 
   const imageRef = useRef<HTMLImageElement>(null);
   const panStartRef = useRef({ x: 0, y: 0 });
@@ -70,6 +85,41 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
   });
 
   const activeItem = items[previewIndex];
+  const activeIsPdf = isPdfAttachment(activeItem);
+
+  useEffect(() => {
+    if (!activeItem || !activeIsPdf) {
+      setPdfBlobUrl(null);
+      return;
+    }
+    const controller = new AbortController();
+    let createdUrl: string | null = null;
+    let active = true;
+    setPdfBlobUrl(null);
+
+    api
+      .fetchAuthorizedBlob(activeItem.url, controller.signal)
+      .then((blob) => {
+        const typedBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+        createdUrl = URL.createObjectURL(typedBlob);
+        if (!active) {
+          URL.revokeObjectURL(createdUrl);
+          createdUrl = null;
+          return;
+        }
+        setPdfBlobUrl(createdUrl);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      controller.abort();
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [activeItem, activeIsPdf]);
+
   if (!activeItem || typeof document === 'undefined') return null;
 
   const resetTransform = () => {
@@ -184,7 +234,13 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-          {isFloatingWindow ? <Move size={14} color="#38BDF8" style={{ flexShrink: 0 }} /> : <ImageIcon size={15} color="#FFFFFF" style={{ flexShrink: 0 }} />}
+          {isFloatingWindow ? (
+            <Move size={14} color="#38BDF8" style={{ flexShrink: 0 }} />
+          ) : activeIsPdf ? (
+            <FileText size={15} color="#F87171" style={{ flexShrink: 0 }} />
+          ) : (
+            <ImageIcon size={15} color="#FFFFFF" style={{ flexShrink: 0 }} />
+          )}
           <div style={{ minWidth: 0 }}>
             <h3 style={{ fontSize: '13px', fontWeight: 600, margin: 0, color: '#FFFFFF', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {activeItem.title}
@@ -196,22 +252,26 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-          <button type="button" onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.2) * 10) / 10))} className="pic-lb-btn" title="Zoom out">
-            <ZoomOut size={13} />
-          </button>
-          <span style={{ fontSize: '11px', color: '#D4D4D8', minWidth: '38px', textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
-          <button type="button" onClick={() => setZoom((z) => Math.min(5.0, Math.round((z + 0.2) * 10) / 10))} className="pic-lb-btn" title="Zoom in">
-            <ZoomIn size={13} />
-          </button>
-          <button type="button" onClick={() => setPan({ x: 0, y: 0 })} className="pic-lb-btn" style={{ color: pan.x !== 0 || pan.y !== 0 ? '#38BDF8' : '#D4D4D8' }} title="Center image position">
-            <Crosshair size={12} />
-            <span>Center</span>
-          </button>
-          <button type="button" onClick={resetTransform} className="pic-lb-btn" title="Reset zoom and position (1:1)">
-            <RotateCcw size={12} />
-            <span>1:1</span>
-          </button>
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'rgba(255, 255, 255, 0.15)', margin: '0 2px' }} />
+          {!activeIsPdf && (
+            <>
+              <button type="button" onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.2) * 10) / 10))} className="pic-lb-btn" title="Zoom out">
+                <ZoomOut size={13} />
+              </button>
+              <span style={{ fontSize: '11px', color: '#D4D4D8', minWidth: '38px', textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
+              <button type="button" onClick={() => setZoom((z) => Math.min(5.0, Math.round((z + 0.2) * 10) / 10))} className="pic-lb-btn" title="Zoom in">
+                <ZoomIn size={13} />
+              </button>
+              <button type="button" onClick={() => setPan({ x: 0, y: 0 })} className="pic-lb-btn" style={{ color: pan.x !== 0 || pan.y !== 0 ? '#38BDF8' : '#D4D4D8' }} title="Center image position">
+                <Crosshair size={12} />
+                <span>Center</span>
+              </button>
+              <button type="button" onClick={resetTransform} className="pic-lb-btn" title="Reset zoom and position (1:1)">
+                <RotateCcw size={12} />
+                <span>1:1</span>
+              </button>
+              <div style={{ width: '1px', height: '16px', backgroundColor: 'rgba(255, 255, 255, 0.15)', margin: '0 2px' }} />
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -244,25 +304,30 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
       </div>
 
       <div
-        onWheel={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setZoom((z) => Math.min(5.0, Math.max(0.25, Math.round((z + (e.deltaY < 0 ? 0.15 : -0.15)) * 20) / 20)));
-        }}
-        onPointerDown={onPanDown}
-        onPointerMove={onPanMove}
-        onPointerUp={onPanUp}
+        onWheel={
+          activeIsPdf
+            ? undefined
+            : (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setZoom((z) => Math.min(5.0, Math.max(0.25, Math.round((z + (e.deltaY < 0 ? 0.15 : -0.15)) * 20) / 20)));
+              }
+        }
+        onPointerDown={activeIsPdf ? undefined : onPanDown}
+        onPointerMove={activeIsPdf ? undefined : onPanMove}
+        onPointerUp={activeIsPdf ? undefined : onPanUp}
         style={{
           flex: 1,
+          minHeight: 0,
           position: 'relative',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
+          alignItems: activeIsPdf ? 'stretch' : 'center',
+          justifyContent: activeIsPdf ? 'stretch' : 'center',
           overflow: 'hidden',
-          padding: '24px',
-          cursor: isPanning ? 'grabbing' : 'grab',
-          userSelect: 'none',
-          touchAction: 'none',
+          padding: activeIsPdf ? 0 : '24px',
+          cursor: activeIsPdf ? 'default' : isPanning ? 'grabbing' : 'grab',
+          userSelect: activeIsPdf ? 'text' : 'none',
+          touchAction: activeIsPdf ? 'auto' : 'none',
           backgroundColor: isFloatingWindow ? '#121214' : 'transparent',
         }}
       >
@@ -272,54 +337,98 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
           </button>
         )}
 
-        <div
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={resetTransform}
-          style={{ position: 'relative', transform: `translate(${pan.x}px, ${pan.y}px)`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', transition: isPanning || activeHandle ? 'none' : 'transform 0.1s ease-out' }}
-        >
-          <div style={{ position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'center center', transition: activeHandle ? 'none' : 'transform 0.12s ease-out', display: 'inline-block' }}>
-            <AuthorizedImage
-              ref={imageRef}
-              src={activeItem.url}
-              alt={activeItem.title}
-              draggable={false}
-              style={{ maxWidth: isFloatingWindow ? '100%' : '84vw', maxHeight: isFloatingWindow ? '100%' : '75vh', objectFit: 'contain', borderRadius: '4px', boxShadow: '0 25px 65px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.18)', display: 'block', pointerEvents: 'none' }}
-            />
-            <div style={{ position: 'absolute', inset: '-2px', border: '1.5px dashed rgba(56, 189, 248, 0.65)', borderRadius: '5px', pointerEvents: 'none' }} />
-
-            {CORNER_HANDLES.map(({ key, cursor, pos }) => (
-              <div
-                key={key}
-                className="resize-handle"
-                onPointerDown={(e) => onCornerDown(key, e)}
-                onPointerMove={onCornerMove}
-                onPointerUp={onCornerUp}
-                style={{
-                  position: 'absolute',
-                  ...pos,
-                  width: '14px',
-                  height: '14px',
-                  backgroundColor: activeHandle === key ? '#38BDF8' : '#FFFFFF',
-                  border: '2px solid #0284C7',
-                  borderRadius: '3px',
-                  cursor,
-                  zIndex: 25,
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.6)',
-                  transform: `scale(${1 / Math.max(0.5, Math.min(2.5, zoom))})`,
-                  transformOrigin: 'center center',
-                  touchAction: 'none',
-                }}
-                title="Drag corner to resize image"
-              />
-            ))}
-
-            {(activeHandle || zoom !== 1.0) && (
-              <div style={{ position: 'absolute', bottom: '-28px', left: '50%', transform: 'translateX(-50%)', backgroundColor: 'rgba(0, 0, 0, 0.85)', color: '#38BDF8', padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', border: '1px solid rgba(56, 189, 248, 0.4)' }}>
-                {Math.round(zoom * 100)}%
+        {activeIsPdf ? (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              position: 'relative',
+              display: 'flex',
+              overflow: 'hidden',
+              backgroundColor: '#F7F6F5',
+            }}
+          >
+            {pdfBlobUrl ? (
+              <>
+                <InteractivePdfViewer
+                  blobUrl={pdfBlobUrl}
+                  documentTitle={activeItem.title}
+                  documentId={activeItem.id}
+                  onWordSelected={(word, context, position) => {
+                    const clean = cleanSelectedTerm(word);
+                    if (clean.length >= 2) {
+                      setFloatingCard({ word: clean, context, position: position || null });
+                    }
+                  }}
+                />
+                {floatingCard && (
+                  <FloatingAiDefinitionCard
+                    word={floatingCard.word}
+                    context={floatingCard.context}
+                    documentTitle={activeItem.title}
+                    position={floatingCard.position}
+                    onClose={() => setFloatingCard(null)}
+                  />
+                )}
+              </>
+            ) : (
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', color: '#6B6966' }}>
+                Loading PDF...
               </div>
             )}
           </div>
-        </div>
+        ) : (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={resetTransform}
+            style={{ position: 'relative', transform: `translate(${pan.x}px, ${pan.y}px)`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', transition: isPanning || activeHandle ? 'none' : 'transform 0.1s ease-out' }}
+          >
+            <div style={{ position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'center center', transition: activeHandle ? 'none' : 'transform 0.12s ease-out', display: 'inline-block' }}>
+              <AuthorizedImage
+                ref={imageRef}
+                src={activeItem.url}
+                alt={activeItem.title}
+                draggable={false}
+                style={{ maxWidth: isFloatingWindow ? '100%' : '84vw', maxHeight: isFloatingWindow ? '100%' : '75vh', objectFit: 'contain', borderRadius: '4px', boxShadow: '0 25px 65px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.18)', display: 'block', pointerEvents: 'none' }}
+              />
+              <div style={{ position: 'absolute', inset: '-2px', border: '1.5px dashed rgba(56, 189, 248, 0.65)', borderRadius: '5px', pointerEvents: 'none' }} />
+
+              {CORNER_HANDLES.map(({ key, cursor, pos }) => (
+                <div
+                  key={key}
+                  className="resize-handle"
+                  onPointerDown={(e) => onCornerDown(key, e)}
+                  onPointerMove={onCornerMove}
+                  onPointerUp={onCornerUp}
+                  style={{
+                    position: 'absolute',
+                    ...pos,
+                    width: '14px',
+                    height: '14px',
+                    backgroundColor: activeHandle === key ? '#38BDF8' : '#FFFFFF',
+                    border: '2px solid #0284C7',
+                    borderRadius: '3px',
+                    cursor,
+                    zIndex: 25,
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.6)',
+                    transform: `scale(${1 / Math.max(0.5, Math.min(2.5, zoom))})`,
+                    transformOrigin: 'center center',
+                    touchAction: 'none',
+                  }}
+                  title="Drag corner to resize image"
+                />
+              ))}
+
+              {(activeHandle || zoom !== 1.0) && (
+                <div style={{ position: 'absolute', bottom: '-28px', left: '50%', transform: 'translateX(-50%)', backgroundColor: 'rgba(0, 0, 0, 0.85)', color: '#38BDF8', padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', border: '1px solid rgba(56, 189, 248, 0.4)' }}>
+                  {Math.round(zoom * 100)}%
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {items.length > 1 && (
           <button type="button" onClick={(e) => { e.stopPropagation(); stepIndex(1); }} className="pic-lb-nav" style={{ right: '16px' }} title="Next image (Right Arrow)">
@@ -327,7 +436,7 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
           </button>
         )}
 
-        {!isFloatingWindow && (
+        {!isFloatingWindow && !activeIsPdf && (
           <div style={{ position: 'absolute', bottom: '16px', left: '50%', transform: 'translateX(-50%)', backgroundColor: 'rgba(26, 25, 23, 0.88)', backdropFilter: 'blur(6px)', border: '1px solid rgba(255, 255, 255, 0.15)', borderRadius: '20px', padding: '5px 14px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', color: '#D4D4D8', pointerEvents: 'none', zIndex: 15, boxShadow: '0 4px 12px rgba(0,0,0,0.4)' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#38BDF8' }}>
               <Move size={12} /> Drag to pan

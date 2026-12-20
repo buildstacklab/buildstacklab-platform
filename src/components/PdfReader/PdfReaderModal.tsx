@@ -34,6 +34,7 @@ interface PdfReaderModalProps {
   isOpen: boolean;
   onClose: () => void;
   document: CourseDocumentDto | null;
+  directFileUrl?: string;
   courseTitle?: string;
   coursePlatform?: string;
 }
@@ -42,6 +43,7 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   isOpen,
   onClose,
   document: doc,
+  directFileUrl,
   courseTitle,
   coursePlatform,
 }) => {
@@ -62,8 +64,14 @@ export const PdfReaderModal: React.FC<PdfReaderModalProps> = ({
   const [floatingCard, setFloatingCard] = useState<{ word: string; context?: string; position: SelectedTextPosition | null } | null>(null);
   const [mindsEyeTarget, setMindsEyeTarget] = useState<{ content: string; context?: string } | null>(null);
 
-  const fileUrl = useMemo(() => (doc ? api.getDocumentFileUrl(doc.courseId, doc.id, false) : ''), [doc]);
-  const downloadUrl = useMemo(() => (doc ? api.getDocumentFileUrl(doc.courseId, doc.id, true) : ''), [doc]);
+  const fileUrl = useMemo(
+    () => directFileUrl || (doc ? api.getDocumentFileUrl(doc.courseId, doc.id, false) : ''),
+    [directFileUrl, doc]
+  );
+  const downloadUrl = useMemo(
+    () => directFileUrl || (doc ? api.getDocumentFileUrl(doc.courseId, doc.id, true) : ''),
+    [directFileUrl, doc]
+  );
   const fetchKey = isOpen && doc && fileUrl ? `${doc.id}:${fileUrl}` : '';
   const activeFetch = fetchKey && fetchState?.key === fetchKey ? fetchState : null;
   const blobUrl = activeFetch?.blobUrl ?? null;
