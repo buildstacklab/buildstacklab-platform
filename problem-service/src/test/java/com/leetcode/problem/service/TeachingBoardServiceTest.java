@@ -956,6 +956,7 @@ class TeachingBoardServiceTest {
                 .thenReturn(pass2Json);
 
         TeachingBoardService service = new TeachingBoardService(mockGroq, objectMapper, null, null, mockAssets);
+        service.setHeroLlmGenerationEnabled(true);
         TeachingBoardLessonDto lesson = service.generateLesson(new TeachingBoardRequest(
                 "Heat Pump", "How a heat pump works", "Physics", 4));
 

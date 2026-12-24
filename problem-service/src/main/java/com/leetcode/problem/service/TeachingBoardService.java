@@ -16,6 +16,7 @@ import com.leetcode.problem.dto.WhiteboardStreamBeatEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
@@ -119,6 +120,8 @@ public class TeachingBoardService {
     private final VoiceSynthesisService voiceSynthesisService;
     private final SvgStrokeLibraryService svgStrokeLibraryService;
     private final VisualAssetService visualAssetService;
+    @Value("${whiteboard.hero-llm-generation-enabled:false}")
+    private boolean heroLlmGenerationEnabled = false;
     private final Map<String, String> promptCache = Collections.synchronizedMap(new LinkedHashMap<>());
 
     private final Map<String, TeachingBoardLessonDto> lessonCache = Collections.synchronizedMap(
@@ -158,6 +161,10 @@ public class TeachingBoardService {
         this.voiceSynthesisService = voiceSynthesisService;
         this.svgStrokeLibraryService = svgStrokeLibraryService;
         this.visualAssetService = visualAssetService;
+    }
+
+    void setHeroLlmGenerationEnabled(boolean heroLlmGenerationEnabled) {
+        this.heroLlmGenerationEnabled = heroLlmGenerationEnabled;
     }
 
     /**
@@ -373,7 +380,7 @@ public class TeachingBoardService {
 
     /** Resolves Pass-1 heroAsset requests against VisualAssetService ($0 runtime) and pre-maps 0..1000 anchors. */
     void hydrateHeroAssets(PedagogyPlan plan) {
-        if (visualAssetService == null || plan == null || plan.steps == null) return;
+        if (!heroLlmGenerationEnabled || visualAssetService == null || plan == null || plan.steps == null) return;
 
         // Aggregate requestedAnchors across all beats per canonicalKey so a single master diagram
         // gets all anchors needed across the entire lesson in one backfill job.
